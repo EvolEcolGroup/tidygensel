@@ -1,0 +1,123 @@
+#' Decay of extended haplotype homozygosity around a locus
+#'
+#' Computes extended haplotype homozygosity (EHH, Sabeti et al. 2002) at each
+#' locus within `window` bp of a focal locus, for the haplotypes carrying the
+#' alternate and the reference allele at the focal locus, and for all
+#' haplotypes (selscan's `--ehh`). For unphased data, EHH is computed for the
+#' multilocus genotypes of individuals homozygous for the alternate
+#' (`ehh2`) and reference (`ehh0`) allele at the focal locus (Szpiech 2024).
+#'
+#' As in [loci_ihs()], loci with a minor allele frequency of `maf` or less
+#' are not used to build haplotypes, unless `keep_low_freq = TRUE`; the focal
+#' locus is always used.
+#'
+#' @param .x a [`tidypopgen::gen_tibble`], possibly grouped by population (in
+#'   which case EHH is computed separately for each group).
+#' @param locus the name of the focal locus (as in `show_loci(.x)$name`) or
+#'   its index in the loci table.
+#' @param window the distance (in bp) from the focal locus, in each direction,
+#'   over which to compute EHH.
+#' @inheritParams loci_ihs
+#' @returns a tibble with one row per locus within the window (and group, if
+#'   `.x` is grouped), with columns `group` (only if grouped), `name`,
+#'   `position`, `distance` (in bp, negative before the focal locus),
+#'   `genetic_distance` (from `genetic_dist`), and the EHH of each category of
+#'   haplotypes: `ehh1`, `ehh0` and `ehh` for phased data, `ehh2`, `ehh0` and
+#'   `ehh` for unphased data.
+#' @references Sabeti PC, Reich DE, Higgins JM, et al. (2002) Detecting recent
+#'   positive selection in the human genome from haplotype structure. Nature
+#'   419: 832-837.
+#' @export
+#' @examples
+#' x <- example_phased_gt()
+#' decay <- ehh_decay(x, locus = "Locus1000", window = 50000)
+#' head(decay)
+ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
+                      keep_low_freq = FALSE, alt = FALSE, phased = NULL) {
+  .check_gen_tibble(.x)
+  .check_number(window, "window", 0)
+  .check_number(maf, "maf", 0, 0.5)
+  .check_flag(keep_low_freq, "keep_low_freq")
+  .check_flag(alt, "alt")
+  phased <- .resolve_phased(.x, phased)
+  loci <- tidypopgen::show_loci(.x)
+  .check_loci_order(loci)
+  if (length(locus) != 1) stop("`locus` should be a single locus", call. = FALSE)
+  focal <- if (is.character(locus)) match(locus, loci$name) else as.integer(locus)
+  if (is.na(focal) || focal < 1 || focal > nrow(loci)) {
+    stop("`locus` not found in the loci of `.x`", call. = FALSE)
+  }
+  chrom <- as.character(loci$chromosome)
+  in_window <- which(chrom == chrom[focal] &
+    abs(loci$position - loci$position[focal]) <= window)
+  rows_list <- .group_rows(.x)
+  fbm <- .get_fbm(.x)
+  raw_fbm <- fbm$copy(code = as.numeric(0:255))
+  lut_u <- .lut_unphased(fbm)
+  out <- vector("list", length(rows_list))
+  for (k in seq_along(rows_list)) {
+    bytes <- raw_fbm[rows_list[[k]], loci$big_index[in_window], drop = FALSE]
+    if (phased) {
+      h1 <- matrix(phased_bytes[bytes + 1, 1], nrow = nrow(bytes))
+      h2 <- matrix(phased_bytes[bytes + 1, 2], nrow = nrow(bytes))
+      alleles <- rbind(h1, h2)
+    } else {
+      alleles <- matrix(lut_u[bytes + 1], nrow = nrow(bytes))
+    }
+    i_focal <- match(focal, in_window)
+    if (anyNA(alleles)) {
+      stop("missing genotypes in the window around the focal locus; ",
+        "EHH requires complete data",
+        call. = FALSE
+      )
+    }
+    freq <- colMeans(alleles) / if (phased) 1 else 2
+    keep <- keep_low_freq | (freq > maf & 1 - freq > maf)
+    keep[i_focal] <- TRUE
+    used <- which(keep)
+    a <- alleles[, i_focal]
+    if (phased) {
+      sets <- list(ehh1 = a == 1, ehh0 = a == 0)
+    } else {
+      sets <- list(ehh2 = a == 2, ehh0 = a == 0)
+    }
+    sets$ehh <- rep(TRUE, length(a))
+    ehh <- matrix(NA_real_, length(in_window), length(sets),
+      dimnames = list(NULL, names(sets))
+    )
+    for (dir in c(-1, 1)) {
+      grp <- a + 1L
+      steps <- if (dir < 0) rev(used[used < i_focal]) else used[used > i_focal]
+      ehh[i_focal, ] <- vapply(sets, function(s) .homozygosity(grp, s, alt), 0)
+      for (j in steps) {
+        key <- grp * 3L + alleles[, j]
+        grp <- match(key, unique(key))
+        ehh[j, ] <- vapply(sets, function(s) .homozygosity(grp, s, alt), 0)
+      }
+    }
+    res <- tibble::tibble(
+      name = loci$name[in_window],
+      position = loci$position[in_window],
+      distance = loci$position[in_window] - loci$position[focal],
+      genetic_distance = loci$genetic_dist[in_window] -
+        loci$genetic_dist[focal]
+    )
+    res <- dplyr::bind_cols(res, tibble::as_tibble(ehh))
+    out[[k]] <- res[keep, ]
+  }
+  .bind_groups(out, names(rows_list))
+}
+
+# homozygosity of the haplotypes in `members` given their group labels
+.homozygosity <- function(groups, members, alt) {
+  m <- sum(members)
+  if (m == 0) {
+    return(0)
+  }
+  tab <- tabulate(groups[members])
+  if (alt) {
+    sum(tab^2) / m^2
+  } else {
+    if (m < 2) 0 else sum(tab * (tab - 1) / 2) / (m * (m - 1) / 2)
+  }
+}

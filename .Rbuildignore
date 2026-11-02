@@ -1,0 +1,6 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^DECISIONS\.md$
+^data-raw$
+^LICENSE\.md$
+^benchmarks$

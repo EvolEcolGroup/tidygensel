@@ -1,0 +1,193 @@
+# tidygensel: decisions to review
+
+Status as of the night of 2026-11-02. Each item says what I chose, why, and
+what would need changing if you prefer something else. Items marked **[needs
+you]** are the ones where I think your input matters most.
+
+## 1. Encoding of phased genotypes **[needs you: confirm]**
+
+Chosen: one byte per genotype in the usual `FBM.code256`:
+
+| byte | genotype | `code256` (dosage) |
+|------|----------|--------------------|
+| 0    | `0|0`    | 0                  |
+| 1    | `0|1`    | 1                  |
+| 2    | `1|1`    | 2                  |
+| 3    | missing  | NA                 |
+| 4    | `1|0`    | 1                  |
+
+`code_phased <- c(0, 1, 2, NA, 1, rep(NA, 251))`, exported, defined once in
+`R/phased.R` (with `phased_bytes`, the byte -> allele table used by the C++
+code, which never hard-codes bytes).
+
+Why this rather than `0|0, NA, 1|1, 0|1, 1|0 -> 0..4` (your first proposal):
+
+- tidypopgen writes missing genotypes as byte 3 (`max_ploidy + 1`; VCF parser,
+  `gen_tibble.matrix`, filling in `rbind`). With NA = 1 and `0|1` = 3, any of
+  those paths writing into a phased matrix silently turns missing into
+  heterozygotes, and turns real `0|1` into missing when read with the unphased
+  code. With this layout bytes 0-3 mean the same thing in phased and unphased
+  data.
+- Code that reads raw bytes without `code256` gets everything right except
+  `1|0`.
+- Phased data are still unambiguous: `code256[5] == 1` only for
+  `code_phased` (`CODE_012` has NA there, `CODE_IMPUTE_PRED` 0,
+  `CODE_DOSAGE` 0.0x). `is_phased()` tests `identical(code256, code_phased)`,
+  so there is a single source of truth (no extra attribute that could get out
+  of sync with the backing file).
+- tidypopgen imputation refuses non-standard codes, so it can not overwrite
+  byte 4 with an imputed value by mistake.
+- Unphasing is trivial (replace byte 4 by 1 and use the standard code), and
+  `gt_as_plink` already works (rounded code is 0,1,2,3,1).
+
+Things tidypopgen will need when phased I/O is added:
+- **allele flipping (e.g. in `rbind`) is not phase-aware**: swapping
+  ref/alt must also swap bytes 1 and 4 (`0|1` <-> `1|0`), not only 0 and 2;
+- `gt_as_vcf()` should write `|` genotypes when `is_phased()`;
+- the VCF parser should set `code_phased` when all genotypes are phased.
+
+For now tidygensel only provides `gen_tibble_phased()` (from a haplotype
+matrix in memory, used by the tests and examples) and `show_haplotypes()`.
+
+## 2. Which selscan is the reference **[needs you: confirm]**
+
+The algorithm is neither selscan's (see 3); "version" here only means the
+rules: when integration stops, when a core is skipped, gap scaling. I
+implemented the selscan **v2.0** rules, which match the published
+definitions; selscan >= 2.1 (including v3.0.1) is a reimplementation checked
+against v2.0 ("improving correlation with v2.0 outputs"). Validation on the
+selscan example data (defaults; single population: 50 haplotypes, 8324 loci;
+XP: 124 + 124 haplotypes, 12920 loci; unphased = the same haplotypes paired
+into diploid genotypes; values compared to the 6 digits printed by selscan;
+fixtures in `tests/testthat/fixtures/selscan.rds`, built by the scripts in
+`data-raw/selscan/`):
+
+| statistic | vs selscan v2.0.0 binary | vs selscan v3.0.1 binary |
+|-----------|--------------------------|--------------------------|
+| iHS phased | 4726/4782 identical (56 exact ties, see below) | **4782/4782 identical** |
+| nSL phased | **5374/5374 identical** | 430/5374 identical (cor 0.997), same loci |
+| XP-EHH phased | **12737/12737 identical** (v2 also scores 35 pooled-monomorphic cores) | **12737/12737 identical, same loci** |
+| XP-nSL phased | **12737/12737 identical** (+35 as above) | **12737/12737 identical, same loci** |
+| iHS unphased | not comparable (bug in v2.0.0, see below) | 2200/5372 identical (cor 0.88) |
+| nSL unphased | **3446/3446 identical** (v2 skips 2000 more cores, see below) | 3224/5409 identical (cor 0.97) |
+| XP-EHH unphased | **12831/12831 identical** (+35) | 1833/5051 identical; v3 skips most cores |
+| XP-nSL unphased | **12831/12831 identical** (+35) | 1365/5051 identical; v3 skips most cores |
+
+So tidygensel reproduces selscan exactly wherever selscan's two versions do
+not contradict each other or have a bug. The differences are:
+
+- **iHS vs v2.0.0**: the 56 loci are exact ties between EHH and the cutoff
+  (allele count 40 or 41 out of 50, where EHH can be exactly 0.05). v2 sums
+  floating point quotients and lands just above 0.05, integrating one more
+  step; v3 and tidygensel compute EHH as an exact ratio of integer pair
+  counts. Not worth emulating.
+- **nSL vs v3.0.1**: v3 stops integrating each allele of *phased* nSL when its
+  EHH falls below `--cutoff` (0.05), although nSL has no cutoff (v2 sets it to
+  0, and v3's own *unphased* nSL explicitly exempts nSL from this rule). I
+  believe this is a bug in v3; tidygensel follows v2.
+
+Other differences between v2 and v3 that I found in the source, and what
+tidygensel does:
+
+- v3 never applies `--max-gap` to phased iHS/nSL (it does for unphased, XP
+  and iHH12): tidygensel applies it everywhere (v2).
+- v3 iHS with `--alt` normalises by C(n,2)+n instead of n^2 (its XP-EHH uses
+  n^2): tidygensel uses the sum of squared frequencies (v2, documented
+  definition).
+- v3 checks for the chromosome edge before checking the cutoff, so a core
+  whose EHH decays exactly at the last locus is dropped: tidygensel follows
+  v2.
+- v3 skips phased cores with minor allele count 1 (v2 computes them; with the
+  default `maf = 0.05` this only matters with fewer than 20 haplotypes):
+  tidygensel follows v2.
+- XP-EHH/XP-nSL: both versions use all loci to build haplotypes (no MAF
+  filter); v2 also reports pooled-monomorphic loci as cores, v3 does not.
+  tidygensel follows v3. Note that monomorphic loci are *not* neutral for
+  the integral (EHH is constant across them, which changes the trapezoids),
+  so they must stay in the haplotypes: my first implementation removed them
+  and differed at ~10% of loci.
+- **Unphased iHS in v2.0.0** integrates the "not derived"/"not ancestral"
+  curves with distance 1 per locus instead of the genetic distance (fixed in
+  the v2.0.3 source). tidygensel follows v2.0.3.
+- **Unphased cores without one homozygous class**: v2 skips them (a
+  monomorphic check in the upstream loop that lacks the `!unphased` guard of
+  the downstream loop: it looks accidental); v3 computes them, and so does
+  tidygensel (the score is then driven by the other homozygote). With small
+  samples this is many cores (2000 of 5445 in the example). **[needs you:
+  maybe require >= 2 individuals in each homozygous class?]**
+- **Unphased in v3** differs from v2 in several ways (it drops cores "with no
+  variation" within a population, 41 loci as "duplicate positions" that are
+  not duplicated, and its iHS/nSL values differ from v2.0.3's rules); I have
+  not tried to reproduce it. The unphased statistics follow Szpiech (2024)
+  as implemented in v2.0.x.
+
+If you would rather match v3 exactly, a `selscan = c("v2", "v3")` switch
+for the non-bug differences (edge order, MAC = 1, nSL cutoff) would be small.
+
+## 3. Algorithm and data structure
+
+selscan extends haplotypes outward from each core (O(n_hap x L) per core,
+where L is the number of loci until EHH decays). tidygensel sweeps each
+chromosome once in each direction with a positional Burrows-Wheeler
+transform (PBWT): the haplotypes are kept sorted by the sequence read
+backwards from the current locus, with the divergence array (how far each
+haplotype matches its predecessor). At a core, the match length of any pair
+is the minimum divergence between them in the sorted order, so a monotone
+stack gives, in O(n_hap), how many pairs stop matching at each distance; EHH
+is a step function with < n_hap steps, and its trapezoid integral with all of
+selscan's rules (cutoff freezing, gaps, max extension, edge) is computed from
+the steps and cumulative scaled distances. Cost: O(n_hap) per locus per
+direction plus O(n_hap log n_hap) per core, independent of L.
+
+Data: no new representation is needed. The sweep reads the `FBM.code256`
+columns directly (memory-mapped), decoding each byte through look up tables
+built from `phased_bytes` (phased) or `code256` (unphased). Memory is
+O(n_hap) per sweep. Tasks (population x chromosome x direction) run in
+parallel with OpenMP (`n_cores`).
+
+Unphased statistics (selscan 2.0) use the same machinery with 3 alleles
+(multilocus genotypes).
+
+Correctness: a slow R transcription of selscan v2.0's loops
+(`tests/testthat/helper-reference.R`) agrees to 1e-10 on simulated data, for
+phased and unphased iHS/nSL and XP-EHH/XP-nSL, over a grid of parameters
+(cutoff, maf, keep_low_freq, trunc_ok, alt, gap_scale, max_gap,
+max_extend), multiple chromosomes and groups.
+
+## 4. API
+
+- `loci_ihs()`, `loci_nsl()`: per locus, computed separately for each group
+  if the gen_tibble is grouped (long tibble with a `group` column).
+- `loci_xpehh()`, `loci_xpnsl()`: grouped gen_tibble, `pop_a` vs `pop_b`
+  (defaults to the two groups if there are exactly two).
+- All return one row per locus of the gen_tibble (in `show_loci()` order), with
+  NA for loci without a score and a `status` column giving the reason
+  (`not_core`, `edge`, `gap`, `hets`, `zero_ihh`), plus unstandardised and
+  standardised scores. Standardisation (`standardise_by_freq()`) follows
+  selscan's `norm` (100 frequency bins, sample variance, bins with < 20 loci
+  give NA; genome-wide for XP) and is done across all chromosomes in the
+  input.
+- Naming: I used tidypopgen's `loci_` prefix since results are per locus,
+  even though they return tibbles rather than vectors. Alternatives:
+  `gt_ihs()` etc. **[needs you: naming]**
+- The alternate allele is treated as derived (selscan's "1"). There is no
+  polarisation step: users with ancestral states should flip alleles first.
+- Unphased output columns are named explicitly (`ihh2`, `ihh0`, `ihh_not2`,
+  `ihh_not0`, `lr2`, `lr0`) instead of selscan's reuse of `ihh1`/`ihh0` for
+  log ratios.
+- `map = "physical"` replaces selscan's `--pmap`. With `map = "genetic"`
+  (default) an all-zero `genetic_dist` is an error rather than a silent
+  switch to physical distances.
+
+## 5. Missing data
+
+EHH statistics need complete data (selscan refuses missing genotypes). If any
+retained locus has a missing genotype in the population analysed,
+tidygensel stops with a message suggesting
+`select_loci_if(loci_missingness(genotypes) == 0)` or imputation. Options for
+later: drop such loci automatically (per population), or treat missing as a
+mismatch. **[needs you]**
+
+## 6. Not done yet / ideas
+
+See the end of this file (updated as work progresses).

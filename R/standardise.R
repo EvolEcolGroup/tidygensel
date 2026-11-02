@@ -1,0 +1,63 @@
+#' Standardise scores within allele frequency bins
+#'
+#' Haplotype-based scores such as iHS and nSL depend on the frequency of the
+#' core allele, and are standardised by subtracting the mean and dividing by
+#' the standard deviation of the scores of loci with a similar frequency. As
+#' in selscan's `norm`, the frequency range \[0, 1) is divided into `n_bins`
+#' bins of equal width, the mean and (sample) standard deviation are computed
+#' within each bin, and loci in bins with fewer than `min_n` scores are given
+#' `NA`. With `freq = NULL` (or `n_bins = 1`), the scores are standardised
+#' genome-wide, as done for XP-EHH and XP-nSL.
+#'
+#' The standardisation should use all the loci of the genome: the scores
+#' returned by [loci_ihs()], [loci_nsl()], [loci_xpehh()] and [loci_xpnsl()]
+#' are already standardised across all the chromosomes of their input. Use
+#' this function to standardise scores computed in separate runs (e.g. after
+#' binding the results of several chromosomes).
+#'
+#' @param score a numeric vector of unstandardised scores (`NA` for loci
+#'   without a score).
+#' @param freq the frequency of the alternate allele at each locus, or `NULL`
+#'   to standardise genome-wide.
+#' @param n_bins the number of frequency bins.
+#' @param min_n the minimum number of scores in a bin for its loci to be
+#'   standardised.
+#' @returns a numeric vector of standardised scores.
+#' @export
+#' @examples
+#' score <- c(rnorm(50, 1), rnorm(50, -1))
+#' freq <- rep(c(0.2, 0.8), each = 50)
+#' standardise_by_freq(score, freq, n_bins = 10)
+standardise_by_freq <- function(score, freq = NULL, n_bins = 100, min_n = 20) {
+  if (!is.numeric(score)) stop("`score` should be numeric", call. = FALSE)
+  .check_number(n_bins, "n_bins", 1)
+  .check_number(min_n, "min_n", 2)
+  if (is.null(freq)) {
+    freq <- rep(0, length(score))
+    n_bins <- 1
+  }
+  if (length(freq) != length(score)) {
+    stop("`score` and `freq` should have the same length", call. = FALSE)
+  }
+  # bin b (1-based) is the first with freq < b * (1 / n_bins), computed as in
+  # selscan to place frequencies on the boundaries in the same bins
+  thresholds <- seq_len(n_bins) * (1 / n_bins)
+  bin <- findInterval(freq, thresholds) + 1
+  bin[is.na(freq) | bin > n_bins] <- NA
+  valid <- !is.na(score) & is.finite(score) & !is.na(bin)
+  out <- rep(NA_real_, length(score))
+  if (!any(valid)) {
+    return(out)
+  }
+  b <- bin[valid]
+  x <- score[valid]
+  n <- tabulate(b, nbins = n_bins)
+  s1 <- vapply(split(x, factor(b, levels = seq_len(n_bins))), sum, numeric(1))
+  s2 <- vapply(split(x^2, factor(b, levels = seq_len(n_bins))), sum, numeric(1))
+  mean_b <- s1 / n
+  var_b <- (s2 - s1^2 / n) / (n - 1)
+  z <- (x - mean_b[b]) / sqrt(var_b[b])
+  z[n[b] < min_n] <- NA
+  out[valid] <- z
+  out
+}
