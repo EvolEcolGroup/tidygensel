@@ -124,6 +124,29 @@ tidygensel does:
 If you would rather match v3 exactly, a `selscan = c("v2", "v3")` switch
 for the non-bug differences (edge order, MAC = 1, nSL cutoff) would be small.
 
+**What the selscan 3 paper says** (Rahman, Smith & Szpiech 2026, HPGG
+6(2):0005, the PDF you put in `data-raw/`; I have not committed it):
+
+- nSL is iHS with distance `g(x_i, x_j) = |j - i|`, with no mention of a
+  cutoff: this supports treating v3's cutoff on phased nSL as a bug.
+- Unphased cEHH/ciHH are integrated over the genetic distance (Eqs. 7-8):
+  this confirms that v2.0.0's unit distance for unphased iHS was a bug.
+- EHH, EHH_c, cEHH, iHH, XP definitions (Eqs. 1-12) match what tidygensel
+  computes. iHH12 (Eq. 13) is phased only; not yet in tidygensel.
+- `norm`: frequency bins for iHS/nSL, genome-wide for XP and iHH12 (as
+  implemented); normalising against neutral simulations (`--log`,
+  `--log-input`) is recommended: not yet implemented (would be a `reference`
+  argument to `standardise_by_freq()`).
+- Window outliers (`--bp-win`) are implemented as `windows_extreme_scores()`;
+  I fixed three quirks of selscan's version (last window dropped,
+  off-by-one in the bins, all-zero bins flagged as top 1%), documented in
+  the function. Gene-based analyses (BED/GTF, max score per gene corrected for
+  gene length) are not implemented.
+- Nothing in the paper discusses `--max-gap` for phased iHS, the `--alt`
+  normaliser, edge-before-cutoff, MAC = 1 or the unphased XP filters, so I
+  kept v2's behaviour for these (I believe the v3 behaviours are side
+  effects of the rewrite).
+
 ## 3. Algorithm and data structure
 
 selscan extends haplotypes outward from each core (O(n_hap x L) per core,
@@ -190,4 +213,15 @@ mismatch. **[needs you]**
 
 ## 6. Not done yet / ideas
 
-See the end of this file (updated as work progresses).
+- iHH12 (needs the two largest haplotype groups at each step; doable in the
+  PBWT framework with a heap over the blocks of the sorted order).
+- Standardisation against a reference (neutral simulations), as
+  `norm --log-input`.
+- Gene-based summaries from a BED file.
+- Haploid data (each individual is one haplotype, e.g. selscan `.hap` files
+  with an odd number of haplotypes): tidypopgen ploidy 1 could be accepted
+  as phased by definition.
+- Missing data (see 5).
+- Plotting helpers (`autoplot()` methods for scan results and EHH decay).
+- Phased VCF input/output and phase-aware allele flipping in tidypopgen (see
+  1).
