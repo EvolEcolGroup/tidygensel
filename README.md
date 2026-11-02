@@ -10,7 +10,8 @@ haplotypes and for unphased genotypes (multilocus genotypes, as in selscan
 2.0).
 
 The statistics follow the definitions and conventions of
-[selscan](https://github.com/szpiech/selscan), and reproduce its results
+[selscan](https://github.com/szpiech/selscan) (Szpiech & Hernandez 2014;
+Szpiech 2024; Rahman, Smith & Szpiech 2026), and reproduce its results
 (see [Validation](#validation)), but are computed differently: each
 chromosome is swept once in each direction with a positional
 Burrows-Wheeler transform, reading the genotypes straight from the file
@@ -78,8 +79,23 @@ The few places where selscan versions disagree are discussed in
 algorithm (in the tests) agrees with `tidygensel` to 1e-10 over a range of
 parameters.
 
+## Acknowledgements
+
+The definitions of the statistics, their default parameters, the
+normalisation and the window-based outlier analysis follow selscan and its
+documentation, in particular the description of selscan 3 by Rahman, Smith &
+Szpiech (2026), which also informed the guidance on good practice in the
+vignettes. The example data are the example data distributed with selscan
+(GPL-3).
+
 ## References
 
+- Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+  analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
+  <https://doi.org/10.47248/hpgg2606020005>
+- Rahman A, Smith TQ, Szpiech ZA (2025) Fast and memory-efficient dynamic
+  programming approach for large-scale EHH-based selection scans. Molecular
+  Biology and Evolution 42(11): msaf275.
 - Szpiech ZA, Hernandez RD (2014) selscan: an efficient multithreaded
   program to perform EHH-based scans for positive selection. Molecular
   Biology and Evolution 31: 2824-2827.

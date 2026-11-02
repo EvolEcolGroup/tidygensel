@@ -1,7 +1,8 @@
 #' Windows enriched for extreme scores
 #'
 #' Clusters of extreme scores are stronger evidence of a sweep than isolated
-#' extreme loci (Voight et al. 2006). Following selscan's `norm --bp-win`,
+#' extreme loci (Voight et al. 2006; Szpiech et al. 2021). Following
+#' selscan's `norm --bp-win` (as described by Rahman, Smith & Szpiech 2026),
 #' each chromosome is divided into non-overlapping windows of `window_size`
 #' bp (from `(k - 1) * window_size + 1` to `k * window_size`, computed with
 #' [tidypopgen::windows_stats_generic()]), and for each window the fraction of
@@ -44,8 +45,17 @@
 #'   for windows in the top 1% of their bin, 5 for the top 5% (but not 1%),
 #'   100 for other ranked windows, and `NA` for windows with fewer than
 #'   `min_loci` scored loci.
-#' @references Voight BF, Kudaravalli S, Wen X, Pritchard JK (2006) A map of
-#'   recent positive selection in the human genome. PLoS Biology 4: e72.
+#' @references
+#' Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+#' analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
+#' \doi{10.47248/hpgg2606020005}
+#'
+#' Szpiech ZA, Novak TE, Bailey NP, Stevison LS (2021) Application of a novel
+#' haplotype-based scan for local adaptation to study high-altitude
+#' adaptation in rhesus macaques. Evolution Letters 5: 408-421.
+#'
+#' Voight BF, Kudaravalli S, Wen X, Pritchard JK (2006) A map of
+#' recent positive selection in the human genome. PLoS Biology 4: e72.
 #' @export
 #' @examples
 #' x <- example_phased_gt()

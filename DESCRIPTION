@@ -10,7 +10,8 @@ Description: Haplotype-based statistics to detect positive selection (EHH,
     stored in 'gen_tibble' objects from the 'tidypopgen' package. The
     statistics follow the definitions and conventions of 'selscan'
     (Szpiech and Hernandez 2014 <doi:10.1093/molbev/msu211>; Szpiech 2024
-    <doi:10.1093/bioinformatics/btae006>), but are computed with a positional
+    <doi:10.1093/bioinformatics/btae006>; Rahman, Smith and Szpiech 2026
+    <doi:10.47248/hpgg2606020005>), but are computed with a positional
     Burrows-Wheeler transform that streams the genotypes from the file backed
     matrix, so that all core loci are scanned in time linear in the number of
     haplotypes and loci.

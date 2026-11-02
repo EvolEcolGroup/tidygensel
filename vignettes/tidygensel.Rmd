@@ -23,7 +23,10 @@ selection on `gen_tibble` objects from `tidypopgen`:
 
 All statistics are available for phased haplotypes, and, following selscan
 2.0 (Szpiech 2024), for unphased genotypes. Their definitions follow selscan
-(Szpiech & Hernandez 2014), whose results they reproduce.
+(Szpiech & Hernandez 2014), whose results they reproduce; Rahman, Smith &
+Szpiech (2026) give a comprehensive description of these statistics, of
+their normalisation and of downstream analyses, on which much of this
+package's documentation is based.
 
 ```{r}
 library(tidygensel)
@@ -163,6 +166,10 @@ the number of loci.
 
 Durbin R (2014) Efficient haplotype matching and storage using the positional
 Burrows-Wheeler transform (PBWT). Bioinformatics 30: 1266-1272.
+
+Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream analysis
+with selscan. Human Population Genetics and Genomics 6(2): 0005.
+https://doi.org/10.47248/hpgg2606020005
 
 Szpiech ZA, Hernandez RD (2014) selscan: an efficient multithreaded program to
 perform EHH-based scans for positive selection. Molecular Biology and

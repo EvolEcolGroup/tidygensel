@@ -6,7 +6,7 @@
 \alias{tidygensel-package}
 \title{tidygensel: Tidy Scans for Positive Selection}
 \description{
-Haplotype-based statistics to detect positive selection (EHH, iHS, nSL, XP-EHH and XP-nSL), computed on phased or unphased genotypes stored in 'gen_tibble' objects from the 'tidypopgen' package. The statistics follow the definitions and conventions of 'selscan' (Szpiech and Hernandez 2014 \doi{10.1093/molbev/msu211}; Szpiech 2024 \doi{10.1093/bioinformatics/btae006}), but are computed with a positional Burrows-Wheeler transform that streams the genotypes from the file backed matrix, so that all core loci are scanned in time linear in the number of haplotypes and loci.
+Haplotype-based statistics to detect positive selection (EHH, iHS, nSL, XP-EHH and XP-nSL), computed on phased or unphased genotypes stored in 'gen_tibble' objects from the 'tidypopgen' package. The statistics follow the definitions and conventions of 'selscan' (Szpiech and Hernandez 2014 \doi{10.1093/molbev/msu211}; Szpiech 2024 \doi{10.1093/bioinformatics/btae006}; Rahman, Smith and Szpiech 2026 \doi{10.47248/hpgg2606020005}), but are computed with a positional Burrows-Wheeler transform that streams the genotypes from the file backed matrix, so that all core loci are scanned in time linear in the number of haplotypes and loci.
 }
 \author{
 \strong{Maintainer}: Andrea Manica \email{am315@cam.ac.uk} (\href{https://orcid.org/0000-0003-1895-450X}{ORCID}) [copyright holder]
