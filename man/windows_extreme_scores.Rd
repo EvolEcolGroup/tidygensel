@@ -48,8 +48,9 @@ for windows in the top 1\% of their bin, 5 for the top 5\% (but not 1\%),
 Clusters of extreme scores are stronger evidence of a sweep than isolated
 extreme loci (Voight et al. 2006). Following selscan's \code{norm --bp-win},
 each chromosome is divided into non-overlapping windows of \code{window_size}
-bp (starting at position 1), and for each window the fraction of loci with
-an extreme standardised score is computed. Windows are then grouped into
+bp (from \code{(k - 1) * window_size + 1} to \code{k * window_size}, computed with
+\code{\link[tidypopgen:windows_stats_generic]{tidypopgen::windows_stats_generic()}}), and for each window the fraction of
+loci with an extreme standardised score is computed. Windows are then grouped into
 \code{n_quantiles} bins according to their number of scored loci (as the
 fraction of extreme scores depends on it), and windows whose fraction is at
 or above the 99th (95th) percentile of their bin are flagged as being in

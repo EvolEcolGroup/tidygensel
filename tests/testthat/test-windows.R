@@ -10,12 +10,14 @@ test_that("windows_extreme_scores counts extreme scores per window", {
   w <- windows_extreme_scores(scores, window_size = 1e5, min_loci = 5)
   expect_named(w, c("chromosome", "start", "end", "n_loci", "frac_extreme",
     "max_abs_score", "top"))
-  # windows cover each chromosome up to its last locus, including the last one
+  # windows are on selscan's grid and cover each chromosome, including the
+  # last locus
+  expect_true(all((w$start - 1) %% 1e5 == 0))
+  expect_true(all(w$end - w$start + 1 == 1e5))
   for (ch in c("1", "2")) {
-    last <- max(scores$position[scores$chromosome == ch])
+    p <- scores$position[scores$chromosome == ch]
     wc <- w[w$chromosome == ch, ]
-    expect_equal(wc$start[1], 1)
-    expect_true(max(wc$end) >= last && max(wc$start) <= last)
+    expect_true(min(wc$start) <= min(p) && max(wc$end) >= max(p))
   }
   # counts and fractions
   for (i in seq_len(nrow(w))) {

@@ -3,8 +3,9 @@
 #' Clusters of extreme scores are stronger evidence of a sweep than isolated
 #' extreme loci (Voight et al. 2006). Following selscan's `norm --bp-win`,
 #' each chromosome is divided into non-overlapping windows of `window_size`
-#' bp (starting at position 1), and for each window the fraction of loci with
-#' an extreme standardised score is computed. Windows are then grouped into
+#' bp (from `(k - 1) * window_size + 1` to `k * window_size`, computed with
+#' [tidypopgen::windows_stats_generic()]), and for each window the fraction of
+#' loci with an extreme standardised score is computed. Windows are then grouped into
 #' `n_quantiles` bins according to their number of scored loci (as the
 #' fraction of extreme scores depends on it), and windows whose fraction is at
 #' or above the 99th (95th) percentile of their bin are flagged as being in
@@ -94,48 +95,44 @@ windows_extreme_scores <- function(scores, score = NULL, two_sided = NULL,
 .score_windows <- function(scores, score, two_sided, window_size, crit,
                            n_quantiles, min_loci) {
   z <- scores[[score]]
-  chrom <- as.character(scores$chromosome)
-  chrom_levels <- unique(chrom)
-  pos <- scores$position
-  # windows of each chromosome, from 1 to the last locus
-  wins <- lapply(chrom_levels, function(ch) {
-    last <- max(pos[chrom == ch])
-    n_win <- floor((last - 1) / window_size) + 1
-    start <- (seq_len(n_win) - 1) * window_size + 1
-    tibble::tibble(chromosome = ch, start = start, end = start + window_size - 1)
-  })
-  wins <- dplyr::bind_rows(wins)
-  ok <- !is.na(z) & is.finite(z)
-  win_id <- match(
-    paste(chrom[ok], floor((pos[ok] - 1) / window_size)),
-    paste(wins$chromosome, (wins$start - 1) / window_size)
+  z[!is.finite(z)] <- NA
+  loci_table <- tibble::tibble(
+    chromosome = scores$chromosome,
+    position = scores$position
   )
-  n_win <- nrow(wins)
-  wins$n_loci <- tabulate(win_id, nbins = n_win)
-  zz <- z[ok]
-  sum_by <- function(v) {
-    out <- tabulate(win_id[v], nbins = n_win)
-    out
+  # windows of tidypopgen, with step equal to their size: [(k - 1) w + 1, k w]
+  # as in selscan
+  win_stat <- function(v, operator = "mean", f = NULL) {
+    tidypopgen::windows_stats_generic(as.numeric(v),
+      loci_table = loci_table, operator = operator, f = f,
+      window_size = window_size, step_size = window_size,
+      size_unit = "bp", min_loci = 1
+    )
   }
-  max_by <- function(v, f) {
-    res <- rep(NA_real_, n_win)
-    agg <- tapply(v, win_id, f)
-    res[as.integer(names(agg))] <- agg
-    res
+  max_or_na <- function(v) if (all(is.na(v))) NA_real_ else max(v, na.rm = TRUE)
+  min_or_na <- function(v) if (all(is.na(v))) NA_real_ else min(v, na.rm = TRUE)
+  if (two_sided) {
+    high <- win_stat(z >= crit)
+    wins <- high[, c("chromosome", "start", "end")]
+    wins$n_loci <- high$n_loci
+    wins$frac_high <- high$stat
+    wins$frac_low <- win_stat(z <= -crit)$stat
+    wins$max_score <- win_stat(z, "custom", max_or_na)$stat
+    wins$min_score <- win_stat(z, "custom", min_or_na)$stat
+  } else {
+    extreme <- win_stat(abs(z) >= crit)
+    wins <- extreme[, c("chromosome", "start", "end")]
+    wins$n_loci <- extreme$n_loci
+    wins$frac_extreme <- extreme$stat
+    wins$max_abs_score <- win_stat(abs(z), "custom", max_or_na)$stat
   }
+  # windows without loci have NA loci in tidypopgen
+  wins$n_loci[is.na(wins$n_loci)] <- 0L
   ranked <- wins$n_loci >= min_loci
   if (two_sided) {
-    wins$frac_high <- ifelse(wins$n_loci > 0, sum_by(zz >= crit) / wins$n_loci, NA)
-    wins$frac_low <- ifelse(wins$n_loci > 0, sum_by(zz <= -crit) / wins$n_loci, NA)
-    wins$max_score <- max_by(zz, max)
-    wins$min_score <- max_by(zz, min)
     wins$top_high <- .top_windows(wins$frac_high, wins$n_loci, ranked, n_quantiles)
     wins$top_low <- .top_windows(wins$frac_low, wins$n_loci, ranked, n_quantiles)
   } else {
-    wins$frac_extreme <- ifelse(wins$n_loci > 0,
-      sum_by(abs(zz) >= crit) / wins$n_loci, NA
-    )
-    wins$max_abs_score <- max_by(abs(zz), max)
     wins$top <- .top_windows(wins$frac_extreme, wins$n_loci, ranked, n_quantiles)
   }
   wins
