@@ -1,0 +1,171 @@
+# Edge cases of the PBWT kernel (degenerate sizes and parameters), checked
+# against the reference implementation in helper-reference.R
+
+# phased gen_tibble that may have several loci at the same position
+edge_gt <- function(H, loci, pops = NULL) {
+  n_ind <- nrow(H) / 2
+  indiv <- data.frame(
+    id = paste0("ind", seq_len(n_ind)),
+    population = if (is.null(pops)) "pop1" else pops
+  )
+  suppressWarnings(gen_tibble_phased(H,
+    indiv_meta = indiv, loci = loci,
+    quiet = TRUE, allow_duplicates = TRUE
+  ))
+}
+
+edge_loci <- function(pos, chrom = 1, gpos = pos / 1e6) {
+  data.frame(
+    name = paste0("l", seq_along(pos)), chromosome = chrom,
+    position = as.integer(pos), genetic_dist = gpos,
+    allele_ref = "A", allele_alt = "T"
+  )
+}
+
+# reference iHS/nSL over several chromosomes, with the status expected from
+# tidygensel ("mono" cores, and monomorphic unphased cores when maf = 0, are
+# not cores; cores with an integral of zero are "zero_ihh")
+edge_ref_single <- function(H, loci, phased, stat, args) {
+  gpos <- if (stat == "ihs" && !identical(args$map, "physical")) {
+    loci$genetic_dist
+  } else {
+    loci$position
+  }
+  args$map <- NULL
+  n_val <- if (phased) 2 else 4
+  out <- list(
+    freq = rep(NA_real_, nrow(loci)),
+    vals = matrix(NA_real_, nrow(loci), n_val),
+    status = rep("not_core", nrow(loci))
+  )
+  for (ch in unique(loci$chromosome)) {
+    i <- which(loci$chromosome == ch)
+    r <- do.call(ref_single, c(list(H[, i, drop = FALSE], loci$position[i],
+      gpos[i],
+      phased = phased, stat = stat
+    ), args))
+    out$freq[i] <- r$freq
+    out$vals[i, ] <- r$vals
+    out$status[i] <- r$status
+  }
+  st <- out$status
+  st[st == "mono" | out$freq %in% c(0, 1)] <- "not_core"
+  st[st == "ok" & !apply(out$vals > 0, 1, all)] <- "zero_ihh"
+  out$status <- st
+  out
+}
+
+edge_ref_xp <- function(Ha, Hb, loci, phased, stat, args) {
+  gpos <- if (stat == "xpehh" && !identical(args$map, "physical")) {
+    loci$genetic_dist
+  } else {
+    loci$position
+  }
+  args$map <- NULL
+  out <- list(
+    vals = matrix(NA_real_, nrow(loci), 2),
+    status = rep("not_core", nrow(loci))
+  )
+  for (ch in unique(loci$chromosome)) {
+    i <- which(loci$chromosome == ch)
+    r <- do.call(ref_xp, c(list(Ha[, i, drop = FALSE], Hb[, i, drop = FALSE],
+      loci$position[i], gpos[i],
+      phased = phased, stat = stat
+    ), args))
+    out$vals[i, ] <- r$vals
+    out$status[i] <- r$status
+  }
+  st <- out$status
+  st[st == "ok" & !apply(out$vals > 0, 1, all)] <- "zero_ihh"
+  out$status <- st
+  out
+}
+
+# compare loci_ihs()/loci_nsl() on haplotypes H with the reference
+expect_single_matches_ref <- function(H, loci, phased, stat, args = list(),
+                                      pops = NULL, group = NULL) {
+  x <- edge_gt(H, loci, pops = pops)
+  rows <- seq_len(nrow(H))
+  if (!is.null(group)) {
+    x <- dplyr::group_by(x, population)
+    rows <- which(rep(pops, each = 2) == group)
+  }
+  fun <- if (stat == "ihs") loci_ihs else loci_nsl
+  res <- do.call(fun, c(list(x, phased = phased), args))
+  if (!is.null(group)) res <- res[res$group == group, ]
+  Hg <- H[rows, , drop = FALSE]
+  if (!phased) Hg <- haps_to_genotypes(Hg)
+  ref <- edge_ref_single(Hg, loci, phased, stat, args)
+  expect_identical(res$status, ref$status)
+  prefix <- if (stat == "ihs") "ihh" else "sl"
+  cols <- if (phased) {
+    paste0(prefix, c("1", "0"))
+  } else {
+    paste0(prefix, c("2", "0", "_not2", "_not0"))
+  }
+  ok <- res$status %in% c("ok", "zero_ihh") &
+    ref$status %in% c("ok", "zero_ihh")
+  for (j in seq_along(cols)) {
+    expect_equal(res[[cols[j]]][ok], ref$vals[ok, j], tolerance = 1e-10)
+  }
+  invisible(res)
+}
+
+# compare loci_xpehh()/loci_xpnsl() with the reference; H holds the
+# haplotypes of pop "a" (the first 2 * n_a rows) then of pop "b"
+expect_xp_matches_ref <- function(H, loci, n_a, phased, stat, args = list()) {
+  n_b <- nrow(H) / 2 - n_a
+  pops <- rep(c("a", "b"), c(n_a, n_b))
+  x <- dplyr::group_by(edge_gt(H, loci, pops = pops), population)
+  fun <- if (stat == "xpehh") loci_xpehh else loci_xpnsl
+  res <- do.call(fun, c(list(x, pop_a = "a", pop_b = "b", phased = phased), args))
+  ia <- seq_len(2 * n_a)
+  ha <- H[ia, , drop = FALSE]
+  hb <- H[-ia, , drop = FALSE]
+  if (!phased) {
+    ha <- haps_to_genotypes(ha)
+    hb <- haps_to_genotypes(hb)
+  }
+  ref <- edge_ref_xp(ha, hb, loci, phased, stat, args)
+  expect_identical(res$status, ref$status)
+  prefix <- if (stat == "xpehh") "ihh" else "sl"
+  ok <- res$status == "ok"
+  expect_equal(res[[paste0(prefix, "_a")]][ok], ref$vals[ok, 1],
+    tolerance = 1e-10
+  )
+  expect_equal(res[[paste0(prefix, "_b")]][ok], ref$vals[ok, 2],
+    tolerance = 1e-10
+  )
+  invisible(res)
+}
+
+test_that("max_extend <= 0 always allows one step from the core", {
+  # selscan checks max_extend after each step, so that with max_extend <= 0
+  # (the whole chromosome) and a chromosome spanning 0 bp, the extension
+  # still takes one step (or reaches the edge)
+  H <- matrix(c(
+    0, 1, 1, 0, 1,
+    1, 1, 0, 0, 1,
+    0, 0, 1, 1, 0,
+    1, 0, 1, 1, 0
+  ), nrow = 4, byrow = TRUE)
+  # chromosome 1: a single locus; chromosome 2: two loci at the same position;
+  # chromosome 3: two loci
+  loci <- edge_loci(c(100, 500, 500, 700, 900), chrom = c(1, 2, 2, 3, 3),
+    gpos = c(0, 0.1, 0.2, 0.1, 0.3)
+  )
+  for (me in c(0, -1)) {
+    args <- list(maf = 0, max_extend = me, cutoff = 0.5)
+    res <- expect_single_matches_ref(H, loci, TRUE, "ihs", args)
+    expect_identical(res$status[1], "edge")
+    args$trunc_ok <- TRUE
+    res <- expect_single_matches_ref(H, loci, TRUE, "ihs", args)
+    expect_gt(res$ihh1[3], 0)
+    expect_xp_matches_ref(H, loci, 1, TRUE, "xpehh",
+      list(max_extend = me, cutoff = 0)
+    )
+    expect_xp_matches_ref(H, loci, 1, TRUE, "xpehh",
+      list(max_extend = me, cutoff = 0, trunc_ok = TRUE)
+    )
+  }
+})

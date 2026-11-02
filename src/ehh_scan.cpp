@@ -228,12 +228,14 @@ struct SweepGeometry {
     }
     double me = max_extend;
     if (me <= 0) me = dist[n - 1]; // selscan: the whole chromosome
-    // largest r <= q with dist[q] - dist[r] >= me
+    // largest r < q with dist[q] - dist[r] >= me (selscan checks the
+    // extension after each step, so that the first step is always taken,
+    // even when me is 0, i.e. when the chromosome spans 0 bp)
     double target = dist[q] - me;
     if (target < 0) return T_INF;
-    // upper_bound of target in dist[0..q]
+    // upper_bound of target in dist[0..q-1]
     int r = static_cast<int>(
-              std::upper_bound(dist.begin(), dist.begin() + q + 1, target) -
+              std::upper_bound(dist.begin(), dist.begin() + q, target) -
               dist.begin()) - 1;
     if (r < 0) return T_INF;
     return q - r;
