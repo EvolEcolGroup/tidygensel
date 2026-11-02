@@ -1,0 +1,175 @@
+---
+title: "Scans for positive selection with tidygensel"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Scans for positive selection with tidygensel}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+`tidygensel` computes haplotype-based statistics to detect positive
+selection on `gen_tibble` objects from `tidypopgen`:
+
+- the decay of extended haplotype homozygosity (EHH) around a locus
+  (`ehh_decay()`);
+- the integrated haplotype score, iHS (`loci_ihs()`), and the number of
+  segregating sites by length, nSL (`loci_nsl()`), within a population;
+- the cross-population EHH, XP-EHH (`loci_xpehh()`), and XP-nSL
+  (`loci_xpnsl()`), between two populations.
+
+All statistics are available for phased haplotypes, and, following selscan
+2.0 (Szpiech 2024), for unphased genotypes. Their definitions follow selscan
+(Szpiech & Hernandez 2014), whose results they reproduce.
+
+```{r}
+library(tidygensel)
+```
+
+## Phased data
+
+Phased genotypes are stored in the same file backed matrix as unphased ones,
+with one byte per genotype:
+
+```{r}
+data.frame(
+  byte = 0:4,
+  genotype = c("0|0", "0|1", "1|1", "missing", "1|0"),
+  dosage = code_phased[1:5]
+)
+```
+
+The translation of bytes into dosages (`code_phased`) is what identifies a
+`gen_tibble` as phased (`is_phased()`), and lets all `tidypopgen` functions
+use phased data as ordinary genotypes. Phased VCF files will be read by
+`tidypopgen`; here we use a small example dataset (two populations of 62
+individuals, 2000 loci; the example data of selscan):
+
+```{r}
+x <- example_phased_gt()
+x
+is_phased(x)
+# allele frequencies, as for any gen_tibble
+head(tidypopgen::loci_alt_freq(x))
+```
+
+`show_haplotypes()` returns the haplotypes of a subset of individuals and
+loci:
+
+```{r}
+show_haplotypes(x, indiv_indices = 1:3, loci_indices = 1:8)
+```
+
+## EHH decay
+
+EHH around a focal locus, for haplotypes carrying the alternate (`ehh1`) and
+reference (`ehh0`) allele, and for all haplotypes (`ehh`):
+
+```{r}
+x_grouped <- dplyr::group_by(x, population)
+decay <- ehh_decay(x_grouped, locus = "Locus1000", window = 50000)
+head(decay)
+```
+
+```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE)}
+library(ggplot2)
+decay_long <- tidyr::pivot_longer(decay, c(ehh1, ehh0),
+  names_to = "allele", values_to = "EHH"
+)
+ggplot(decay_long, aes(distance / 1000, EHH, colour = allele)) +
+  geom_step() +
+  facet_wrap(~group) +
+  labs(x = "distance from the focal locus (kb)")
+```
+
+## iHS and nSL
+
+`loci_ihs()` returns one row per locus (and per group for grouped
+`gen_tibble`s), with the integrated EHH of each allele, the unstandardised
+score, the score standardised in bins of allele frequency (as selscan's
+`norm`), and a `status` column explaining why loci have no score:
+
+```{r}
+ihs <- loci_ihs(x_grouped)
+ihs
+table(ihs$group, ihs$status)
+```
+
+Loci with a minor allele frequency of 5% or less are not used (`maf`), and
+the extension of a core stops when EHH decays below `cutoff` for both
+alleles, or after `max_extend` bp. A core is skipped if its extension reaches
+the end of the chromosome before stopping (unless `trunc_ok = TRUE`), or a gap
+between loci longer than `max_gap`. By default distances come from the
+genetic map in the `genetic_dist` column of the loci table; use
+`map = "physical"` to use physical distances instead.
+
+nSL measures the extension in number of loci, and does not need a genetic
+map:
+
+```{r}
+nsl <- loci_nsl(x_grouped)
+summary(nsl$nsl_std)
+```
+
+```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE)}
+ggplot(ihs[ihs$status == "ok", ], aes(position / 1e6, abs(ihs_std))) +
+  geom_point(size = 0.5) +
+  facet_wrap(~group, ncol = 1) +
+  labs(x = "position (Mb)", y = "|standardised iHS|")
+```
+
+When scans are run separately (e.g. per chromosome), the scores should be
+standardised again across the whole genome with `standardise_by_freq()`.
+
+## XP-EHH and XP-nSL
+
+Cross-population statistics compare a population (`pop_a`) with a reference
+(`pop_b`); positive scores indicate longer haplotypes in `pop_a`:
+
+```{r}
+xpehh <- loci_xpehh(x_grouped, pop_a = "pop1", pop_b = "pop2")
+xpehh[xpehh$status == "ok", ]
+```
+
+## Unphased data
+
+For unphased data (or with `phased = FALSE`), each individual's multilocus
+genotype is treated as a haplotype, as in selscan 2.0. The unphased scores
+compare individuals homozygous for each allele at the core with the other
+individuals:
+
+```{r}
+ihs_unphased <- loci_ihs(x_grouped, phased = FALSE)
+ihs_unphased[ihs_unphased$status == "ok", c(
+  "group", "name", "freq", "lr2", "lr0", "ihs", "ihs_std"
+)]
+```
+
+## How it works
+
+selscan extends haplotypes outwards from each core locus until EHH decays.
+`tidygensel` instead sweeps each chromosome once in each direction with a
+positional Burrows-Wheeler transform (Durbin 2014), which keeps the
+haplotypes sorted so that, at each core, the length of the shared haplotype
+of every pair is known. EHH is then a step function of the distance from the
+core, which is integrated exactly with selscan's rules. Genotypes are read
+directly from the file backed matrix, so that memory use does not depend on
+the number of loci.
+
+## References
+
+Durbin R (2014) Efficient haplotype matching and storage using the positional
+Burrows-Wheeler transform (PBWT). Bioinformatics 30: 1266-1272.
+
+Szpiech ZA, Hernandez RD (2014) selscan: an efficient multithreaded program to
+perform EHH-based scans for positive selection. Molecular Biology and
+Evolution 31: 2824-2827.
+
+Szpiech ZA (2024) selscan 2.0: scanning for sweeps in unphased data.
+Bioinformatics 40: btae006.
+
+Voight BF, Kudaravalli S, Wen X, Pritchard JK (2006) A map of recent positive
+selection in the human genome. PLoS Biology 4: e72.

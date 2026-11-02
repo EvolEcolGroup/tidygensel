@@ -28,7 +28,12 @@ Imports:
     tidypopgen (>= 0.4.4.9008),
     vctrs
 Suggests:
-    testthat (>= 3.0.0)
+    ggplot2,
+    knitr,
+    rmarkdown,
+    testthat (>= 3.0.0),
+    tidyr
+VignetteBuilder: knitr
 LinkingTo:
     Rcpp,
     bigstatsr,
