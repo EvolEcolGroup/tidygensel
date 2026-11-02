@@ -8,7 +8,7 @@ standardise_by_freq(score, freq = NULL, n_bins = 100, min_n = 20)
 }
 \arguments{
 \item{score}{a numeric vector of unstandardised scores (\code{NA} for loci
-without a score).}
+without a score; infinite scores are also ignored).}
 
 \item{freq}{the frequency of the alternate allele at each locus, or \code{NULL}
 to standardise genome-wide.}
@@ -27,9 +27,9 @@ core allele, and are standardised by subtracting the mean and dividing by
 the standard deviation of the scores of loci with a similar frequency. As
 in selscan's \code{norm}, the frequency range [0, 1) is divided into \code{n_bins}
 bins of equal width, the mean and (sample) standard deviation are computed
-within each bin, and loci in bins with fewer than \code{min_n} scores are given
-\code{NA}. With \code{freq = NULL} (or \code{n_bins = 1}), the scores are standardised
-genome-wide, as done for XP-EHH and XP-nSL.
+within each bin, and loci in bins with fewer than \code{min_n} scores (or whose
+scores are all equal) are given \code{NA}. With \code{freq = NULL} (or \code{n_bins = 1}),
+the scores are standardised genome-wide, as done for XP-EHH and XP-nSL.
 }
 \details{
 The standardisation should use all the loci of the genome: the scores

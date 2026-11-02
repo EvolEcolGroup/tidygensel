@@ -5,9 +5,9 @@
 #' the standard deviation of the scores of loci with a similar frequency. As
 #' in selscan's `norm`, the frequency range \[0, 1) is divided into `n_bins`
 #' bins of equal width, the mean and (sample) standard deviation are computed
-#' within each bin, and loci in bins with fewer than `min_n` scores are given
-#' `NA`. With `freq = NULL` (or `n_bins = 1`), the scores are standardised
-#' genome-wide, as done for XP-EHH and XP-nSL.
+#' within each bin, and loci in bins with fewer than `min_n` scores (or whose
+#' scores are all equal) are given `NA`. With `freq = NULL` (or `n_bins = 1`),
+#' the scores are standardised genome-wide, as done for XP-EHH and XP-nSL.
 #'
 #' The standardisation should use all the loci of the genome: the scores
 #' returned by [loci_ihs()], [loci_nsl()], [loci_xpehh()] and [loci_xpnsl()]
@@ -16,7 +16,7 @@
 #' binding the results of several chromosomes).
 #'
 #' @param score a numeric vector of unstandardised scores (`NA` for loci
-#'   without a score).
+#'   without a score; infinite scores are also ignored).
 #' @param freq the frequency of the alternate allele at each locus, or `NULL`
 #'   to standardise genome-wide.
 #' @param n_bins the number of frequency bins.
@@ -49,15 +49,27 @@ standardise_by_freq <- function(score, freq = NULL, n_bins = 100, min_n = 20) {
   if (!any(valid)) {
     return(out)
   }
+  # only bins with at least min_n scores are standardised
+  n <- tabulate(bin[valid], nbins = n_bins)
+  valid <- valid & n[bin] >= min_n
+  if (!any(valid)) {
+    return(out)
+  }
   b <- bin[valid]
   x <- score[valid]
   n <- tabulate(b, nbins = n_bins)
-  s1 <- vapply(split(x, factor(b, levels = seq_len(n_bins))), sum, numeric(1))
-  s2 <- vapply(split(x^2, factor(b, levels = seq_len(n_bins))), sum, numeric(1))
-  mean_b <- s1 / n
-  var_b <- (s2 - s1^2 / n) / (n - 1)
-  z <- (x - mean_b[b]) / sqrt(var_b[b])
-  z[n[b] < min_n] <- NA
-  out[valid] <- z
+  used <- n > 0
+  # two-pass mean and sample variance, which are accurate (and never
+  # negative) even when the scores of a bin are (nearly) equal
+  mean_b <- rep(NA_real_, n_bins)
+  mean_b[used] <- rowsum(x, b)[, 1] / n[used]
+  dev <- x - mean_b[b]
+  var_b <- rep(NA_real_, n_bins)
+  var_b[used] <- rowsum(dev^2, b)[, 1] / (n[used] - 1)
+  # bins whose scores are all equal can not be standardised (their computed
+  # variance need not be exactly 0)
+  sd_b <- sqrt(var_b)
+  sd_b[used][tapply(x, b, min) == tapply(x, b, max)] <- NA
+  out[valid] <- dev / sd_b[b]
   out
 }
