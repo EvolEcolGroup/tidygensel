@@ -223,8 +223,13 @@ struct SweepGeometry {
   // first offset t >= 1 at which the extension reaches max_extend
   int first_max_extend(int q, double max_extend, int stat) const {
     if (stat == 1) {
-      // in loci
-      return (max_extend > 0) ? static_cast<int>(max_extend) : T_INF;
+      // in loci: the first t >= max_extend (at least 1, since the check
+      // comes after each step); offsets never exceed n - 1, so any limit
+      // >= n is no limit (this also avoids converting huge values to int)
+      if (max_extend <= 0) return T_INF;
+      double t = std::ceil(max_extend);
+      if (t >= n) return T_INF;
+      return std::max(1, static_cast<int>(t));
     }
     double me = max_extend;
     if (me <= 0) me = dist[n - 1]; // selscan: the whole chromosome

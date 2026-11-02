@@ -169,3 +169,18 @@ test_that("max_extend <= 0 always allows one step from the core", {
     )
   }
 })
+
+test_that("max_extend of SNP-based statistics can be any positive number", {
+  # nSL and XP-nSL stop once the extension (in loci) is >= max_extend, so
+  # a non-integer max_extend is rounded up, and a huge one means no limit
+  H <- sim_haplotypes(24, 30, n_founders = 3, seed = 71)
+  loci <- sim_loci(30, n_chrom = 2, seed = 72)
+  for (me in c(0.5, 1.5, 2, 7.3, 1e10, Inf)) {
+    for (trunc_ok in c(FALSE, TRUE)) {
+      args <- list(max_extend = me, trunc_ok = trunc_ok)
+      expect_single_matches_ref(H, loci, TRUE, "nsl", args)
+      expect_single_matches_ref(H, loci, FALSE, "nsl", args)
+      expect_xp_matches_ref(H, loci, 5, TRUE, "xpnsl", args)
+    }
+  }
+})
