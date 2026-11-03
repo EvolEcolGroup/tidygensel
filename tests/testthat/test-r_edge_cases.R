@@ -29,3 +29,19 @@ test_that("standardise_by_freq handles small and constant bins", {
   expect_no_warning(res <- loci_ihs(x))
   expect_false(any(is.nan(res$ihs_std)))
 })
+
+test_that("n_cores and n_bins should be whole numbers", {
+  H <- sim_haplotypes(20, 50, seed = 13)
+  loci <- sim_loci(50, seed = 14)
+  x <- sim_phased_gt(H, loci, pops = rep(c("a", "b"), 5))
+  xg <- dplyr::group_by(x, population)
+  # these used to be truncated silently
+  expect_error(loci_ihs(x, n_cores = 1.5), "n_cores")
+  expect_error(loci_xpnsl(xg, n_cores = 1.5), "n_cores")
+  expect_error(loci_nsl(x, n_bins = 2.5), "n_bins")
+  expect_error(standardise_by_freq(1:5, (1:5) / 5, n_bins = 2.5), "n_bins")
+  # a huge number of threads used to abort R (as.integer() gave NA)
+  expect_error(loci_ihs(x, n_cores = 1e10), "n_cores")
+  expect_error(loci_xpehh(xg, n_cores = 1e10), "n_cores")
+  expect_s3_class(loci_ihs(x, n_cores = 2), "tbl_df")
+})

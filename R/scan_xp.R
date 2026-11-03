@@ -91,7 +91,7 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   .check_number(max_gap, "max_gap", 1)
   .check_flag(trunc_ok, "trunc_ok")
   .check_flag(alt, "alt")
-  .check_number(n_cores, "n_cores", 1)
+  .check_n_cores(n_cores)
   if (!dplyr::is_grouped_df(.x)) {
     stop("`.x` should be grouped by population (see dplyr::group_by())",
       call. = FALSE

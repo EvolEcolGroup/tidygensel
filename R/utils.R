@@ -115,14 +115,24 @@
   gpos
 }
 
-.check_number <- function(x, name, lower = -Inf, upper = Inf) {
-  if (!is.numeric(x) || length(x) != 1 || is.na(x) || x < lower || x > upper) {
-    stop("`", name, "` should be a single number between ", lower, " and ",
-      upper,
+.check_number <- function(x, name, lower = -Inf, upper = Inf, whole = FALSE) {
+  if (!is.numeric(x) || length(x) != 1 || is.na(x) || x < lower ||
+    x > upper || (whole && x != round(x))) {
+    stop("`", name, "` should be a single ", if (whole) "whole ",
+      "number between ", lower, " and ", upper,
       call. = FALSE
     )
   }
   invisible(x)
+}
+
+# number of threads: a whole number, at most the number of cores that
+# bigstatsr allows (asking OpenMP for a huge number of threads aborts R)
+.check_n_cores <- function(n_cores) {
+  .check_number(n_cores, "n_cores", 1,
+    getOption("bigstatsr.ncores.max", .Machine$integer.max),
+    whole = TRUE
+  )
 }
 
 .check_flag <- function(x, name) {

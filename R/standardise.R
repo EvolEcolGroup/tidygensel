@@ -30,7 +30,7 @@
 #' standardise_by_freq(score, freq, n_bins = 10)
 standardise_by_freq <- function(score, freq = NULL, n_bins = 100, min_n = 20) {
   if (!is.numeric(score)) stop("`score` should be numeric", call. = FALSE)
-  .check_number(n_bins, "n_bins", 1)
+  .check_number(n_bins, "n_bins", 1, whole = TRUE)
   .check_number(min_n, "min_n", 2)
   if (is.null(freq)) {
     freq <- rep(0, length(score))
