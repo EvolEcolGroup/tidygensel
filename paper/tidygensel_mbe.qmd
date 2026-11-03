@@ -676,8 +676,8 @@ differences to the selscan developers before submission.]{.todo}
 
 ## Performance {#sec-res-perf}
 
-[**PRELIMINARY.** The timings in @tbl-prelim were measured during development,
-on a shared workstation, with one thread, and are not the formal benchmark;
+[**PRELIMINARY.** The timings in @tbl-prelim were measured with one thread
+during development (machines not recorded), and are not the formal benchmark;
 they will be replaced by the results of @sec-bench-methods.]{.prelim} On
 selscan's example data, tidygensel was 30 to 150 times faster than selscan
 v3.0.1 for iHS and nSL, and 8 to 12 times faster for XP-EHH and XP-nSL,

@@ -5,3 +5,11 @@ tidygensel_mbe.tex
 tidygensel_mbe.log
 *.aux
 /.quarto/
+# rendered manuscript (render with: quarto render paper/tidygensel_mbe.qmd)
+tidygensel_mbe.html
+tidygensel_mbe.pdf
+tidygensel_mbe.docx
+# rendered manuscript (render with: quarto render paper/tidygensel_mbe.qmd)
+tidygensel_mbe.html
+tidygensel_mbe.pdf
+tidygensel_mbe.docx
