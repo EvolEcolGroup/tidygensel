@@ -141,3 +141,16 @@ test_that("show_haplotypes works with empty selections", {
   expect_identical(dim(h1), c(4L, 0L))
   expect_identical(rownames(h1), c("ind3_1", "ind3_2", "ind2_1", "ind2_2"))
 })
+
+test_that("a chromosome without a genetic map is an error", {
+  H <- sim_haplotypes(20, 60, seed = 15)
+  loci <- sim_loci(60, n_chrom = 2, seed = 16)
+  loci$genetic_dist[loci$chromosome == 2] <- 0
+  x <- sim_phased_gt(H, loci)
+  # this used to give zero_ihh at every core of chromosome 2
+  expect_error(loci_ihs(x), "chromosome\\(s\\) 2 have no genetic map")
+  xg <- dplyr::group_by(sim_phased_gt(H, loci, pops = rep(c("a", "b"), 5)),
+    population)
+  expect_error(loci_xpehh(xg), "have no genetic map")
+  expect_s3_class(loci_ihs(x, map = "physical"), "tbl_df")
+})

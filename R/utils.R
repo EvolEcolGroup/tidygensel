@@ -100,6 +100,19 @@
       call. = FALSE
     )
   }
+  # a chromosome without a map (all its loci at the same genetic position)
+  # would silently give zero integrals at every core
+  chrom <- as.character(loci$chromosome)
+  flat <- vapply(split(gpos, factor(chrom, levels = unique(chrom))),
+    function(g) length(g) > 1 && max(g) == min(g), logical(1)
+  )
+  if (any(flat)) {
+    stop("chromosome(s) ", paste(names(flat)[flat], collapse = ", "),
+      " have no genetic map (all `genetic_dist` values are equal); use ",
+      "`map = \"physical\"`, or remove them",
+      call. = FALSE
+    )
+  }
   # (that genetic distances do not decrease is checked by .check_loci_order())
   gpos
 }
