@@ -164,3 +164,23 @@ test_that("maf must be below 0.5", {
   expect_error(ehh_decay(x, locus = 20, maf = 0.5), "maf")
   expect_s3_class(loci_ihs(x, maf = 0.49), "tbl_df")
 })
+
+test_that("allele counts are right with a single locus or group", {
+  H <- matrix(c(
+    1, 0, 1, 0, 0, 0, 1, 0,
+    1, 1, 1, 0, 1, 0, 0, 1,
+    0, 0, 0, 1, 0, 0, 0, 0
+  ), ncol = 1)
+  loci <- sim_loci(1, seed = 20)
+  pops <- rep(c("a", "b", "c"), each = 4)
+  x <- sim_phased_gt(H, loci, pops = pops)
+  xg <- dplyr::group_by(x, population)
+  # with a single locus, loci_alt_freq() returns vectors, which used to be
+  # turned into a matrix of the wrong shape
+  res <- loci_ihs(xg, maf = 0, keep_low_freq = TRUE)
+  expect_equal(res$freq, c(mean(H[1:8]), mean(H[9:16]), mean(H[17:24])))
+  expect_s3_class(loci_xpehh(xg, "a", "b"), "tbl_df")
+  # a single group
+  x1 <- dplyr::group_by(dplyr::filter(x, population == "a"), population)
+  expect_equal(loci_ihs(x1, maf = 0)$freq, mean(H[1:8, 1]))
+})

@@ -190,16 +190,21 @@
 }
 
 # counts of alternate and valid (non-missing) alleles at each locus for each
-# group, from tidypopgen::loci_alt_freq(): matrices with one column per group,
-# in the order of .group_rows()
+# group, from tidypopgen::loci_alt_freq(): matrices with one row per locus and
+# one column per group, in the order of .group_rows() (loci_alt_freq() drops
+# dimensions with a single locus or group, so the matrices are rebuilt from
+# the known numbers of loci and groups)
 .allele_counts <- function(.x, n_cores) {
+  n_loci <- tidypopgen::count_loci(.x)
+  n_groups <- if (dplyr::is_grouped_df(.x)) dplyr::n_groups(.x) else 1L
   cnt <- tidypopgen::loci_alt_freq(.x, as_counts = TRUE, n_cores = n_cores)
-  if (is.matrix(cnt)) {
-    # ungrouped
-    return(list(
-      n_alt = cnt[, 1, drop = FALSE],
-      n_valid = cnt[, 2, drop = FALSE]
-    ))
+  if (!is.list(cnt)) {
+    # ungrouped: n_alt and n_valid side by side
+    cnt <- matrix(as.numeric(cnt), nrow = n_loci, ncol = 2)
+    cnt <- list(n_alt = cnt[, 1], n_valid = cnt[, 2])
   }
-  list(n_alt = as.matrix(cnt$n_alt), n_valid = as.matrix(cnt$n_valid))
+  list(
+    n_alt = matrix(as.numeric(cnt$n_alt), nrow = n_loci, ncol = n_groups),
+    n_valid = matrix(as.numeric(cnt$n_valid), nrow = n_loci, ncol = n_groups)
+  )
 }
