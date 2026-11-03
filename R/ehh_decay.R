@@ -18,8 +18,10 @@
 #' @param window the distance (in bp) from the focal locus, in each direction,
 #'   over which to compute EHH.
 #' @inheritParams loci_ihs
-#' @returns a tibble with one row per locus within the window (and group, if
-#'   `.x` is grouped), with columns `group` (only if grouped), `name`,
+#' @returns a tibble with one row per locus used within the window (loci
+#'   removed by the `maf` filter, which is applied separately in each group,
+#'   are omitted), for each group if `.x` is grouped, with columns `group`
+#'   (only if grouped), `name`,
 #'   `position`, `distance` (in bp, negative before the focal locus),
 #'   `genetic_distance` (from `genetic_dist`), and the EHH of each category of
 #'   haplotypes: `ehh1`, `ehh0` and `ehh` for phased data, `ehh2`, `ehh0` and

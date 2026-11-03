@@ -39,8 +39,10 @@ are phased (see \code{\link[=is_phased]{is_phased()}}) and the unphased ones oth
 to use the unphased statistics on phased data.}
 }
 \value{
-a tibble with one row per locus within the window (and group, if
-\code{.x} is grouped), with columns \code{group} (only if grouped), \code{name},
+a tibble with one row per locus used within the window (loci
+removed by the \code{maf} filter, which is applied separately in each group,
+are omitted), for each group if \code{.x} is grouped, with columns \code{group}
+(only if grouped), \code{name},
 \code{position}, \code{distance} (in bp, negative before the focal locus),
 \code{genetic_distance} (from \code{genetic_dist}), and the EHH of each category of
 haplotypes: \code{ehh1}, \code{ehh0} and \code{ehh} for phased data, \code{ehh2}, \code{ehh0} and
