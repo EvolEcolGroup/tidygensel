@@ -1,0 +1,42 @@
+# Software of the benchmark, besides R and tidygensel.
+#
+#   conda env create -f environment.yml      (or: mamba env create -f ...)
+#   conda activate tidygensel-bench
+#   bash 01_download.sh selscan              # fetches the selscan v3.0.1 binary
+#
+# R is NOT in this environment on purpose: tidygensel must be timed as an
+# installed (-O2) build of the R you are benchmarking, and mixing a conda R
+# with a system R is a common source of surprise. Install it yourself:
+#
+#   R CMD INSTALL --library=$HOME/R/tidygensel-bench <tidygensel checkout>
+#   export TG_LIB=$HOME/R/tidygensel-bench
+#
+# and make sure these R packages are available to it: tidypopgen (>= 0.4.4.9008),
+# dplyr, bigstatsr, Rcpp, tibble, vctrs, data.table (for fast I/O in
+# 03_genetic_map.R) and ggplot2 (for the figures of 08_tables.R).
+#
+# selscan v3.0.1 is downloaded as a static Linux binary by 01_download.sh. To
+# build it from source instead (needed on macOS arm64, or to also benchmark
+# v2.0.3):
+#   git clone https://github.com/szpiech/selscan && cd selscan/src
+#   make -f Makefile_linux            # needs a C++17 compiler and zlib
+name: tidygensel-bench
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  # the paper used msprime 1.2.0; 1.3.x gives the same models and is the
+  # version still available on conda-forge
+  - msprime=1.3.3
+  - tskit=0.5.8
+  - numpy
+  - bcftools=1.21
+  - htslib=1.21
+  - samtools=1.21
+  - vcftools=0.1.16
+  - make
+  - unzip
+  - wget
+  # optional: for `snakemake` style scheduling instead of the Makefile
+  # - snakemake-minimal=8.20.3

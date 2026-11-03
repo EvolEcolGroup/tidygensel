@@ -1,0 +1,24 @@
+# Datasets of the benchmark (see plan.md section 2 for the sources).
+#
+# name       an identifier, used for file names
+# kind       real | sim
+# release    nygc3202 | phase3_2504 (real), or the simulation recipe (sim)
+# chrom      chromosome in the source VCF (real), or "1" (sim)
+# samples    all | a comma separated list of 1000 Genomes population codes
+# stats      statistics to run on it
+# profile    ws (fits a 4 core / 15 GB workstation) | full (needs a node)
+# n_indiv    expected number of individuals (0 = determined by the data)
+# note       free text
+#
+name	kind	release	chrom	samples	stats	profile	n_indiv	note
+chr19	real	nygc3202	chr19	all	ihs,nsl,ihh12	ws	3202	paper Table 1 row 1
+chr10	real	phase3_2504	chr10	all	ihs,nsl,ihh12	full	2504	paper Table 1 row 2
+chr6	real	nygc3202	chr6	all	ihs,nsl,ihh12	full	3202	paper Table 1 row 3
+chr1	real	phase3_2504	chr1	all	ihs,nsl,ihh12	full	2504	paper Table 1 row 4, also Tables 3/4/S1
+xp_chr1	real	phase3_2504	chr1	CEU,CHB	xpehh,xpnsl	ws	202	paper Table 1 cross population, Table 5
+sim_sweep	sim	sweep	1	all	ihs,nsl,ihh12	ws	10000	paper Table 1 "Sim. sweep"
+sim_neutral	sim	neutral	1	all	ihs,nsl,ihh12	full	5000	paper Table 1 "Sim. neutral"
+scale_10k	sim	scale	1	all	ihs	ws	5000	Table 6 / Figure 3, 10K haplotypes
+scale_50k	sim	scale	1	all	ihs	ws	25000	Table 6 / Figure 3, 50K haplotypes
+scale_100k	sim	scale	1	all	ihs	full	50000	Table 6 / Figure 3, 100K haplotypes
+scale_500k	sim	scale	1	all	ihs	full	250000	Table 6 / Figure 3, 500K haplotypes
