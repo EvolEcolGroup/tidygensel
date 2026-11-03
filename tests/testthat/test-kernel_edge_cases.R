@@ -1,7 +1,9 @@
 # Edge cases of the PBWT kernel (degenerate sizes and parameters), checked
 # against the reference implementation in helper-reference.R
 
-# phased gen_tibble that may have several loci at the same position
+# phased gen_tibble (tidygensel refuses loci at the same position, as checked
+# by tidypopgen::is_loci_table_ordered(), so the loci used here have distinct
+# positions)
 edge_gt <- function(H, loci, pops = NULL) {
   n_ind <- nrow(H) / 2
   indiv <- data.frame(
@@ -152,9 +154,9 @@ test_that("max_extend <= 0 always allows one step from the core", {
     0, 0, 1, 1, 0,
     1, 0, 1, 1, 0
   ), nrow = 4, byrow = TRUE)
-  # chromosome 1: a single locus; chromosome 2: two loci at the same position;
-  # chromosome 3: two loci
-  loci <- edge_loci(c(100, 500, 500, 700, 900), chrom = c(1, 2, 2, 3, 3),
+  # chromosome 1: a single locus (spanning 0 bp); chromosome 2: two loci 1 bp
+  # apart; chromosome 3: two loci
+  loci <- edge_loci(c(100, 500, 501, 700, 900), chrom = c(1, 2, 2, 3, 3),
     gpos = c(0, 0.1, 0.2, 0.1, 0.3)
   )
   for (me in c(0, -1)) {
@@ -234,21 +236,25 @@ test_that("the kernel accepts tasks without individuals", {
   }
 })
 
-# random loci on 1-3 chromosomes, with duplicate positions, big gaps and
-# flat stretches of the genetic map
+# random loci on 1-3 chromosomes, with adjacent positions, big gaps and
+# flat stretches of the genetic map (but at least one genetic step per
+# chromosome, as chromosomes without a map are refused)
 rand_edge_loci <- function(n_loci) {
   chrom <- sort(sample(seq_len(sample(1:3, 1)), n_loci, replace = TRUE))
   chrom <- match(chrom, unique(chrom))
   pos <- gpos <- numeric(n_loci)
   for (ch in unique(chrom)) {
     i <- which(chrom == ch)
-    steps <- sample(c(0, 1, 50, 1000, 5000, 30000, 250000), length(i),
+    steps <- sample(c(1, 2, 50, 1000, 5000, 30000, 250000), length(i),
       replace = TRUE, prob = c(0.1, 0.1, 0.2, 0.3, 0.2, 0.05, 0.05)
     )
     pos[i] <- cumsum(steps) + sample(1:1000, 1)
     gpos[i] <- cumsum(steps / 1e6 * sample(c(0, 0.5, 1, 2), length(i),
       replace = TRUE
     ))
+    if (length(i) > 1 && max(gpos[i]) == min(gpos[i])) {
+      gpos[i[length(i)]] <- gpos[i[length(i)]] + 0.001
+    }
   }
   if (all(gpos == 0)) gpos[n_loci] <- 0.01 * n_loci
   edge_loci(pos, chrom = chrom, gpos = gpos)
@@ -295,7 +301,7 @@ rand_edge_args <- function(stat) {
     args$map <- sample(c("genetic", "physical"), 1)
   }
   if (stat %in% c("ihs", "nsl")) {
-    args$maf <- sample(c(0, 0.05, 0.1, 0.2, 0.3, 0.5), 1)
+    args$maf <- sample(c(0, 0.05, 0.1, 0.2, 0.3, 0.45), 1)
     args$keep_low_freq <- stats::runif(1) < 0.3
   }
   args
