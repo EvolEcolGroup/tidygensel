@@ -1,6 +1,6 @@
 # tidygensel: decisions to review
 
-Status as of the night of 2026-11-02. Each item says what I chose, why, and
+Status as of the early morning of 2026-11-03. Each item says what I chose, why, and
 what would need changing if you prefer something else. Items marked **[needs
 you]** are the ones where I think your input matters most.
 
@@ -211,10 +211,64 @@ tidygensel stops with a message suggesting
 later: drop such loci automatically (per population), or treat missing as a
 mismatch. **[needs you]**
 
-## 6. Not done yet / ideas
+## 6. Code review (night of 2-3 November)
 
-- iHH12 (needs the two largest haplotype groups at each step; doable in the
-  PBWT framework with a heap over the blocks of the sorted order).
+Two review agents (C++ kernel, R layer) and I fixed the following, each in
+its own commit with a test that failed before the fix:
+
+- kernel: non-integer or huge `max_extend` for nSL/XP-nSL (now rounded up;
+  values beyond the number of loci mean no limit); first step with
+  `max_extend <= 0` on a chromosome spanning 0 bp; `cutoff = 1` (now all
+  integrals 0, as in selscan); empty samples (null pointer write); a
+  randomised comparison with the reference (90 random small datasets x
+  parameters, all statistics) was added;
+- R: `standardise_by_freq()` on small or constant bins (NaN warning, wrong
+  values); `n_cores` and `n_bins` must be whole numbers (`n_cores = 1e10`
+  aborted R); empty groups (`group_by(.drop = FALSE)`): XP scans error,
+  single-population scans report `not_core`, `ehh_decay()` gives NA;
+  `ehh_decay()` requires complete data only at the loci it uses, validates
+  the focal locus, and keeps the `group` column for an NA group key;
+  `show_haplotypes()` with an empty selection; allele counts with a single
+  locus (from my tidypopgen refactor, found by the randomised test);
+  chromosomes without a genetic map (silently zero integrals) are now an
+  error; `maf = 0.5` is refused (it silently dropped every locus);
+  `gen_tibble_phased()` refuses `ploidy`; `standardise_by_freq()` checks
+  that frequencies are in [0, 1].
+
+Behaviours decided in the process (tell me if you disagree):
+
+- duplicated positions are refused (via
+  `tidypopgen::is_loci_table_ordered()`; selscan v3 also drops them);
+- unphased XP cores must have more than one genotype in the pooled sample
+  (a locus where everyone is heterozygous is not a core);
+- the output `group` column is always character and named `group` (it could
+  keep the name and type of the grouping variable) **[needs you]**;
+- `cutoff = 1` and non-integer `max_extend` are accepted (with selscan's
+  meaning) rather than refused.
+
+Known issues not fixed (internal, unreachable from the exported functions,
+or minor): data race on the error flag of a task (both directions may set
+it; only reachable with missing data, which R checks first);
+`ehh_scan_cpp()` does not validate `pop`; a `std::bad_alloc` inside the
+OpenMP region would terminate R; `show_haplotypes()` with character
+indices gives NA row names; `standardise_by_freq()` with a huge `n_bins`
+allocates `seq_len(n_bins)`; `ehh_decay()` reports EHH 0 (not 1) at the
+focal locus for a category with a single haplotype; distinct double group
+keys could collide when converted to character.
+
+## 7. iHH12 and the selscan manual
+
+- iHH12 stops when EHH1 (the homozygosity of all haplotypes) decays below
+  the cutoff, as in both v2 and v3 code; the manual says EHH12, which
+  neither version does. Matches v3 exactly; v2.0.0 reports only the
+  upstream half (reset bug, fixed in v2.0.3).
+- The manual says XP-nSL has no cutoff, but both versions' code applies the
+  pooled EHH cutoff (tidygensel follows the code, and matches both).
+- The manual says nSL stops after 200 loci; the default `--max-extend-nsl`
+  is 100 (tidygensel uses 100).
+
+## 8. Not done yet / ideas
+
 - Standardisation against a reference (neutral simulations), as
   `norm --log-input`.
 - Gene-based summaries from a BED file.
