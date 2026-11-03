@@ -65,17 +65,19 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
       alleles <- matrix(lut_u[bytes + 1], nrow(bytes), ncol(bytes))
     }
     i_focal <- match(focal, in_window)
-    if (anyNA(alleles)) {
+    # as in loci_ihs(), the frequencies ignore missing genotypes, and only
+    # the loci used to build haplotypes need complete data
+    freq <- colMeans(alleles, na.rm = TRUE) / if (phased) 1 else 2
+    # (freq is NaN in a group without individuals)
+    keep <- keep_low_freq | (!is.na(freq) & freq > maf & 1 - freq > maf)
+    keep[i_focal] <- TRUE
+    used <- which(keep)
+    if (anyNA(alleles[, used])) {
       stop("missing genotypes in the window around the focal locus; ",
         "EHH requires complete data",
         call. = FALSE
       )
     }
-    freq <- colMeans(alleles) / if (phased) 1 else 2
-    # (freq is NaN in a group without individuals)
-    keep <- keep_low_freq | (!is.na(freq) & freq > maf & 1 - freq > maf)
-    keep[i_focal] <- TRUE
-    used <- which(keep)
     a <- alleles[, i_focal]
     if (phased) {
       sets <- list(ehh1 = a == 1, ehh0 = a == 0)

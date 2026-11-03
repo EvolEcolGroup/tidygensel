@@ -72,3 +72,26 @@ test_that("groups without individuals are handled", {
     ehh_decay(dplyr::group_by(x, population), locus = 30, window = 1e4)
   )
 })
+
+test_that("ehh_decay only needs complete data at the loci it uses", {
+  H <- sim_haplotypes(40, 60, seed = 9)
+  loci <- sim_loci(60, seed = 10)
+  # locus 32 is rare (removed by the MAF filter) and has a missing genotype
+  H[, 32] <- 0L
+  H[1, 32] <- 1L
+  H[5:6, 32] <- NA
+  x <- sim_phased_gt(H, loci)
+  # loci_ihs() ignores it, and so should ehh_decay() (it used to fail)
+  expect_s3_class(loci_ihs(x), "tbl_df")
+  d <- ehh_decay(x, locus = 30, window = 1e4)
+  expect_false("l32" %in% d$name)
+  expect_identical(
+    d,
+    ehh_decay(tidypopgen::select_loci(x, -32), locus = 30, window = 1e4)
+  )
+  # loci that are used must be complete
+  expect_error(
+    ehh_decay(x, locus = 30, window = 1e4, keep_low_freq = TRUE),
+    "missing genotypes"
+  )
+})
