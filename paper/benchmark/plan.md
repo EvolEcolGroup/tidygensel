@@ -90,6 +90,7 @@ biallelic SNPs without any missing values"), in one `bcftools` pipeline
 bcftools view -S <samples> -m2 -M2 -v snps -g ^miss -p   # biallelic SNPs,
   | bcftools norm --rm-dup snps                          # no missing data,
   | bcftools +fill-tags -- -t AC,AN,AF                   # all phased,
+  | bcftools view [-c 1:minor]                           # (XP only)
   | bcftools annotate --set-id '%CHROM\_%POS'            # unique IDs
 ```
 

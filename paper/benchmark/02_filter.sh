@@ -57,6 +57,9 @@ samples_file() {
 
 # Filter one source VCF into one output VCF.
 # filter_vcf <in.vcf.gz> <samples file> <out.vcf.gz> [extra bcftools view args]
+# The extra arguments are applied *after* `+fill-tags`, because a filter on
+# allele counts (`-c 1:minor`) reads INFO/AC, which is stale until the tags
+# have been recomputed for the subset of individuals kept.
 filter_vcf() {
   local src=$1 samples=$2 out=$3
   shift 3
@@ -64,10 +67,13 @@ filter_vcf() {
     printf 'DRY: filter %s -> %s (%s samples)\n' "$src" "$out" "$(wc -l < "$samples")" >&2
     return 0
   fi
+  local -a post=(--threads "$IO_THREADS" -Ou)
+  [ $# -gt 0 ] && post=(--threads "$IO_THREADS" "$@" -Ou)
   bcftools view --threads "$IO_THREADS" -S "$samples" --force-samples \
-    -m2 -M2 -v snps -g ^miss -p "$@" -Ou "$src" \
+    -m2 -M2 -v snps -g ^miss -p -Ou "$src" \
     | bcftools norm --rm-dup snps -Ou - \
     | bcftools +fill-tags -Ou - -- -t AC,AN,AF \
+    | bcftools view "${post[@]}" - \
     | bcftools annotate --set-id '%CHROM\_%POS' --threads "$IO_THREADS" \
       -Oz -o "$out" -
   bcftools index -f --csi --threads "$IO_THREADS" "$out"

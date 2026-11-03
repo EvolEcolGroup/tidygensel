@@ -157,11 +157,13 @@ def filter_vcf(raw, out, io_threads=2):
     Biallelic SNPs, no missing genotypes, all genotypes phased, no duplicated
     positions, polymorphic; AC/AN/AF recomputed; ID set to <chrom>_<pos>.
     """
+    # `-c 1:minor` comes after +fill-tags: it reads INFO/AC
     cmd = (
         f"bcftools view --threads {io_threads} -m2 -M2 -v snps -g ^miss -p "
-        f"-c 1:minor -Ou {raw} "
+        f"-Ou {raw} "
         f"| bcftools norm --rm-dup snps -Ou - "
         f"| bcftools +fill-tags -Ou - -- -t AC,AN,AF "
+        f"| bcftools view --threads {io_threads} -c 1:minor -Ou - "
         f"| bcftools annotate --set-id '%CHROM\\_%POS' --threads {io_threads} "
         f"-Oz -o {out} -"
     )
