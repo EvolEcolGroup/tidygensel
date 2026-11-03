@@ -5,7 +5,7 @@
 #' SNP-based equivalent (XP-nSL, Szpiech et al. 2021) at each locus,
 #' comparing population `pop_a` to the reference population `pop_b`, for
 #' phased haplotypes or, as in selscan 2.0 (Szpiech 2024), unphased multilocus
-#' genotypes. The definitions follow selscan.
+#' genotypes. The definitions follow selscan (Rahman et al. 2026).
 #'
 #' @details
 #' For each core, EHH of all haplotypes of each population is integrated
@@ -43,6 +43,10 @@
 #'   standardised (`xpehh_std`, `xpnsl_std`) scores, and `status` (see
 #'   [loci_ihs()]).
 #' @references
+#' Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+#' analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
+#' \doi{10.47248/hpgg2606020005}
+#'
 #' Sabeti PC, Varilly P, Fry B, et al. (2007) Genome-wide detection and
 #' characterization of positive selection in human populations. Nature 449:
 #' 913-918.

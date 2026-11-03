@@ -26,7 +26,12 @@
 #'   `genetic_distance` (from `genetic_dist`), and the EHH of each category of
 #'   haplotypes: `ehh1`, `ehh0` and `ehh` for phased data, `ehh2`, `ehh0` and
 #'   `ehh` for unphased data.
-#' @references Sabeti PC, Reich DE, Higgins JM, et al. (2002) Detecting recent
+#' @references
+#' Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+#' analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
+#' \doi{10.47248/hpgg2606020005}
+#'
+#' Sabeti PC, Reich DE, Higgins JM, et al. (2002) Detecting recent
 #'   positive selection in the human genome from haplotype structure. Nature
 #'   419: 832-837.
 #' @export

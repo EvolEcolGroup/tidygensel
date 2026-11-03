@@ -67,6 +67,10 @@ decay <- ehh_decay(x, locus = "Locus1000", window = 50000)
 head(decay)
 }
 \references{
+Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
+\doi{10.47248/hpgg2606020005}
+
 Sabeti PC, Reich DE, Higgins JM, et al. (2002) Detecting recent
 positive selection in the human genome from haplotype structure. Nature
 419: 832-837.

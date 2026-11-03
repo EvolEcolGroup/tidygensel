@@ -6,7 +6,7 @@
 #' Ferrer-Admetlla et al. 2014) at each locus, for phased haplotypes or, as in
 #' selscan 2.0 (Szpiech 2024), for unphased multilocus genotypes. The
 #' definitions, defaults and filters follow selscan (Szpiech & Hernandez
-#' 2014); see Details.
+#' 2014; Rahman et al. 2026); see Details.
 #'
 #' @details
 #' The alternate allele is treated as the derived allele (as selscan treats
@@ -97,6 +97,10 @@
 #' Ferrer-Admetlla A, Liang M, Korneliussen T, Nielsen R (2014) On detecting
 #' incomplete soft or hard selective sweeps using haplotype structure.
 #' Molecular Biology and Evolution 31: 1275-1291.
+#'
+#' Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+#' analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
+#' \doi{10.47248/hpgg2606020005}
 #'
 #' Szpiech ZA, Hernandez RD (2014) selscan: an efficient multithreaded
 #' program to perform EHH-based scans for positive selection. Molecular

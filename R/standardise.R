@@ -2,8 +2,9 @@
 #'
 #' Haplotype-based scores such as iHS and nSL depend on the frequency of the
 #' core allele, and are standardised by subtracting the mean and dividing by
-#' the standard deviation of the scores of loci with a similar frequency. As
-#' in selscan's `norm`, the frequency range \[0, 1) is divided into `n_bins`
+#' the standard deviation of the scores of loci with a similar frequency
+#' (Voight et al. 2006). As in selscan's `norm` (Rahman et al. 2026), the
+#' frequency range \[0, 1) is divided into `n_bins`
 #' bins of equal width, the mean and (sample) standard deviation are computed
 #' within each bin, and loci in bins with fewer than `min_n` scores (or whose
 #' scores are all equal) are given `NA`. With `freq = NULL` (or `n_bins = 1`),
@@ -23,6 +24,13 @@
 #' @param min_n the minimum number of scores in a bin for its loci to be
 #'   standardised.
 #' @returns a numeric vector of standardised scores.
+#' @references
+#' Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+#' analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
+#' \doi{10.47248/hpgg2606020005}
+#'
+#' Voight BF, Kudaravalli S, Wen X, Pritchard JK (2006) A map of recent
+#' positive selection in the human genome. PLoS Biology 4: e72.
 #' @export
 #' @examples
 #' score <- c(rnorm(50, 1), rnorm(50, -1))
