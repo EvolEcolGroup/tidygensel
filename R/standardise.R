@@ -78,9 +78,13 @@ standardise_by_freq <- function(score, freq = NULL, n_bins = 100, min_n = 20) {
   var_b <- rep(NA_real_, n_bins)
   var_b[used] <- rowsum(dev^2, b)[, 1] / (n[used] - 1)
   # bins whose scores are all equal can not be standardised (their computed
-  # variance need not be exactly 0)
+  # variance need not be exactly 0): compare the smallest and largest score
+  # of each bin, the first and last after ordering by bin and score
   sd_b <- sqrt(var_b)
-  sd_b[used][tapply(x, b, min) == tapply(x, b, max)] <- NA
+  o <- order(b, x, method = "radix")
+  last <- cumsum(n[used])
+  first <- last - n[used] + 1L
+  sd_b[used][x[o][first] == x[o][last]] <- NA
   out[valid] <- dev / sd_b[b]
   out
 }

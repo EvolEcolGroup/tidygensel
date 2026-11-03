@@ -248,15 +248,18 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   )
   if (phased) {
     nonzero <- ok & tot[, 1] > 0 & tot[, 2] > 0
-    score <- as.numeric(ifelse(nonzero, log10(tot[, 1] / tot[, 2]), NA))
+    score <- .log_ratio(tot[, 1], tot[, 2], nonzero)
     out[[paste0(prefix, "1")]] <- tot[, 1]
     out[[paste0(prefix, "0")]] <- tot[, 2]
     comp_names <- paste0(prefix, c("1", "0"))
   } else {
     nonzero <- ok & tot[, 1] > 0 & tot[, 2] > 0 & tot[, 3] > 0 & tot[, 4] > 0
-    lr2 <- ifelse(nonzero, log10(tot[, 1] / tot[, 3]), NA_real_)
-    lr0 <- ifelse(nonzero, log10(tot[, 2] / tot[, 4]), NA_real_)
-    score <- as.numeric(ifelse(lr2 > lr0, lr2, -lr0))
+    lr2 <- .log_ratio(tot[, 1], tot[, 3], nonzero)
+    lr0 <- .log_ratio(tot[, 2], tot[, 4], nonzero)
+    # lr2 if lr2 > lr0, -lr0 otherwise (NA if either is NA)
+    score <- -lr0
+    gt <- which(lr2 > lr0)
+    score[gt] <- lr2[gt]
     out[[paste0(prefix, "2")]] <- tot[, 1]
     out[[paste0(prefix, "0")]] <- tot[, 2]
     out[[paste0(prefix, "_not2")]] <- tot[, 3]

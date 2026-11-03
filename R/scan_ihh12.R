@@ -105,7 +105,8 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
       status[li, ] <- res[[i]]$status
     }
     ok <- status[, 1] == 1L & status[, 2] == 1L
-    ihh12 <- ifelse(ok, vals[, 1] + vals[, 2], NA_real_)
+    ihh12 <- vals[, 1] + vals[, 2]
+    ihh12[!ok] <- NA_real_
     out[[k]] <- tibble::tibble(
       name = loci$name,
       chromosome = loci$chromosome,

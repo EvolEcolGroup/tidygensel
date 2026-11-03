@@ -194,10 +194,12 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
     status[li, ] <- res[[i]]$status
   }
   ok <- status[, 1] == 1L & status[, 2] == 1L
-  ihh_a <- ifelse(ok, vals[, 1] + vals[, 3], NA_real_)
-  ihh_b <- ifelse(ok, vals[, 2] + vals[, 4], NA_real_)
+  ihh_a <- vals[, 1] + vals[, 3]
+  ihh_b <- vals[, 2] + vals[, 4]
+  ihh_a[!ok] <- NA_real_
+  ihh_b[!ok] <- NA_real_
   nonzero <- ok & ihh_a > 0 & ihh_b > 0
-  score <- as.numeric(ifelse(nonzero, log10(ihh_a / ihh_b), NA))
+  score <- .log_ratio(ihh_a, ihh_b, nonzero)
   prefix <- if (stat == "xpehh") "ihh" else "sl"
   out <- tibble::tibble(
     name = loci$name,

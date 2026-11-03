@@ -164,7 +164,9 @@
   out <- rep("not_core", length(down))
   core <- down != 0 | up != 0
   # report the first reason to skip (downstream first, as in selscan)
-  reason <- ifelse(down > 1, down, ifelse(up > 1, up, 1L))
+  reason <- rep(1L, length(down))
+  reason[up > 1] <- up[up > 1]
+  reason[down > 1] <- down[down > 1]
   out[core] <- .status_labels[reason[core] + 1]
   out[core & out == "ok" & !ok_values] <- "zero_ihh"
   out
@@ -207,6 +209,13 @@
     n_alt = matrix(as.numeric(cnt$n_alt), nrow = n_loci, ncol = n_groups),
     n_valid = matrix(as.numeric(cnt$n_valid), nrow = n_loci, ncol = n_groups)
   )
+}
+
+# log10(a / b) where `keep` is TRUE, NA elsewhere
+.log_ratio <- function(a, b, keep) {
+  out <- rep(NA_real_, length(a))
+  out[keep] <- log10(a[keep] / b[keep])
+  out
 }
 
 # minimum number of loci in each chunk when the sweeps of a chromosome are
