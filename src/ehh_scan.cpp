@@ -484,6 +484,43 @@ struct Pbwt {
 
   // add step k, with allele x[h] (0..K-1) for haplotype h
   void update(int k, const std::vector<unsigned char>& x) {
+    if (K == 2) {
+      update_2(k, x.data());
+    } else {
+      update_any(k, x);
+    }
+  }
+
+  // two alleles: the same update with the state in scalars and
+  // branchless selects (the bucket of each haplotype is unpredictable)
+  void update_2(int k, const unsigned char* x) {
+    int n1 = 0;
+    for (int h = 0; h < M; h++) n1 += x[h];
+    int f0 = 0, f1 = M - n1;
+    int p0 = k + 1, p1 = k + 1;
+    int* at = a_tmp.data();
+    int* dt = d_tmp.data();
+    const int* ap = a.data();
+    const int* dp = d.data();
+    for (int i = 0; i < M; i++) {
+      int h = ap[i];
+      int dv = dp[i];
+      p0 = std::max(p0, dv);
+      p1 = std::max(p1, dv);
+      int s = x[h];
+      int f = s ? f1 : f0;
+      at[f] = h;
+      dt[f] = s ? p1 : p0;
+      f0 += 1 - s;
+      f1 += s;
+      p0 = s ? p0 : 0;
+      p1 = s ? 0 : p1;
+    }
+    a.swap(a_tmp);
+    d.swap(d_tmp);
+  }
+
+  void update_any(int k, const std::vector<unsigned char>& x) {
     // count alleles to find the start of each bucket
     std::fill(cnt.begin(), cnt.end(), 0);
     for (int h = 0; h < M; h++) cnt[x[h]]++;
