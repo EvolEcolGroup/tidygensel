@@ -125,8 +125,10 @@ struct PairCurve {
   }
 
   // first offset t >= 1 at which EHH <= cutoff (T_INF if never within the
-  // recorded change points)
-  int first_decay(double cutoff) const {
+  // recorded change points), or 0 if EHH at the core (H0) is already <=
+  // cutoff (selscan then never enters its loop)
+  int first_decay(double cutoff, double H0) const {
+    if (H0 <= cutoff) return 0;
     double P = P0;
     size_t j = 0;
     while (j < tc.size() && tc[j] <= 1) P -= wc[j++];
@@ -451,8 +453,9 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
       }
     }
 
-    int T_d = cv[b_der].first_decay(cutoff);
-    int T_a = cv[b_anc].first_decay(cutoff);
+    // EHH starts at 1 at the core (as in selscan)
+    int T_d = cv[b_der].first_decay(cutoff, 1.0);
+    int T_a = cv[b_anc].first_decay(cutoff, 1.0);
     int T_star = std::max(T_d, T_a);
     int T_end = std::min(T_star, T_m);
     int T_fin = std::min(T_end, q);
@@ -591,8 +594,7 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     double* out = task.out;
 
     // selscan integrates while the pooled EHH is above the cutoff
-    double H0_pool = cv_pool.at(0);
-    int T_pool = (H0_pool <= p.cutoff) ? 0 : cv_pool.first_decay(p.cutoff);
+    int T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0));
     int T_end = std::min(T_pool, T_m);
     int T_fin = std::min(T_end, q);
     int G = g.first_gap(q);

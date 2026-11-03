@@ -184,3 +184,19 @@ test_that("max_extend of SNP-based statistics can be any positive number", {
     }
   }
 })
+
+test_that("nothing is integrated when the cutoff is at least the EHH at the core", {
+  # selscan integrates while EHH > cutoff: with cutoff = 1, iHS (where EHH
+  # starts at 1) never takes a step, so all integrals are 0
+  H <- sim_haplotypes(24, 30, n_founders = 3, seed = 81)
+  loci <- sim_loci(30, seed = 82)
+  for (phased in c(TRUE, FALSE)) {
+    for (trunc_ok in c(FALSE, TRUE)) {
+      args <- list(cutoff = 1, trunc_ok = trunc_ok)
+      res <- expect_single_matches_ref(H, loci, phased, "ihs", args)
+      expect_true(all(res$status %in% c("not_core", "zero_ihh", "hets")))
+      expect_true(any(res$status == "zero_ihh"))
+      expect_xp_matches_ref(H, loci, 5, phased, "xpehh", args)
+    }
+  }
+})
