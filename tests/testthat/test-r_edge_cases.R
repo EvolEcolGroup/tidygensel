@@ -154,3 +154,13 @@ test_that("a chromosome without a genetic map is an error", {
   expect_error(loci_xpehh(xg), "have no genetic map")
   expect_s3_class(loci_ihs(x, map = "physical"), "tbl_df")
 })
+
+test_that("maf must be below 0.5", {
+  H <- sim_haplotypes(20, 40, seed = 17)
+  x <- sim_phased_gt(H, sim_loci(40, seed = 18))
+  # maf = 0.5 used to silently drop every locus
+  expect_error(loci_ihs(x, maf = 0.5), "maf")
+  expect_error(loci_nsl(x, maf = 0.5), "maf")
+  expect_error(ehh_decay(x, locus = 20, maf = 0.5), "maf")
+  expect_s3_class(loci_ihs(x, maf = 0.49), "tbl_df")
+})

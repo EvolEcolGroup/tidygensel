@@ -141,7 +141,7 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
                          max_gap, keep_low_freq, trunc_ok, alt, map, phased,
                          n_bins, detailed, n_cores) {
   .check_gen_tibble(.x)
-  .check_number(maf, "maf", 0, 0.5)
+  .check_maf(maf)
   .check_number(cutoff, "cutoff", 0, 1)
   .check_number(max_extend, "max_extend")
   .check_number(gap_scale, "gap_scale", 1)

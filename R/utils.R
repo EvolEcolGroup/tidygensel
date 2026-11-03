@@ -137,6 +137,16 @@
   )
 }
 
+# maf must leave some loci: with maf = 0.5 no locus has a minor allele
+# frequency above it (all loci would silently be dropped)
+.check_maf <- function(maf) {
+  if (!is.numeric(maf) || length(maf) != 1 || is.na(maf) || maf < 0 ||
+    maf >= 0.5) {
+    stop("`maf` should be a single number >= 0 and < 0.5", call. = FALSE)
+  }
+  invisible(maf)
+}
+
 .check_flag <- function(x, name) {
   if (!is.logical(x) || length(x) != 1 || is.na(x)) {
     stop("`", name, "` should be TRUE or FALSE", call. = FALSE)

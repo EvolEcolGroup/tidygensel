@@ -38,7 +38,7 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
                       keep_low_freq = FALSE, alt = FALSE, phased = NULL) {
   .check_gen_tibble(.x)
   .check_number(window, "window", 0)
-  .check_number(maf, "maf", 0, 0.5)
+  .check_maf(maf)
   .check_flag(keep_low_freq, "keep_low_freq")
   .check_flag(alt, "alt")
   phased <- .resolve_phased(.x, phased)
