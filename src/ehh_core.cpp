@@ -751,9 +751,11 @@ struct Pbwt {
 
 struct Decoder {
   bool phased;
-  int lut1[256];
-  int lut2[256];
-  int lutg[256];
+  // phased: the alleles of the two haplotypes of each byte value, as the
+  // two bytes written to x (0xFF 0xFF if missing); unphased: the dosage
+  // (0xFF if missing)
+  uint16_t lut12[256];
+  unsigned char lutg[256];
 
   Decoder(bool phased, const ByteCode& code) : phased(phased) {
     // values outside the valid range (and the -1 of missing bytes) are
@@ -761,32 +763,40 @@ struct Decoder {
     // of range in the PBWT
     for (int b = 0; b < 256; b++) {
       int v1 = code.hap1[b], v2 = code.hap2[b], g = code.dosage[b];
-      lut1[b] = (v1 >= 0 && v1 <= 1) ? v1 : -1;
-      lut2[b] = (v2 >= 0 && v2 <= 1) ? v2 : -1;
-      lutg[b] = (g >= 0 && g <= 2) ? g : -1;
+      bool ok = v1 >= 0 && v1 <= 1 && v2 >= 0 && v2 <= 1;
+      unsigned char pair[2] = {
+        static_cast<unsigned char>(ok ? v1 : 0xFF),
+        static_cast<unsigned char>(ok ? v2 : 0xFF)};
+      std::memcpy(&lut12[b], pair, 2);
+      lutg[b] = static_cast<unsigned char>((g >= 0 && g <= 2) ? g : 0xFF);
     }
   }
 
-  // returns false if a missing genotype is found
+  // returns false if a missing genotype is found (the whole column is
+  // decoded, and checked once: valid alleles have no bit above the lowest,
+  // valid dosages none above the second)
   bool decode(const unsigned char* col, const std::vector<size_t>& rows,
               std::vector<unsigned char>& x) const {
     size_t n = rows.size();
+    const size_t* rp = rows.data();
+    unsigned char* xp = x.data();
     if (phased) {
+      uint16_t bad = 0;
       for (size_t i = 0; i < n; i++) {
-        unsigned char b = col[rows[i]];
-        int h1 = lut1[b], h2 = lut2[b];
-        if (h1 < 0 || h2 < 0) return false;
-        x[2 * i] = h1;
-        x[2 * i + 1] = h2;
+        uint16_t v = lut12[col[rp[i]]];
+        bad |= v;
+        std::memcpy(xp + 2 * i, &v, 2);
       }
+      return (bad & 0xFEFE) == 0;
     } else {
+      unsigned char bad = 0;
       for (size_t i = 0; i < n; i++) {
-        int g = lutg[col[rows[i]]];
-        if (g < 0) return false;
-        x[i] = g;
+        unsigned char g = lutg[col[rp[i]]];
+        bad |= g;
+        xp[i] = g;
       }
+      return (bad & 0xFC) == 0;
     }
-    return true;
   }
 };
 
