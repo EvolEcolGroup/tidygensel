@@ -66,7 +66,7 @@ haplotype frequencies, rather than from pairs of haplotypes (selscan's
 
 \item{map}{for XP-EHH, either "genetic" (the default, using the
 \code{genetic_dist} column of the loci table) or "physical" (using the
-physical position, as selscan's \code{--pmap}).}
+physical position in Mb, as selscan's \code{--pmap}).}
 
 \item{phased}{\code{NULL} (the default) to use the phased statistics if the data
 are phased (see \code{\link[=is_phased]{is_phased()}}) and the unphased ones otherwise; \code{FALSE}

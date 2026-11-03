@@ -28,10 +28,11 @@ edge_loci <- function(pos, chrom = 1, gpos = pos / 1e6) {
 # tidygensel ("mono" cores, and monomorphic unphased cores when maf = 0, are
 # not cores; cores with an integral of zero are "zero_ihh")
 edge_ref_single <- function(H, loci, phased, stat, args) {
+  # (with map = "physical", positions in Mb, as selscan's --pmap)
   gpos <- if (stat == "ihs" && !identical(args$map, "physical")) {
     loci$genetic_dist
   } else {
-    loci$position
+    loci$position / 1e6
   }
   args$map <- NULL
   n_val <- if (phased) 2 else 4
@@ -61,7 +62,7 @@ edge_ref_xp <- function(Ha, Hb, loci, phased, stat, args) {
   gpos <- if (stat == "xpehh" && !identical(args$map, "physical")) {
     loci$genetic_dist
   } else {
-    loci$position
+    loci$position / 1e6
   }
   args$map <- NULL
   out <- list(

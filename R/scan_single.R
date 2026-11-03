@@ -69,8 +69,8 @@
 #'   haplotype frequencies, rather than from pairs of haplotypes (selscan's
 #'   `--alt`).
 #' @param map for iHS, either "genetic" (the default, using the `genetic_dist`
-#'   column of the loci table) or "physical" (using the physical position,
-#'   as selscan's `--pmap`).
+#'   column of the loci table) or "physical" (using the physical position in
+#'   Mb, as selscan's `--pmap`).
 #' @param phased `NULL` (the default) to use the phased statistics if the data
 #'   are phased (see [is_phased()]) and the unphased ones otherwise; `FALSE`
 #'   to use the unphased statistics on phased data.

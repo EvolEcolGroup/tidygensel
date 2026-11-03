@@ -213,3 +213,14 @@ test_that("loci with a minor allele frequency equal to maf are kept", {
   expect_true(res$status[40] %in% c("ok", "edge", "gap"))
   expect_identical(loci_ihs(x, maf = 0.051)$status[40], "not_core")
 })
+
+test_that("map = \"physical\" uses positions in Mb, as selscan's --pmap", {
+  H <- sim_haplotypes(40, 120, seed = 25)
+  loci <- sim_loci(120, seed = 26)
+  x <- sim_phased_gt(H, loci)
+  loci_mb <- loci
+  loci_mb$genetic_dist <- loci$position / 1e6
+  x_mb <- sim_phased_gt(H, loci_mb)
+  # the integrals used to be in bp (1e6 times selscan's)
+  expect_equal(loci_ihs(x, map = "physical")$ihh1, loci_ihs(x_mb)$ihh1)
+})

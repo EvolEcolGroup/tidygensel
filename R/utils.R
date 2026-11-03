@@ -85,7 +85,9 @@
 # positions used to compute the (genetic) distance between loci
 .map_positions <- function(loci, map) {
   if (map == "physical") {
-    return(as.numeric(loci$position))
+    # as selscan's --pmap, physical positions in Mb (so that integrals are
+    # on the same scale as selscan's)
+    return(as.numeric(loci$position) / 1e6)
   }
   gpos <- as.numeric(loci$genetic_dist)
   if (any(is.na(gpos))) {
