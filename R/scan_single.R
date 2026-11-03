@@ -168,7 +168,8 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   params <- list(
     stat = if (stat == "ihs") 0L else 1L, phased = phased,
     cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
-    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = maf, xp = FALSE
+    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = maf, xp = FALSE,
+    min_chunk = .min_chunk()
   )
 
   # build the tasks (one per group and chromosome)

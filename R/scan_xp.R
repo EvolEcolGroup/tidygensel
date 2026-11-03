@@ -179,7 +179,8 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   params <- list(
     stat = if (stat == "xpehh") 0L else 1L, phased = phased,
     cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
-    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = 0, xp = TRUE
+    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = 0, xp = TRUE,
+    min_chunk = .min_chunk()
   )
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,

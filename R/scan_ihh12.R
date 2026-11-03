@@ -62,7 +62,7 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   params <- list(
     stat = 2L, phased = TRUE, cutoff = cutoff, max_extend = max_extend,
     gap_scale = gap_scale, max_gap = max_gap, trunc_ok = trunc_ok,
-    alt = FALSE, maf = maf, xp = FALSE
+    alt = FALSE, maf = maf, xp = FALSE, min_chunk = .min_chunk()
   )
   tasks <- list()
   task_group <- integer(0)

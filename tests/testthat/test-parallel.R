@@ -1,0 +1,29 @@
+# When there are fewer sweeps (chromosomes x groups x 2 directions) than
+# threads, each sweep is split into chunks of loci processed in parallel,
+# starting from the exact PBWT state at the start of each chunk: the results
+# must not depend on the number of threads (the option tidygensel.min_chunk
+# lowers the minimum chunk size, so that small chromosomes are split)
+
+test_that("results do not depend on the number of threads and chunks", {
+  old <- options(tidygensel.min_chunk = 7)
+  on.exit(options(old), add = TRUE)
+  H <- sim_haplotypes(60, 400, seed = 31)
+  loci <- sim_loci(400, n_chrom = 2, seed = 32, big_gaps = 2)
+  x <- sim_phased_gt(H, loci, pops = rep(c("a", "b"), each = 15))
+  xg <- dplyr::group_by(x, population)
+  xa <- dplyr::filter(x, population == "a")
+  scans <- list(
+    function(n) loci_ihs(xa, n_cores = n, detailed = TRUE),
+    function(n) loci_nsl(xa, n_cores = n, detailed = TRUE, trunc_ok = TRUE),
+    function(n) loci_ihs(xa, n_cores = n, phased = FALSE, detailed = TRUE),
+    function(n) loci_nsl(xg, n_cores = n, phased = FALSE),
+    function(n) loci_xpehh(xg, "a", "b", n_cores = n),
+    function(n) loci_xpnsl(xg, "a", "b", n_cores = n, phased = FALSE),
+    function(n) loci_ihh12(xa, n_cores = n)
+  )
+  for (f in scans) {
+    ref <- f(1)
+    expect_identical(f(3), ref)
+    expect_identical(f(4), ref)
+  }
+})

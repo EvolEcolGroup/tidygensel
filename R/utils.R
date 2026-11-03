@@ -208,3 +208,10 @@
     n_valid = matrix(as.numeric(cnt$n_valid), nrow = n_loci, ncol = n_groups)
   )
 }
+
+# minimum number of loci in each chunk when the sweeps of a chromosome are
+# split between threads (an option, so that the tests can split small
+# chromosomes)
+.min_chunk <- function() {
+  as.integer(getOption("tidygensel.min_chunk", 2000L))
+}

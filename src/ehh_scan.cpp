@@ -598,9 +598,13 @@ struct Decoder {
 // unphased: ihh_2 (hom. derived), ihh_0 (hom. ancestral),
 //           ihh_not2 (non hom. derived), ihh_not0 (non hom. ancestral)
 
+// Each sweep function processes steps r_begin to r_end - 1 of a sweep,
+// starting from the PBWT state pb after step r_begin - 1 (see ehh_scan_cpp)
+
 static void sweep_single(ScanTask& task, const ScanParams& p,
                          const Decoder& dec, const unsigned char* base,
-                         size_t nrow_fbm, bool forward) {
+                         size_t nrow_fbm, bool forward, int r_begin,
+                         int r_end, Pbwt& pb) {
   int n = task.cols.size();
   int n_ind = task.rows.size();
   int M = p.phased ? 2 * n_ind : n_ind;
@@ -609,7 +613,6 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
   int dir = forward ? 0 : 1; // forward sweep = downstream extension
   if (M == 0) return; // no haplotypes: no core can be scored
   SweepGeometry g(task, p, forward);
-  Pbwt pb(M, K);
   std::vector<unsigned char> x(M);
   std::vector<int> len(M);
   std::vector<int> st_idx(M + 1), st_len(M + 1);
@@ -623,7 +626,7 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
   cc.tc.reserve(M);
   cc.wc.reserve(M);
 
-  for (int r = 0; r < n; r++) {
+  for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
     if (!dec.decode(col, task.rows, x)) {
@@ -718,16 +721,14 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
 
 static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
                      const unsigned char* base, size_t nrow_fbm,
-                     bool forward) {
+                     bool forward, int r_begin, int r_end, Pbwt& pb) {
   int n = task.cols.size();
   int n_ind = task.rows.size();
   int M = p.phased ? 2 * n_ind : n_ind;
-  int K = p.phased ? 2 : 3;
   int n_val = 2;
   int dir = forward ? 0 : 1;
   if (M == 0) return; // no haplotypes: no core can be scored
   SweepGeometry g(task, p, forward);
-  Pbwt pb(M, K);
   std::vector<unsigned char> x(M);
   std::vector<int> hap_pop(M);
   for (int i = 0; i < n_ind; i++) {
@@ -758,7 +759,7 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   cv_pop[0].m = m_pop[0];
   cv_pop[1].m = m_pop[1];
 
-  for (int r = 0; r < n; r++) {
+  for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
     if (!dec.decode(col, task.rows, x)) {
@@ -965,14 +966,14 @@ static void ehh12_steps(const std::vector<int>& len, int M, int T,
 // Output columns (per direction): ihh12
 static void sweep_ihh12(ScanTask& task, const ScanParams& p,
                         const Decoder& dec, const unsigned char* base,
-                        size_t nrow_fbm, bool forward) {
+                        size_t nrow_fbm, bool forward, int r_begin,
+                        int r_end, Pbwt& pb) {
   int n = task.cols.size();
   int n_ind = task.rows.size();
   int M = 2 * n_ind;
   if (M == 0) return; // no haplotypes: no core can be scored
   int dir = forward ? 0 : 1;
   SweepGeometry g(task, p, forward);
-  Pbwt pb(M, 2);
   std::vector<unsigned char> x(M);
   std::vector<int> len(std::max(M, 1));
   std::vector<int> st_idx(M + 1), st_len(M + 1), order, lo, hi;
@@ -984,7 +985,7 @@ static void sweep_ihh12(ScanTask& task, const ScanParams& p,
   StepFunction sf;
   BlockSizes bs;
 
-  for (int r = 0; r < n; r++) {
+  for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
     if (!dec.decode(col, task.rows, x)) {
@@ -1027,6 +1028,19 @@ static void sweep_ihh12(ScanTask& task, const ScanParams& p,
   }
 }
 
+static void run_sweep(ScanTask& t, const ScanParams& p, const Decoder& dec,
+                      const unsigned char* base, size_t nrow_fbm,
+                      bool forward, int r_begin, int r_end, Pbwt& pb,
+                      bool xp) {
+  if (xp) {
+    sweep_xp(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb);
+  } else if (p.stat == 2) {
+    sweep_ihh12(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb);
+  } else {
+    sweep_single(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb);
+  }
+}
+
 /******************************************************************************/
 
 //' Scan for EHH-based statistics (internal)
@@ -1063,6 +1077,9 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
   p.alt = as<bool>(params["alt"]);
   p.maf = as<double>(params["maf"]);
   bool xp = as<bool>(params["xp"]);
+  // minimum number of steps in a chunk of a sweep (see below)
+  int min_chunk = params.containsElementNamed("min_chunk") ?
+    std::max(1, as<int>(params["min_chunk"])) : 2000;
 
   Decoder dec(p.phased, lut_phased, lut_unphased);
 
@@ -1113,19 +1130,68 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     res[i] = List::create(_["values"] = vals, _["status"] = status);
   }
 
-  int n_jobs = 2 * n_tasks;
+  // Each sweep (task x direction) is split into chunks of steps, processed
+  // in parallel, when there are fewer sweeps than threads. The PBWT state at
+  // the start of each chunk is obtained by a first pass over the preceding
+  // steps (PBWT updates only), which spawns each chunk as soon as its state
+  // is known, and processes the last chunk itself. The states are exact, so
+  // that the results do not depend on the number of chunks.
+  int n_sweeps = 2 * n_tasks;
+  int K = (p.stat == 2 || p.phased) ? 2 : 3;
+  int n_chunks_max = 1;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic, 1) num_threads(n_cores)
+  if (n_cores > 1 && n_sweeps < 2 * n_cores) {
+    n_chunks_max = (4 * n_cores + n_sweeps - 1) / n_sweeps;
+  }
 #endif
-  for (int job = 0; job < n_jobs; job++) {
-    ScanTask& t = tk[job / 2];
-    bool forward = (job % 2) == 0;
-    if (xp) {
-      sweep_xp(t, p, dec, base, nrow_fbm, forward);
-    } else if (p.stat == 2) {
-      sweep_ihh12(t, p, dec, base, nrow_fbm, forward);
-    } else {
-      sweep_single(t, p, dec, base, nrow_fbm, forward);
+  ScanTask* tasks_p = tk.data();
+#ifdef _OPENMP
+#pragma omp parallel num_threads(n_cores)
+#pragma omp single
+#endif
+  {
+    for (int job = 0; job < n_sweeps; job++) {
+#ifdef _OPENMP
+#pragma omp task firstprivate(job)
+#endif
+      {
+        ScanTask* tp = tasks_p + job / 2;
+        bool forward = (job % 2) == 0;
+        int n = tp->cols.size();
+        int n_ind = tp->rows.size();
+        int M = p.phased ? 2 * n_ind : n_ind;
+        int n_chunks = std::max(1, std::min(n_chunks_max, n / min_chunk));
+        Pbwt pb(M, K);
+        std::vector<unsigned char> x(M);
+        for (int c = 0; c < n_chunks; c++) {
+          int r_begin = static_cast<int>(static_cast<long long>(n) * c /
+                                         n_chunks);
+          int r_end = static_cast<int>(static_cast<long long>(n) * (c + 1) /
+                                       n_chunks);
+          if (c == n_chunks - 1) {
+            run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
+                      pb, xp);
+            break;
+          }
+          // the chunk works on its own copy of the PBWT state
+#ifdef _OPENMP
+#pragma omp task firstprivate(tp, forward, r_begin, r_end, pb)
+#endif
+          run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb,
+                    xp);
+          // advance the PBWT to the start of the next chunk
+          bool ok = true;
+          for (int r = r_begin; r < r_end && ok; r++) {
+            int s = forward ? r : n - 1 - r;
+            ok = dec.decode(base + nrow_fbm * tp->cols[s], tp->rows, x);
+            if (ok) pb.update(r, x);
+          }
+          if (!ok) {
+            tp->error = 1;
+            break;
+          }
+        }
+      }
     }
   }
 
