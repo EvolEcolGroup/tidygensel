@@ -694,6 +694,17 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int q = r;
     // counts of each allele at the core (the sizes of the blocks)
     const int* m = pb.cnt;
+    int* status = task.status + dir * n;
+
+    if (!p.phased) {
+      // too many heterozygotes: decided from the counts alone, before the
+      // curves are built
+      double freq_het = m[1] / static_cast<double>(M);
+      if (freq_het > 1 - p.maf) {
+        status[s] = ST_HETS;
+        continue;
+      }
+    }
 
     // the largest offset that can be needed
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
@@ -712,20 +723,11 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     }
 
     double* out = task.out;
-    int* status = task.status + dir * n;
     int base_col = dir * n_val;
 
     int b_der = p.phased ? 1 : 2;
     int b_anc = 0;
     double cutoff = p.cutoff;
-
-    if (!p.phased) {
-      double freq_het = m[1] / static_cast<double>(M);
-      if (freq_het > 1 - p.maf) {
-        status[s] = ST_HETS;
-        continue;
-      }
-    }
 
     // EHH starts at 1 at the core (as in selscan)
     int T_d = cv[b_der].first_decay(cutoff, 1.0);
