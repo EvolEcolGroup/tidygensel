@@ -140,14 +140,6 @@ struct EventAccumulator {
     hi = 0;
   }
 
-  inline void add(int t, int64_t w) {
-    wsum[t] += w;
-    size_t k = static_cast<size_t>(t) >> 6;
-    bits[k] |= static_cast<uint64_t>(1) << (t & 63);
-    lo = std::min(lo, k);
-    hi = std::max(hi, k);
-  }
-
   // move the events into the step function cv, and reset
   void extract(PairCurve& cv) {
     cv.tc.clear();
@@ -205,38 +197,66 @@ void merge_curves(const PairCurve& a, const PairCurve& b, PairCurve& out) {
 // length (0 if none) and right the next edge with a smaller or equal length
 // (m if none). Both are found in a single pass with a monotone stack: when
 // edge j is popped by edge k, right = k, and left is the edge below j in the
-// stack. Each edge with len >= 0 adds its pairs to P0 and, if len < t_cap,
-// an event (len + 1, pairs) to acc: these pairs stop matching at offset
-// len + 1. st_idx and st_len (the stack) must have room for m + 1 items.
+// stack. These pairs stop matching at offset len + 1.
+//
+// edge_events() does this for one block of the sorted order (the
+// haplotypes that carry one allele at the core), reading the divergences d
+// of the PBWT directly: at the core (step q), len[k] = q - d[k], and the
+// stack works on the offset t[k] = len[k] + 1 = q + 1 - d[k] (comparing
+// offsets is comparing lengths). All the edges of a block have t >= 1 (its
+// haplotypes share the allele at the core). Each edge with t <= t_cap adds
+// an event (t, pairs) to acc; the total number of pairs of the block (P0)
+// is m (m - 1) / 2 and is not accumulated. st_idx and st_t (the stack) must
+// have room for m items.
 
-void edge_events(const int* len, int m, int t_cap, int* st_idx, int* st_len,
-                 EventAccumulator& acc, double& P0) {
-  int64_t p0 = 0;
-  // the stack holds edges (index and length) of increasing lengths, above a
-  // sentinel (index 0, length -Inf); the last iteration pops all the edges
-  st_idx[0] = 0;
-  st_len[0] = std::numeric_limits<int>::min();
-  int sp = 1;
-  const int l_end = std::numeric_limits<int>::min() + 1;
-  for (int k = 1; k <= m; k++) {
-    int lk = (k < m) ? len[k] : l_end;
-    while (st_len[sp - 1] >= lk) {
-      --sp;
-      int lj = st_len[sp];
-      if (lj >= 0) {
-        int j = st_idx[sp];
-        int64_t w = static_cast<int64_t>(j - st_idx[sp - 1]) * (k - j);
-        p0 += w;
-        if (lj < t_cap) acc.add(lj + 1, w);
-      }
+void edge_events(const int* d, int m, int q, int t_cap, int* st_idx, int* st_t,
+                 EventAccumulator& acc) {
+  // the state of the accumulator, in local variables (the compiler cannot
+  // keep acc.lo and acc.hi in registers across the stores into acc.wsum)
+  int64_t* wsum = acc.wsum.data();
+  uint64_t* bits = acc.bits.data();
+  size_t lo = acc.lo, hi = acc.hi;
+  const int q1 = q + 1;
+  // the stack holds edges (index and offset) of increasing offsets, above a
+  // sentinel (index 0, offset -Inf); its top is kept in top_i and top_t
+  // (the sentinel when sp == 0), the entries below it in st_idx[1..sp] and
+  // st_t[1..sp]
+  int top_i = 0, top_t = std::numeric_limits<int>::min();
+  int sp = 0;
+  // pop the top of the stack, with right bound k
+  auto pop = [&](int k) {
+    int j = top_i, tj = top_t;
+    int left = st_idx[sp];
+    top_i = left;
+    top_t = st_t[sp];
+    --sp;
+    if (tj <= t_cap) {
+      int64_t w = static_cast<int64_t>(j - left) * (k - j);
+      wsum[tj] += w;
+      size_t kw = static_cast<size_t>(tj) >> 6;
+      bits[kw] |= static_cast<uint64_t>(1) << (tj & 63);
+      lo = std::min(lo, kw);
+      hi = std::max(hi, kw);
     }
-    if (k < m) {
-      st_idx[sp] = k;
-      st_len[sp] = lk;
-      sp++;
-    }
+  };
+  for (int k = 1; k < m; k++) {
+    int tk = q1 - d[k];
+    while (top_t >= tk) pop(k);
+    ++sp;
+    st_idx[sp] = top_i;
+    st_t[sp] = top_t;
+    top_i = k;
+    top_t = tk;
   }
-  P0 += static_cast<double>(p0);
+  // the end of the block (index m) pops all the remaining edges
+  while (sp > 0) pop(m);
+  acc.lo = lo;
+  acc.hi = hi;
+}
+
+// number of pairs among m items, as a double (exact below 2^53)
+inline double n_pairs(int m) {
+  return static_cast<double>(static_cast<int64_t>(m) * (m - 1) / 2);
 }
 
 /******************************************************************************/
@@ -592,8 +612,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   if (M == 0) return; // no haplotypes: no core can be scored
   SweepGeometry g(task, p, forward);
   std::vector<unsigned char> x(M);
-  std::vector<int> len(M);
-  std::vector<int> st_idx(M + 1), st_len(M + 1);
+  std::vector<int> st_idx(M + 1), st_t(M + 1);
   EventAccumulator acc;
   acc.init(n);
   PairCurve cv[3], cc;
@@ -615,11 +634,6 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     if (!task.is_core[s]) continue;
 
     int q = r;
-    // match lengths of adjacent haplotypes (in loci beyond the core);
-    // -1 means that they differ at the core
-    for (int i = 1; i < M; i++) len[i] = q - pb.d[i];
-    len[0] = -1;
-
     // counts of each allele at the core (the sizes of the blocks)
     const int* m = pb.cnt;
 
@@ -631,11 +645,11 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     // a block of the sorted order, and the edges between blocks have
     // len = -1, so that each block is a separate sorted list
     for (int b = 0, start = 0; b < K; start += m[b], b++) {
-      cv[b].P0 = 0;
+      cv[b].P0 = n_pairs(m[b]);
       cv[b].m = m[b];
       cv[b].alt = p.alt;
-      edge_events(len.data() + start, m[b], t_cap, st_idx.data(),
-                  st_len.data(), acc, cv[b].P0);
+      edge_events(pb.d.data() + start, m[b], q, t_cap, st_idx.data(),
+                  st_t.data(), acc);
       acc.extract(cv[b]);
     }
 
@@ -990,7 +1004,7 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
   SweepGeometry g(task, p, forward);
   std::vector<unsigned char> x(M);
   std::vector<int> len(std::max(M, 1));
-  std::vector<int> st_idx(M + 1), st_len(M + 1), order, lo, hi, lcount;
+  std::vector<int> st_idx(M + 1), st_t(M + 1), order, lo, hi, lcount;
   std::vector<std::pair<int, double>> rev;
   EventAccumulator acc;
   acc.init(n);
@@ -1013,15 +1027,17 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int q = r;
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
-    for (int i = 1; i < M; i++) len[i] = q - pb.d[i];
-    len[0] = -1;
 
-    // EHH1 of all haplotypes decides when to stop
-    cv.P0 = 0;
+    // EHH1 of all haplotypes decides when to stop: pairs of haplotypes
+    // that differ at the core never match, so that its steps are those of
+    // the blocks of each allele, accumulated together
+    cv.P0 = n_pairs(pb.cnt[0]) + n_pairs(pb.cnt[1]);
     cv.m = M;
     cv.alt = false;
-    edge_events(len.data(), M, t_cap, st_idx.data(), st_len.data(), acc,
-                cv.P0);
+    edge_events(pb.d.data(), pb.cnt[0], q, t_cap, st_idx.data(), st_t.data(),
+                acc);
+    edge_events(pb.d.data() + pb.cnt[0], pb.cnt[1], q, t_cap, st_idx.data(),
+                st_t.data(), acc);
     acc.extract(cv);
     double H0 = cv.at(0);
     int T_1 = cv.first_decay(p.cutoff, H0);
@@ -1038,6 +1054,10 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
       continue;
     }
     status[s] = ST_OK;
+    // match lengths of adjacent haplotypes (in loci beyond the core); -1
+    // between haplotypes that differ at the core
+    for (int i = 1; i < M; i++) len[i] = q - pb.d[i];
+    len[0] = -1;
     ehh12_steps(len, M, T_fin, sf, bs, order, lo, hi, lcount, rev);
     task.out[dir * n + s] = integrate_steps(sf, T_fin, q, g);
   }
