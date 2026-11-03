@@ -21,9 +21,10 @@
 // haplotype extends, and EHH at any distance is the fraction of pairs whose
 // match extends at least that far. The pairs attributed to each adjacent edge
 // are counted in O(n_hap) with a monotone stack, and the EHH curve is a step
-// function with at most n_hap - 1 steps, so that its trapezoid integral (with
-// selscan's cutoff, gap and truncation rules) takes O(n_hap log n_hap) per core,
-// independently of L. A sweep costs O(n_hap) per locus.
+// function with at most n_hap - 1 steps (read in increasing order of offset
+// from a bitset of the offsets, without sorting), so that its trapezoid
+// integral (with selscan's cutoff, gap and truncation rules) takes
+// O(n_hap + L / 64) per core. A sweep costs O(n_hap) per locus.
 //
 // The genotypes are read directly from the file backed matrix (one column per
 // locus), and decoded through look up tables (phased: allele of the first and
@@ -144,21 +145,82 @@ struct PairCurve {
   }
 };
 
-// sort the (offset, weight) pairs and merge equal offsets
-static void finalise_curve(std::vector<std::pair<int, double>>& ev,
-                           PairCurve& cv) {
-  std::sort(ev.begin(), ev.end(),
-            [](const std::pair<int, double>& a,
-               const std::pair<int, double>& b) { return a.first < b.first; });
-  cv.tc.clear();
-  cv.wc.clear();
-  for (size_t i = 0; i < ev.size(); i++) {
-    if (!cv.tc.empty() && cv.tc.back() == ev[i].first) {
-      cv.wc.back() += ev[i].second;
-    } else {
-      cv.tc.push_back(ev[i].first);
-      cv.wc.push_back(ev[i].second);
+/******************************************************************************/
+// Accumulator of the (offset, weight) events of a curve. The weights are
+// summed in a dense array indexed by offset, and the offsets that received a
+// weight are marked in a bitset, so that the curve (offsets in increasing
+// order, weights of equal offsets merged) is read in O(number of events +
+// largest offset / 64), without sorting the events. The weights are numbers
+// of pairs of haplotypes, summed exactly as integers, so that the curve is
+// the same as when the events are sorted and merged as doubles (integers
+// below 2^53 are represented and added exactly).
+
+struct EventAccumulator {
+  std::vector<int64_t> wsum;  // summed weight of each offset
+  std::vector<uint64_t> bits; // offsets with a weight
+  size_t lo, hi;              // range of words of bits that can be non-zero
+
+  // offsets will be in 0..max_offset
+  void init(int max_offset) {
+    wsum.assign(max_offset + 1, 0);
+    bits.assign(max_offset / 64 + 1, 0);
+    lo = bits.size();
+    hi = 0;
+  }
+
+  inline void add(int t, int64_t w) {
+    wsum[t] += w;
+    size_t k = static_cast<size_t>(t) >> 6;
+    bits[k] |= static_cast<uint64_t>(1) << (t & 63);
+    lo = std::min(lo, k);
+    hi = std::max(hi, k);
+  }
+
+  // move the events into the step function cv, and reset
+  void extract(PairCurve& cv) {
+    cv.tc.clear();
+    cv.wc.clear();
+    for (size_t k = lo; k <= hi && k < bits.size(); k++) {
+      uint64_t b = bits[k];
+      bits[k] = 0;
+      while (b) {
+        int t = static_cast<int>(k << 6) + __builtin_ctzll(b);
+        b &= b - 1;
+        cv.tc.push_back(t);
+        cv.wc.push_back(static_cast<double>(wsum[t]));
+        wsum[t] = 0;
+      }
     }
+    lo = bits.size();
+    hi = 0;
+  }
+};
+
+// merge two step functions (offsets in increasing order) into out
+static void merge_curves(const PairCurve& a, const PairCurve& b,
+                         PairCurve& out) {
+  out.tc.clear();
+  out.wc.clear();
+  size_t i = 0, j = 0, na = a.tc.size(), nb = b.tc.size();
+  while (i < na && j < nb) {
+    if (a.tc[i] < b.tc[j]) {
+      out.tc.push_back(a.tc[i]);
+      out.wc.push_back(a.wc[i++]);
+    } else if (b.tc[j] < a.tc[i]) {
+      out.tc.push_back(b.tc[j]);
+      out.wc.push_back(b.wc[j++]);
+    } else {
+      out.tc.push_back(a.tc[i]);
+      out.wc.push_back(a.wc[i++] + b.wc[j++]);
+    }
+  }
+  for (; i < na; i++) {
+    out.tc.push_back(a.tc[i]);
+    out.wc.push_back(a.wc[i]);
+  }
+  for (; j < nb; j++) {
+    out.tc.push_back(b.tc[j]);
+    out.wc.push_back(b.wc[j]);
   }
 }
 
@@ -173,13 +235,12 @@ static void finalise_curve(std::vector<std::pair<int, double>>& ev,
 // (m if none). Both are found in a single pass with a monotone stack: when
 // edge j is popped by edge k, right = k, and left is the edge below j in the
 // stack. Each edge with len >= 0 adds its pairs to P0 and, if len < t_cap,
-// an event (len + 1, pairs) to ev: these pairs stop matching at offset
+// an event (len + 1, pairs) to acc: these pairs stop matching at offset
 // len + 1. st_idx and st_len (the stack) must have room for m + 1 items.
 
 static void edge_events(const int* len, int m, int t_cap, int* st_idx,
-                        int* st_len, std::vector<std::pair<int, double>>& ev,
-                        double& P0) {
-  double p0 = 0;
+                        int* st_len, EventAccumulator& acc, double& P0) {
+  int64_t p0 = 0;
   // the stack holds edges (index and length) of increasing lengths, above a
   // sentinel (index 0, length -Inf); the last iteration pops all the edges
   st_idx[0] = 0;
@@ -193,10 +254,9 @@ static void edge_events(const int* len, int m, int t_cap, int* st_idx,
       int lj = st_len[sp];
       if (lj >= 0) {
         int j = st_idx[sp];
-        double w = static_cast<double>(j - st_idx[sp - 1]) *
-                   static_cast<double>(k - j);
+        int64_t w = static_cast<int64_t>(j - st_idx[sp - 1]) * (k - j);
         p0 += w;
-        if (lj < t_cap) ev.emplace_back(lj + 1, w);
+        if (lj < t_cap) acc.add(lj + 1, w);
       }
     }
     if (k < m) {
@@ -205,7 +265,7 @@ static void edge_events(const int* len, int m, int t_cap, int* st_idx,
       sp++;
     }
   }
-  P0 += p0;
+  P0 += static_cast<double>(p0);
 }
 
 /******************************************************************************/
@@ -405,8 +465,15 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
   std::vector<unsigned char> x(M);
   std::vector<int> len(M);
   std::vector<int> st_idx(M + 1), st_len(M + 1);
-  std::vector<std::pair<int, double>> ev[3];
-  PairCurve cv[3];
+  EventAccumulator acc;
+  acc.init(n);
+  PairCurve cv[3], cc;
+  for (int b = 0; b < 3; b++) {
+    cv[b].tc.reserve(M);
+    cv[b].wc.reserve(M);
+  }
+  cc.tc.reserve(M);
+  cc.wc.reserve(M);
 
   for (int r = 0; r < n; r++) {
     int s = forward ? r : n - 1 - r;
@@ -436,13 +503,12 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
     // a block of the sorted order, and the edges between blocks have
     // len = -1, so that each block is a separate sorted list
     for (int b = 0, start = 0; b < K; start += m[b], b++) {
-      ev[b].clear();
       cv[b].P0 = 0;
       cv[b].m = m[b];
       cv[b].alt = p.alt;
       edge_events(len.data() + start, m[b], t_cap, st_idx.data(),
-                  st_len.data(), ev[b], cv[b].P0);
-      finalise_curve(ev[b], cv[b]);
+                  st_len.data(), acc, cv[b].P0);
+      acc.extract(cv[b]);
     }
 
     double* out = task.out;
@@ -486,16 +552,10 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
       // merge the curves of the two blocks
       for (int which = 0; which < 2; which++) {
         int b1 = (which == 0) ? 0 : 2;
-        PairCurve cc;
         cc.alt = p.alt;
         cc.m = m[b1] + m[1];
         cc.P0 = cv[b1].P0 + cv[1].P0;
-        std::vector<std::pair<int, double>> evc;
-        for (size_t j = 0; j < cv[b1].tc.size(); j++)
-          evc.emplace_back(cv[b1].tc[j], cv[b1].wc[j]);
-        for (size_t j = 0; j < cv[1].tc.size(); j++)
-          evc.emplace_back(cv[1].tc[j], cv[1].wc[j]);
-        finalise_curve(evc, cc);
+        merge_curves(cv[b1], cv[1], cc);
         out[(base_col + 2 + which) * n + s] =
           integrate_curve(cc, 1.0, T_fin, q, g);
       }
@@ -537,8 +597,15 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   sub_len[0].resize(M);
   sub_len[1].resize(M);
   std::vector<int> st_idx(M + 1), st_len(M + 1);
-  std::vector<std::pair<int, double>> ev;
+  EventAccumulator acc;
+  acc.init(n);
   PairCurve cv_pool, cv_pop[2];
+  cv_pool.tc.reserve(M);
+  cv_pool.wc.reserve(M);
+  for (int k = 0; k < 2; k++) {
+    cv_pop[k].tc.reserve(M);
+    cv_pop[k].wc.reserve(M);
+  }
 
   for (int r = 0; r < n; r++) {
     int s = forward ? r : n - 1 - r;
@@ -566,13 +633,12 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     len[0] = -1;
 
     // pooled curve
-    ev.clear();
     cv_pool.P0 = 0;
     cv_pool.m = M;
     cv_pool.alt = p.alt;
-    edge_events(len.data(), M, t_cap, st_idx.data(), st_len.data(), ev,
+    edge_events(len.data(), M, t_cap, st_idx.data(), st_len.data(), acc,
                 cv_pool.P0);
-    finalise_curve(ev, cv_pool);
+    acc.extract(cv_pool);
 
     // curves of each population: the match length between consecutive
     // haplotypes of a population is the minimum of the pooled match lengths
@@ -588,13 +654,12 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
           runmin = T_INF;
         }
       }
-      ev.clear();
       cv_pop[k].P0 = 0;
       cv_pop[k].m = mk;
       cv_pop[k].alt = p.alt;
       edge_events(sub_len[k].data(), mk, t_cap, st_idx.data(), st_len.data(),
-                  ev, cv_pop[k].P0);
-      finalise_curve(ev, cv_pop[k]);
+                  acc, cv_pop[k].P0);
+      acc.extract(cv_pop[k]);
     }
 
     int* status = task.status + dir * n;
@@ -777,8 +842,11 @@ static void sweep_ihh12(ScanTask& task, const ScanParams& p,
   std::vector<unsigned char> x(M);
   std::vector<int> len(std::max(M, 1));
   std::vector<int> st_idx(M + 1), st_len(M + 1), order, lo, hi;
-  std::vector<std::pair<int, double>> ev;
+  EventAccumulator acc;
+  acc.init(n);
   PairCurve cv;
+  cv.tc.reserve(M);
+  cv.wc.reserve(M);
   StepFunction sf;
   BlockSizes bs;
 
@@ -799,13 +867,12 @@ static void sweep_ihh12(ScanTask& task, const ScanParams& p,
     len[0] = -1;
 
     // EHH1 of all haplotypes decides when to stop
-    ev.clear();
     cv.P0 = 0;
     cv.m = M;
     cv.alt = false;
-    edge_events(len.data(), M, t_cap, st_idx.data(), st_len.data(), ev,
+    edge_events(len.data(), M, t_cap, st_idx.data(), st_len.data(), acc,
                 cv.P0);
-    finalise_curve(ev, cv);
+    acc.extract(cv);
     double H0 = cv.at(0);
     int T_1 = cv.first_decay(p.cutoff, H0);
     int T_end = std::min(T_1, T_m);
