@@ -91,11 +91,32 @@ Important files:
    messages on the branch), then point gensel's submodule at `main` (or keep
    the `standalone` branch for gensel and merge `main` into it regularly).
 4. **Run the benchmark on the desktop**, not on the laptop (no large
-   downloads or runs on the laptop). Follow `paper/benchmark/plan.md`:
-   tidygensel, selscan v2.1 and v3.0.1 (timing), rehh2 and hapbin; total and
-   scan-only times; allocated (anonymous) memory with peak RSS alongside;
-   `--trunc-ok` for timing runs. A `PROFILE=ws` subset fits a 4-core
-   workstation; the full set needs a cluster node.
+   downloads or runs on the laptop). Follow `paper/benchmark/plan.md`
+   (start with its sections 1, 7, 9 and 10):
+   - tools timed side by side: tidygensel, selscan v2.1.1 (the version named
+     in the selscan 2.1 paper's Data Availability statement; built from its
+     git tag by `01b_build_tools.sh`; the build of v2.1 was tested, v2.1.1
+     uses the same script but was not built yet), selscan v3.0.1 (release
+     binary), rehh 3.2.3 (iHS, XP-EHH) and hapbin 1.3.0 (phased iHS,
+     XP-EHH);
+   - both total and scan-only times; allocated (anonymous) memory first,
+     peak RSS alongside with a footnote (memory-mapped page cache);
+     `--trunc-ok` in all timing runs; 48-hour cap as in the paper;
+   - accuracy: reference selscan v3.0.1 on `--thap` input (its XP results
+     from VCF input differ, see `DECISIONS.md`), with and without
+     `--trunc-ok`; cross-tool correlations including rehh and hapbin;
+   - per-tool grids (`paper_grid.tsv`): about 16 node-days in total; the
+     `PROFILE=ws` subset fits a 4-core workstation (see plan.md 7.4);
+   - `make test-pipeline` (in `paper/benchmark/`) runs every runner on two
+     tiny datasets made from selscan's example data (136 runs, all fine on
+     the laptop): use it to check the installation before the real runs;
+     `make PROFILE=ws all` and `make PROFILE=full all` run the real
+     benchmark;
+   - the tidygensel side waits for the phased VCF importer (item 2).
+   Open questions for Andrea are in plan.md section 10 (e.g. rehh's VCF
+   reader, hapbin's input prefiltering, rehh on cells where the paper
+   reports > 48 h, an extra physical-map pass for cross-tool accuracy,
+   whether to report selscan's bugs to its authors).
 5. **Paper**: fill the TODOs in `paper/tidygensel_mbe.qmd` (co-authors,
    funding, Zenodo DOI, literature check for earlier PBWT-based EHH, the
    benchmark results, the experiment showing cost vs extent of EHH).
