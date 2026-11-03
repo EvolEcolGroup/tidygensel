@@ -447,9 +447,12 @@ struct Pbwt {
   int M;             // number of haplotypes
   int K;             // number of alleles (2 phased, 3 unphased)
   std::vector<int> a, d, a_tmp, d_tmp;
-  std::vector<int> cnt;
+  // number of haplotypes carrying each allele at the last step added, i.e.
+  // the sizes of the blocks of the sorted order (the update is a stable
+  // partition by the allele: block s holds the haplotypes with allele s)
+  int cnt[3] = {0, 0, 0};
 
-  Pbwt(int M, int K) : M(M), K(K), a(M), d(M, 0), a_tmp(M), d_tmp(M), cnt(K) {
+  Pbwt(int M, int K) : M(M), K(K), a(M), d(M, 0), a_tmp(M), d_tmp(M) {
     for (int i = 0; i < M; i++) a[i] = i;
   }
 
@@ -467,6 +470,9 @@ struct Pbwt {
   void update_2(int k, const unsigned char* x) {
     int n1 = 0;
     for (int h = 0; h < M; h++) n1 += x[h];
+    cnt[0] = M - n1;
+    cnt[1] = n1;
+    cnt[2] = 0;
     int f0 = 0, f1 = M - n1;
     int p0 = k + 1, p1 = k + 1;
     int* at = a_tmp.data();
@@ -493,7 +499,7 @@ struct Pbwt {
 
   void update_any(int k, const std::vector<unsigned char>& x) {
     // count alleles to find the start of each bucket
-    std::fill(cnt.begin(), cnt.end(), 0);
+    cnt[0] = cnt[1] = cnt[2] = 0;
     for (int h = 0; h < M; h++) cnt[x[h]]++;
     int start[3] = {0, 0, 0};
     for (int s = 1; s < K; s++) start[s] = start[s - 1] + cnt[s - 1];
@@ -614,9 +620,8 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     for (int i = 1; i < M; i++) len[i] = q - pb.d[i];
     len[0] = -1;
 
-    // counts of each allele at the core
-    int m[3] = {0, 0, 0};
-    for (int i = 0; i < M; i++) m[x[pb.a[i]]]++;
+    // counts of each allele at the core (the sizes of the blocks)
+    const int* m = pb.cnt;
 
     // the largest offset that can be needed
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
@@ -744,8 +749,7 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
       // a core must segregate in the pooled sample: for unphased data, loci
       // where all individuals share the same genotype (e.g. all
       // heterozygous) are not cores, although both alleles are present
-      int n_al[3] = {0, 0, 0};
-      for (int h = 0; h < M; h++) n_al[x[h]]++;
+      const int* n_al = pb.cnt;
       if (n_al[0] == M || n_al[1] == M || n_al[2] == M) continue;
     }
 
