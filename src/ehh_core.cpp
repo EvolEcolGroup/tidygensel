@@ -58,6 +58,14 @@
 
 namespace ehh {
 
+// A note for benchmarking: on Skylake-derived Intel CPUs (JCC erratum), the
+// speed of the hot loops (edge_events(), EventAccumulator::extract(),
+// Pbwt::update_*()) depends on where they fall relative to 32-byte
+// boundaries. Two builds with the same instructions can differ by ~8% on
+// iHS, and an unrelated edit anywhere in the package (even cold code, which
+// the linker places before the hot code) can flip the alignment. Compare
+// builds with perf counters, not only wall clock: see dev/implementation.md.
+
 namespace {
 
 const int T_INF = std::numeric_limits<int>::max();
@@ -1057,6 +1065,24 @@ int values_per_direction(const ScanParams& p) {
 int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
                    const ScanParams& p, std::string* message,
                    int* task_index) {
+  // iHH12 is only defined for phased data (its sweep decodes two
+  // haplotypes per individual into a two-allele PBWT), and only for a
+  // single population
+  if (p.stat < 0 || p.stat > 2) {
+    if (task_index) *task_index = -1;
+    if (message) {
+      *message = "stat should be 0 (iHS, XP-EHH), 1 (nSL, XP-nSL) or 2 (iHH12)";
+    }
+    return VAL_PARAMS;
+  }
+  if (p.stat == 2 && (!p.phased || p.xp)) {
+    if (task_index) *task_index = -1;
+    if (message) {
+      *message = "iHH12 (stat = 2) is only defined for phased data and a "
+        "single population";
+    }
+    return VAL_PARAMS;
+  }
   for (size_t i = 0; i < tasks.size(); i++) {
     const ScanTask& t = tasks[i];
     if (task_index) *task_index = static_cast<int>(i);

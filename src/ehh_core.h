@@ -58,9 +58,9 @@ struct ScanTask {
   std::vector<double> pos;    // physical position of each locus
   std::vector<double> gpos;   // genetic position (or physical, or index for nSL)
   std::vector<int> is_core;   // whether each locus is a core
-  double* out;                // n_loci x (2 * values_per_direction) column-major,
+  double* out = nullptr;      // n_loci x (2 * values_per_direction) column-major,
                               // preallocated by the caller (filled with NaN)
-  int* status;                // n_loci x 2 column-major (downstream, upstream),
+  int* status = nullptr;      // n_loci x 2 column-major (downstream, upstream),
                               // preallocated by the caller (filled with 0)
   int error = 0;              // set to 1 if a missing genotype is met
 };
@@ -107,7 +107,9 @@ enum ValidationStatus {
   VAL_ROW_RANGE = 2, // a row index is outside the matrix
   VAL_COL_RANGE = 3, // a column index is outside the matrix
   VAL_POP = 4,       // XP: pop is not one value of 0 or 1 per row
-  VAL_OUTPUT = 5     // out or status is null for a task with loci
+  VAL_OUTPUT = 5,    // out or status is null for a task with loci
+  VAL_PARAMS = 6     // stat is not 0, 1 or 2, or iHH12 (stat 2) is asked
+                     // for unphased data or as a cross-population statistic
 };
 
 // Check the tasks against the matrix and the parameters, without touching

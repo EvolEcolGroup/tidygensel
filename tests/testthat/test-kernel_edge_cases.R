@@ -401,6 +401,19 @@ test_that("the kernel refuses invalid tasks with a clean error", {
   for (pop in list(0L, c(0L, 1L, 1L), c(0L, 2L), c(0L, -1L))) {
     expect_error(run(with_field("pop", pop), params_xp), "pop")
   }
+  # iHH12 is only defined for phased data and a single population (unphased
+  # dosages in its two-allele PBWT would write out of bounds)
+  params_ihh12 <- params
+  params_ihh12$stat <- 2L
+  expect_type(run(list(good), params_ihh12), "list")
+  params_ihh12$phased <- FALSE
+  expect_error(run(list(good), params_ihh12), "only defined for phased data")
+  params_ihh12$phased <- TRUE
+  params_ihh12$xp <- TRUE
+  expect_error(run(list(good), params_ihh12), "single population")
+  params_bad <- params
+  params_bad$stat <- 3L
+  expect_error(run(list(good), params_bad), "stat should be 0")
 })
 
 test_that("a missing genotype is reported for the right task", {

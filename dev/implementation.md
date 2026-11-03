@@ -318,7 +318,9 @@ The interface of the kernel (`ehh_core.h`) is:
   ehh::values_per_direction(p)`, column-major) and `status` (`n_loci` x 2,
   downstream and upstream);
 - `ehh::validate_tasks()`: the cheap checks (lengths, indices within the
-  matrix, populations, allocated outputs), as an error code and a message;
+  matrix, populations, allocated outputs, a valid statistic: iHH12 only
+  for phased data and a single population), as an error code and a
+  message;
 - `ehh::run_scan()`: runs all the tasks, and returns 0 or the 1-based index
   of the first task where a missing genotype was found.
 
@@ -333,6 +335,38 @@ and calls `ehh::run_scan()`. Anything the two programs must agree on
 therefore lives in `ehh_core.h`: adding members or helpers to it is fine,
 renaming or removing them breaks gensel. A change to the algorithms should
 touch `ehh_core.*` only, and reach gensel by updating the submodule.
+
+### 3.1 Benchmarking the kernel: code alignment
+
+The split was checked to cost nothing (same outputs, bit for bit, and the
+same speed: `benchmarks/`), but measuring this showed that on the
+development laptop (Intel Core i7-10510U, a Skylake-derived CPU affected
+by the "JCC erratum") the speed of the hot loops depends on **code
+alignment**: with identical instructions, a build where `edge_events()`
+and `EventAccumulator::extract()` (and, for unphased data,
+`Pbwt::update_any()`) start at 0 mod 32 bytes instead of 16 runs iHS ~8%
+slower (perf: same instruction count, 7.6% more cycles), because more of
+their instructions are decoded by the legacy decoder instead of the uop
+cache.
+Where these functions land depends on everything the linker places before
+them, including the cold code of the whole package (`.text.unlikely`), so
+an unrelated edit (here, 13 lines of validation code) can flip it, in
+either direction; `main` had the same sensitivity. Hence:
+
+- compare builds with performance counters rather than wall clock alone,
+  e.g. for one statistic at one thread,
+  `perf stat -e instructions:u,cycles:u,idq.mite_uops:u,idq.dsb_uops:u
+  Rscript benchmarks/profile_scan.R <data.gt> ihs 1 5`
+  (equal instructions but more cycles and more `idq.mite_uops` means an
+  alignment effect, not a change of the algorithm);
+- `nm -S -C --defined-only tidygensel.so` gives the addresses of
+  `edge_events`, `EventAccumulator::extract`, `Pbwt::update_any`,
+  `integrate_curve` and the `sweep_*` functions (fast on that CPU with
+  GCC 13: 16, 16, 16, 0 and 0 mod 32);
+- forcing the alignment from C++ (64-byte aligned functions, or inlining
+  the helpers into the sweeps) was tried and was slower; the robust fix is
+  the assembler's mitigation, `-Wa,-mbranches-within-32B-boundaries`, which
+  an R package cannot set portably but a standalone build (gensel) can.
 
 ## 4. Validation
 
