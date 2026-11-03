@@ -4,7 +4,8 @@
 <!-- badges: end -->
 
 `tidygensel` computes haplotype-based statistics to detect positive
-selection (EHH, iHS, nSL, XP-EHH and XP-nSL) on the `gen_tibble` objects of
+selection (EHH, iHS, nSL, XP-EHH, XP-nSL and iHH12) on the `gen_tibble`
+objects of
 [tidypopgen](https://github.com/EvolEcolGroup/tidypopgen), for phased
 haplotypes and for unphased genotypes (multilocus genotypes, as in selscan
 2.0).
@@ -54,6 +55,12 @@ nsl <- loci_nsl(x_grouped)
 # XP-EHH and XP-nSL of pop1 against pop2
 xpehh <- loci_xpehh(x_grouped, pop_a = "pop1", pop_b = "pop2")
 
+# iHH12 (soft sweeps)
+ihh12 <- loci_ihh12(x_grouped)
+
+# windows enriched in extreme scores
+windows_extreme_scores(nsl, window_size = 50000, min_loci = 5)
+
 # unphased versions (selscan 2.0) on the same data
 ihs_unphased <- loci_ihs(x_grouped, phased = FALSE)
 
@@ -73,6 +80,7 @@ selscan) as:
 | nSL | selscan v2.0.0 | selscan v2.0.0 |
 | XP-EHH | selscan v2.0.0 and v3.0.1 | selscan v2.0.0 |
 | XP-nSL | selscan v2.0.0 and v3.0.1 | selscan v2.0.0 |
+| iHH12 | selscan v3.0.1 (v2.0.0 reports only one direction, fixed in v2.0.3) | (not defined) |
 
 The few places where selscan versions disagree are discussed in
 `DECISIONS.md`. In addition, a slow but literal R transcription of selscan's
@@ -88,6 +96,27 @@ Szpiech (2026), which also informed the guidance on good practice in the
 vignettes. The example data are the example data distributed with selscan
 (GPL-3).
 
+## Speed
+
+On selscan's example data (single thread; selscan times include reading
+its text input files, while `tidygensel` reads the file backed matrix of an
+existing `gen_tibble`):
+
+| analysis | tidygensel | selscan v3.0.1 | selscan v2.0.0 |
+|----------|------------|----------------|----------------|
+| iHS, 50 haplotypes x 8,324 loci | 0.04 s | 5.5 s | 29 s |
+| iHS, 124 haplotypes x 12,920 loci | 0.07 s | 10.8 s | 82 s |
+| nSL, 50 haplotypes x 8,324 loci | 0.04 s | 1.2 s | 7.3 s |
+| XP-EHH, 124 + 124 haplotypes x 12,920 loci | 0.54 s | 4.1 s | 96 s |
+| XP-nSL, 124 + 124 haplotypes x 12,920 loci | 0.33 s | 4.1 s | 87 s |
+
+## Vignettes
+
+- `vignette("tidygensel")`: getting started.
+- `vignette("good_practice")`: good practice for selection scans (choice of
+  statistics, data preparation, normalisation, outlier windows,
+  interpretation), based on Rahman, Smith & Szpiech (2026).
+
 ## References
 
 - Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
@@ -101,5 +130,8 @@ vignettes. The example data are the example data distributed with selscan
   Biology and Evolution 31: 2824-2827.
 - Szpiech ZA (2024) selscan 2.0: scanning for sweeps in unphased data.
   Bioinformatics 40: btae006.
+- Torres R, Szpiech ZA, Hernandez RD (2018) Human demographic history has
+  amplified the effects of background selection across the genome. PLoS
+  Genetics 14: e1007387.
 - Durbin R (2014) Efficient haplotype matching and storage using the
   positional Burrows-Wheeler transform (PBWT). Bioinformatics 30: 1266-1272.

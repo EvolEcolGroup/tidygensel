@@ -19,7 +19,12 @@ selection on `gen_tibble` objects from `tidypopgen`:
 - the integrated haplotype score, iHS (`loci_ihs()`), and the number of
   segregating sites by length, nSL (`loci_nsl()`), within a population;
 - the cross-population EHH, XP-EHH (`loci_xpehh()`), and XP-nSL
-  (`loci_xpnsl()`), between two populations.
+  (`loci_xpnsl()`), between two populations;
+- iHH12 (`loci_ihh12()`), which is sensitive to soft sweeps;
+- windows enriched in extreme scores (`windows_extreme_scores()`).
+
+For advice on how to choose statistics and parameters, prepare the data and
+interpret the results, see `vignette("good_practice")`.
 
 All statistics are available for phased haplotypes, and, following selscan
 2.0 (Szpiech 2024), for unphased genotypes. Their definitions follow selscan
@@ -135,6 +140,16 @@ Cross-population statistics compare a population (`pop_a`) with a reference
 ```{r}
 xpehh <- loci_xpehh(x_grouped, pop_a = "pop1", pop_b = "pop2")
 xpehh[xpehh$status == "ok", ]
+```
+
+## iHH12
+
+iHH12 integrates the homozygosity of all haplotypes after pooling the two
+most frequent ones, which makes it sensitive to soft sweeps:
+
+```{r}
+ihh12 <- loci_ihh12(x_grouped)
+ihh12[ihh12$status == "ok", ]
 ```
 
 ## Unphased data
