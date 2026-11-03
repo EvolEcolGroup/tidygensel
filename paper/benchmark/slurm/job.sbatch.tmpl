@@ -1,0 +1,61 @@
+#!/bin/bash
+#SBATCH --job-name=@JOBNAME@
+#SBATCH --output=%x.%j.out
+#SBATCH --error=%x.%j.err
+#SBATCH --time=7-00:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=20
+#SBATCH --mem=@MEM@
+# A node like the paper's (20 cores, 512 GB). selscan, tidygensel and hapbin
+# stay well under 64 GB; rehh needed 275-734 GB in the paper (its vcfR
+# reader); it is given most of a 512 GB node, and a run that exceeds it is
+# recorded as "killed".
+# The wall time covers every cell of one (tool, dataset, statistic) with its
+# repeats; each single run is stopped at TIME_LIMIT_S (48 h, as in the paper)
+# by lib/common.sh, and recorded with status "timeout".
+# --exclusive matters: a time and memory measurement taken on a node shared
+# with other jobs is not worth having.
+#SBATCH --exclusive
+
+set -euo pipefail
+BENCH_DIR=@BENCH_DIR@
+cd "$BENCH_DIR"
+
+# the conda environment of environment.yml
+# module load anaconda3
+# source activate tidygensel-bench
+
+export PROFILE=@PROFILE@
+export DATASETS=@DATASET@
+export STATS="@STAT@"
+export THREADS="@THREADS@"
+# the job has the node to itself
+export NICE=0
+# tidygensel must be an installed (-O2) build; never pkgload::load_all()
+# export TG_LIB=$HOME/R/tidygensel-bench
+# export REHH_LIB=$HOME/R/rehh
+# work on the node's fast local disk, then copy the results back
+# export BENCH_WORK=$SCRATCH/tidygensel-bench
+
+case "@TOOL@" in
+  selscan21 | selscan3)
+    TOOLS=@TOOL@ bash "$BENCH_DIR/05_run_selscan.sh" @DATASET@
+    ;;
+  hapbin)
+    bash "$BENCH_DIR/05b_run_hapbin.sh" @DATASET@
+    ;;
+  rehh)
+    Rscript "$BENCH_DIR/05c_run_rehh.R" @DATASET@
+    ;;
+  tidygensel)
+    # the gen_tibble is built once per dataset, by `make tidygensel-build`,
+    # before these jobs are submitted (several jobs must not build it at the
+    # same time: they would write the same backing file)
+    Rscript "$BENCH_DIR/06_run_tidygensel.R" scan @DATASET@
+    ;;
+  *)
+    echo "unknown tool @TOOL@" >&2
+    exit 1
+    ;;
+esac

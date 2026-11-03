@@ -44,8 +44,8 @@ chromosome before stopping are integrated up to the end, rather than
 skipped.}
 
 \item{map}{for iHS, either "genetic" (the default, using the \code{genetic_dist}
-column of the loci table) or "physical" (using the physical position,
-as selscan's \code{--pmap}).}
+column of the loci table) or "physical" (using the physical position in
+Mb, as selscan's \code{--pmap}).}
 
 \item{n_cores}{number of threads.}
 }

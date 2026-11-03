@@ -1,0 +1,5 @@
+# everything the benchmark downloads, builds and measures
+work/
+slurm/jobs/
+config.local.sh
+__pycache__/

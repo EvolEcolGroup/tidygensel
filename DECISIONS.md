@@ -120,6 +120,15 @@ tidygensel does:
   tidygensel (the score is then driven by the other homozygote). With small
   samples this is many cores (2000 of 5445 in the example). **[needs you:
   maybe require >= 2 individuals in each homozygous class?]**
+- **XP statistics from VCF input in v3.0.1** (found while testing the
+  benchmark): with `--vcf`/`--vcf-ref`, v3.0.1 drops loci whose pooled allele
+  count is exactly half (logging "duplicate positions", although there are
+  none), and about 21% of the remaining phased XP-EHH values (29% for XP-nSL)
+  change. With `.hap` or `--thap` input, v3.0.1 agrees exactly with v2.0 and
+  with tidygensel. The accuracy reference in the benchmark is therefore v3.0.1
+  on `--thap` input (VCF results reported alongside). This is probably also
+  what reduced the loci of the unphased XP comparison below. Worth reporting
+  to the selscan authors. **[needs you]**
 - **Unphased in v3** differs from v2 in several ways (it drops cores "with no
   variation" within a population, 41 loci as "duplicate positions" that are
   not duplicated, and its iHS/nSL values differ from v2.0.3's rules); I have

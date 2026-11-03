@@ -1,0 +1,43 @@
+# The cells reported by the selscan 2.1 paper (Rahman, Smith & Szpiech 2025),
+# which the tools with GRID_<tool>=paper run (config.sh): by default selscan
+# v2.1, rehh and hapbin. tidygensel and selscan v3.0.1 run the full grid,
+# which contains all of these.
+#
+# table    the paper's table
+# threads  1, or "max" (the largest of THREADS: 16 on a node, as in the paper)
+# tools    the tools the paper ran in that cell, among those we time. rehh is
+#          left out where the paper reports that it did not finish within 48
+#          hours (Table 2: 1 thread on everything but chr19, and both
+#          simulations at 16 threads): running it there would spend 48 hours
+#          of a node to reproduce an asterisk. Set REHH_ALL_CELLS=1 to run it
+#          anyway (each such run is then stopped at TIME_LIMIT_S).
+# Table 4 does not name its dataset; its selscan v2.1 numbers (9 min, 2.0 GB
+# at 16 threads, phased) are those of chr19 in Table 2, so chr19 it is (open
+# question). Table 5 gives no thread count ("at higher thread counts"): max.
+# Table 3 (multi-parameter runs) is not replicated (plan.md section 8).
+#
+table	dataset	stat	phasing	threads	tools	rehh_dnf
+T2	chr19	ihs	phased	1	selscan21,hapbin,rehh	0
+T2	chr19	ihs	phased	max	selscan21,hapbin,rehh	0
+T2	chr10	ihs	phased	1	selscan21,hapbin	1
+T2	chr10	ihs	phased	max	selscan21,hapbin,rehh	0
+T2	chr6	ihs	phased	1	selscan21,hapbin	1
+T2	chr6	ihs	phased	max	selscan21,hapbin,rehh	0
+T2	chr1	ihs	phased	1	selscan21,hapbin	1
+T2	chr1	ihs	phased	max	selscan21,hapbin,rehh	0
+T2	sim_sweep	ihs	phased	1	selscan21,hapbin	1
+T2	sim_sweep	ihs	phased	max	selscan21,hapbin	1
+T2	sim_neutral	ihs	phased	1	selscan21,hapbin	1
+T2	sim_neutral	ihs	phased	max	selscan21,hapbin	1
+T4	chr19	ihs	unphased	max	selscan21,rehh	0
+T5	xp_chr1	xpehh	phased	max	selscan21,hapbin,rehh	0
+S1	chr1	nsl	phased	1	selscan21	0
+S1	chr1	nsl	phased	max	selscan21	0
+S1	chr1	ihh12	phased	1	selscan21	0
+S1	chr1	ihh12	phased	max	selscan21	0
+S1	xp_chr1	xpnsl	phased	1	selscan21	0
+S1	xp_chr1	xpnsl	phased	max	selscan21	0
+T6	scale_10k	ihs	phased	max	selscan21,hapbin	0
+T6	scale_50k	ihs	phased	max	selscan21,hapbin	0
+T6	scale_100k	ihs	phased	max	selscan21,hapbin	0
+T6	scale_500k	ihs	phased	max	selscan21,hapbin	0

@@ -69,8 +69,8 @@ haplotype frequencies, rather than from pairs of haplotypes (selscan's
 \code{--alt}).}
 
 \item{map}{for iHS, either "genetic" (the default, using the \code{genetic_dist}
-column of the loci table) or "physical" (using the physical position,
-as selscan's \code{--pmap}).}
+column of the loci table) or "physical" (using the physical position in
+Mb, as selscan's \code{--pmap}).}
 
 \item{phased}{\code{NULL} (the default) to use the phased statistics if the data
 are phased (see \code{\link[=is_phased]{is_phased()}}) and the unphased ones otherwise; \code{FALSE}

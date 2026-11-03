@@ -1,0 +1,54 @@
+# Software of the benchmark, besides R and the R packages.
+#
+#   conda env create -f environment.yml      (or: mamba env create -f ...)
+#   conda activate tidygensel-bench
+#   bash 01_download.sh selscan              # selscan v3.0.1 release binary
+#   bash 01b_build_tools.sh all              # selscan v2.1 from source;
+#                                            # hapbin from this env (or source);
+#                                            # checks rehh
+#
+# The tools and their versions (plan.md section 4):
+#   selscan v3.0.1   release binary (01_download.sh)
+#   selscan v2.1     built from the source of the git tag v2.1 with its own
+#                    Makefile_linux (-O3) by 01b_build_tools.sh; needs a C++17
+#                    compiler and zlib (below). v2.0.3 likewise, optionally.
+#   hapbin v1.3.0    bioconda (below); 01b_build_tools.sh builds it from the
+#                    source of the tag (CMake, OpenMP, MPI off) if it is not
+#                    on the PATH
+#   rehh 3.x         CRAN: install.packages("rehh") (3.2.3 at the time of
+#                    writing); install.packages("vcfR") too if REHH_VCF_READER
+#                    is set to "vcfR", as in the paper
+#
+# R is NOT in this environment on purpose: tidygensel (and rehh) must be timed
+# against the R they will be used with, and mixing a conda R with a system R is
+# a common source of surprise. Install tidygensel yourself, as an -O2 build:
+#
+#   R CMD INSTALL --library=$HOME/R/tidygensel-bench <tidygensel checkout>
+#   export TG_LIB=$HOME/R/tidygensel-bench
+#
+# with tidypopgen (>= 0.4.4.9008), dplyr, bigstatsr, Rcpp, tibble, vctrs,
+# data.table (fast I/O) and ggplot2 (the figures of 08_tables.R) available.
+name: tidygensel-bench
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  # the paper used msprime 1.2.0; 1.3.x gives the same models and is the
+  # version still available on conda-forge
+  - msprime=1.3.3
+  - tskit=0.5.8
+  - numpy
+  - bcftools=1.21
+  - htslib=1.21
+  - samtools=1.21
+  - vcftools=0.1.16
+  - hapbin=1.3.0
+  # to build selscan v2.1 (and hapbin, if needed) from source
+  - cxx-compiler
+  - make
+  - cmake
+  - zlib
+  - coreutils        # `timeout`, for the 48 hour cap
+  - unzip
+  - wget

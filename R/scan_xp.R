@@ -34,7 +34,7 @@
 #'   negative value for no limit.
 #' @param map for XP-EHH, either "genetic" (the default, using the
 #'   `genetic_dist` column of the loci table) or "physical" (using the
-#'   physical position, as selscan's `--pmap`).
+#'   physical position in Mb, as selscan's `--pmap`).
 #' @inheritParams loci_ihs
 #' @returns A tibble with one row per locus, with columns `name`,
 #'   `chromosome`, `position`, `freq_a` and `freq_b` (frequency of the

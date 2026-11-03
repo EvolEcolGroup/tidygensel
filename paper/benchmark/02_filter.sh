@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# 02 - Filter the downloaded VCFs as in the paper: phased, biallelic SNPs,
+# no missing genotypes; subset the individuals; give every site a unique ID.
+#
+# Usage: bash 02_filter.sh [dataset ...]        (default: the whole profile)
+#
+# For each dataset <name> this writes
+#   $FILT_DIR/<name>.vcf.gz (+ .csi)   the filtered VCF selscan reads
+#   $FILT_DIR/<name>.sites.tsv         chrom, pos, id of every site, in order
+#   $FILT_DIR/<name>.samples           the individuals kept
+# and appends a row to $FILT_DIR/sites.tsv (the numbers of Table 1).
+# Cross population datasets get one VCF per population, with the same sites.
+#
+# Filters (paper section 2.5: "filtered using vcftools and bcftools to retain
+# phased, biallelic SNPs without any missing values"):
+#   -m2 -M2 -v snps   biallelic SNPs only
+#   -g ^miss          drop a site if any genotype is missing
+#   -p                drop a site unless every genotype is phased
+#   norm --rm-dup     drop duplicated positions (selscan v3 drops them, and
+#                     tidygensel refuses them: they must go before either runs)
+#   +fill-tags        recompute AC/AN/AF after subsetting the samples
+# MAF >= 0.05 is NOT applied here: both tools apply it internally (--maf /
+# `maf`), as in the paper. The number of sites that pass it is recorded.
+set -euo pipefail
+BENCH_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+. "$BENCH_DIR/config.sh"
+. "$BENCH_DIR/lib/common.sh"
+mkdirs
+need bcftools
+
+PANEL=$RAW_DIR/integrated_call_samples_v3.20130502.ALL.panel
+SUMMARY=$FILT_DIR/sites.tsv
+
+raw_of() { printf '%s/%s.%s.vcf.gz' "$RAW_DIR" "$1" "$2"; }
+
+# The individuals of a dataset -> a file with one sample ID per line.
+# "all" means every sample of the source, except for phase3_2504, where it
+# means the 2,504 unrelated phase 3 samples (the paper's count).
+samples_file() {
+  local name=$1 release=$2 samples=$3 src=$4 out=$FILT_DIR/$1.samples
+  local pop=${5:-}
+  if [ -n "$pop" ]; then out=$FILT_DIR/$name.$pop.samples; fi
+  local present=$FILT_DIR/.$name.present
+  bcftools query -l "$src" > "$present"
+  if [ -n "$pop" ]; then
+    [ -s "$PANEL" ] || die "missing $PANEL (run 01_download.sh panel)"
+    awk -v p="$pop" '$2 == p { print $1 }' "$PANEL" | grep -Fx -f "$present" > "$out" || true
+  elif [ "$samples" = all ] && [ "$release" = phase3_2504 ]; then
+    awk 'NR > 1 { print $1 }' "$PANEL" | grep -Fx -f "$present" > "$out"
+  else
+    cp "$present" "$out"
+  fi
+  rm -f "$present"
+  [ -s "$out" ] || die "no samples selected for $name${pop:+ ($pop)}"
+  printf '%s' "$out"
+}
+
+# Filter one source VCF into one output VCF.
+# filter_vcf <in.vcf.gz> <samples file> <out.vcf.gz> [extra bcftools view args]
+# The extra arguments are applied *after* `+fill-tags`, because a filter on
+# allele counts (`-c 1:minor`) reads INFO/AC, which is stale until the tags
+# have been recomputed for the subset of individuals kept.
+filter_vcf() {
+  local src=$1 samples=$2 out=$3
+  shift 3
+  if [ "${DRY_RUN:-0}" = 1 ]; then
+    printf 'DRY: filter %s -> %s (%s samples)\n' "$src" "$out" "$(wc -l < "$samples")" >&2
+    return 0
+  fi
+  local -a post=(--threads "$IO_THREADS" -Ou)
+  [ $# -gt 0 ] && post=(--threads "$IO_THREADS" "$@" -Ou)
+  bcftools view --threads "$IO_THREADS" -S "$samples" --force-samples \
+    -m2 -M2 -v snps -g ^miss -p -Ou "$src" \
+    | bcftools norm --rm-dup snps -Ou - \
+    | bcftools +fill-tags -Ou - -- -t AC,AN,AF \
+    | bcftools view "${post[@]}" - \
+    | bcftools annotate --set-id '%CHROM\_%POS' --threads "$IO_THREADS" \
+      -Oz -o "$out" -
+  bcftools index -f --csi --threads "$IO_THREADS" "$out"
+}
+
+# Write the site list and the Table 1 numbers for a finished VCF.
+summarise() {
+  local name=$1 vcf=$2
+  [ "${DRY_RUN:-0}" = 1 ] && return 0
+  bcftools query -f '%CHROM\t%POS\t%ID\n' "$vcf" > "$FILT_DIR/$name.sites.tsv"
+  local n_sites n_maf n_indiv
+  n_sites=$(wc -l < "$FILT_DIR/$name.sites.tsv")
+  n_maf=$(bcftools view -H -q "$P_MAF:minor" "$vcf" | wc -l)
+  n_indiv=$(bcftools query -l "$vcf" | wc -l)
+  record "$SUMMARY" $'dataset\tn_indiv\tn_hap\tn_sites\tn_sites_maf\tvcf' \
+    "$name" "$n_indiv" "$((n_indiv * 2))" "$n_sites" "$n_maf" "$vcf"
+  msg "$name: $n_indiv individuals, $n_sites sites ($n_maf with MAF >= $P_MAF)"
+}
+
+# Optionally keep a decompressed copy for the timed selscan runs.
+maybe_decompress() {
+  [ "$DECOMPRESS_VCF" = 1 ] || return 0
+  [ "${DRY_RUN:-0}" = 1 ] && return 0
+  local vcf=$1
+  msg "decompressing $(basename "$vcf") (DECOMPRESS_VCF=1)"
+  bgzip -c -d -@ "$IO_THREADS" "$vcf" > "${vcf%.gz}"
+}
+
+have_source() { # the source VCF, or a message in a dry run
+  if [ -s "$1" ]; then return 0; fi
+  if [ "${DRY_RUN:-0}" = 1 ]; then
+    msg "would need $1 (run 01_download.sh vcf)"
+    return 1
+  fi
+  die "missing $1 (run 01_download.sh vcf)"
+}
+
+filter_single() { # one population, all individuals pooled
+  local name=$1 release=$2 chrom=$3 samples=$4
+  local src out
+  src=$(raw_of "$release" "$chrom")
+  out=$(vcf_of "$name")
+  have_source "$src" || return 0
+  if [ -s "$out" ]; then msg "have $(basename "$out")"; else
+    msg "filtering $name from $(basename "$src")"
+    filter_vcf "$src" "$(samples_file "$name" "$release" "$samples" "$src")" "$out"
+  fi
+  summarise "$name" "$out"
+  maybe_decompress "$out"
+}
+
+filter_xp() { # two populations, identical site lists
+  local name=$1 release=$2 chrom=$3 pops=$4
+  local src pop_a pop_b fa fb pooled sites
+  src=$(raw_of "$release" "$chrom")
+  have_source "$src" || return 0
+  pop_a=${pops%%,*}
+  pop_b=${pops##*,}
+  fa=$(samples_file "$name" "$release" "$pops" "$src" "$pop_a")
+  fb=$(samples_file "$name" "$release" "$pops" "$src" "$pop_b")
+  pooled=$FILT_DIR/$name.pooled.vcf.gz
+  sites=$FILT_DIR/$name.keep.tsv
+  if [ ! -s "$pooled" ]; then
+    msg "filtering $name ($pop_a + $pop_b) from $(basename "$src")"
+    cat "$fa" "$fb" > "$FILT_DIR/$name.samples"
+    # "We only kept the sites present in both populations": the two files must
+    # hold the same loci (selscan reads them together), so keep the sites that
+    # segregate in the pooled sample -- which is also the set of loci where
+    # selscan v3 and tidygensel compute an XP core.
+    filter_vcf "$src" "$FILT_DIR/$name.samples" "$pooled" -c "1:minor"
+  fi
+  [ "${DRY_RUN:-0}" = 1 ] || bcftools query -f '%CHROM\t%POS\n' "$pooled" > "$sites"
+  local pop f out
+  for pop in "$pop_a" "$pop_b"; do
+    f=$FILT_DIR/$name.$pop.samples
+    out=$(vcf_of "$name" "$pop")
+    if [ -s "$out" ]; then msg "have $(basename "$out")"; continue; fi
+    if [ "${DRY_RUN:-0}" = 1 ]; then
+      printf 'DRY: subset %s -> %s\n' "$pooled" "$out" >&2
+      continue
+    fi
+    # no further site filtering: both files keep every site of the pooled VCF
+    bcftools view --threads "$IO_THREADS" -S "$f" --force-samples \
+      -Oz -o "$out" "$pooled"
+    bcftools index -f --csi --threads "$IO_THREADS" "$out"
+  done
+  summarise "$name" "$(vcf_of "$name" "$pop_a")"
+  summarise "$name.$pop_b" "$(vcf_of "$name" "$pop_b")"
+  # the map is built once, from the pooled (= common) site list
+  [ "${DRY_RUN:-0}" = 1 ] || bcftools query -f '%CHROM\t%POS\t%ID\n' "$pooled" \
+    > "$FILT_DIR/$name.sites.tsv"
+  maybe_decompress "$(vcf_of "$name" "$pop_a")"
+  maybe_decompress "$(vcf_of "$name" "$pop_b")"
+}
+
+wanted=("$@")
+while IFS=$'\t' read -r name kind release chrom samples rest; do
+  if [ ${#wanted[@]} -gt 0 ]; then
+    case " ${wanted[*]} " in *" $name "*) ;; *) continue ;; esac
+  fi
+  case $kind in
+    sim)
+      msg "$name: simulated, written by 04_simulate.py (skipping)"
+      ;;
+    example)
+      msg "$name: test data, written by 00_example_data.R (skipping)"
+      ;;
+    real)
+      if [ "$samples" = all ]; then
+        filter_single "$name" "$release" "$chrom" "$samples"
+      else
+        filter_xp "$name" "$release" "$chrom" "$samples"
+      fi
+      ;;
+    *) die "unknown kind $kind for $name" ;;
+  esac
+done < <(dataset_rows)
+msg "02_filter: done; site counts in $SUMMARY"
