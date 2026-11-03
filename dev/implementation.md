@@ -364,9 +364,17 @@ either direction; `main` had the same sensitivity. Hence:
   `integrate_curve` and the `sweep_*` functions (fast on that CPU with
   GCC 13: 16, 16, 16, 0 and 0 mod 32);
 - forcing the alignment from C++ (64-byte aligned functions, or inlining
-  the helpers into the sweeps) was tried and was slower; the robust fix is
-  the assembler's mitigation, `-Wa,-mbranches-within-32B-boundaries`, which
-  an R package cannot set portably but a standalone build (gensel) can.
+  the helpers into the sweeps) was tried and was slower;
+- the robust fix is the assembler's mitigation for the erratum,
+  `-Wa,-mbranches-within-32B-boundaries` (GNU as >= 2.34), which pads the
+  code so that no jump crosses or ends on a 32-byte boundary. Measured on
+  the same laptop (perf, whole process, 1 thread, dataset L): with the
+  layout that was 7.5% slower than `main` on iHS, the flag made iHS 3.3%
+  *faster* than `main` and XP-EHH 2.0% faster, with 3 to 5 times fewer
+  uops from the legacy decoder. An R package cannot set it portably
+  (users can add it to `CXXFLAGS` in `~/.R/Makevars` on x86-64), but a
+  standalone build such as gensel can, and should when compiling for
+  x86-64 with GCC or Clang.
 
 ## 4. Validation
 
