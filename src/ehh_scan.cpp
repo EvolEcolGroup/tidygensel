@@ -380,6 +380,7 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
   int K = p.phased ? 2 : 3;
   int n_val = p.phased ? 2 : 4;
   int dir = forward ? 0 : 1; // forward sweep = downstream extension
+  if (M == 0) return; // no haplotypes: no core can be scored
   SweepGeometry g(task, p, forward);
   Pbwt pb(M, K);
   std::vector<unsigned char> x(M);
@@ -509,6 +510,7 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int K = p.phased ? 2 : 3;
   int n_val = 2;
   int dir = forward ? 0 : 1;
+  if (M == 0) return; // no haplotypes: no core can be scored
   SweepGeometry g(task, p, forward);
   Pbwt pb(M, K);
   std::vector<unsigned char> x(M);

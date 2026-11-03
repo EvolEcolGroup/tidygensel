@@ -200,3 +200,33 @@ test_that("nothing is integrated when the cutoff is at least the EHH at the core
     }
   }
 })
+
+test_that("the kernel accepts tasks without individuals", {
+  # not reachable from the exported functions (an empty sample has no core
+  # loci), but the kernel must not write out of bounds (it used to write
+  # through a null pointer when a core was flagged)
+  H <- sim_haplotypes(4, 5, seed = 91)
+  loci <- sim_loci(5, seed = 92)
+  x <- edge_gt(H, loci)
+  fbm <- .get_fbm(x)
+  task <- list(
+    rows = integer(0), pop = integer(0), cols = 1:5,
+    pos = as.numeric(loci$position), gpos = loci$genetic_dist,
+    is_core = rep(TRUE, 5)
+  )
+  for (xp in c(FALSE, TRUE)) {
+    for (phased in c(TRUE, FALSE)) {
+      params <- list(
+        stat = 0L, phased = phased, cutoff = 0.05, max_extend = 1e6,
+        gap_scale = 20000, max_gap = 2e5, trunc_ok = TRUE, alt = FALSE,
+        maf = 0.05, xp = xp
+      )
+      res <- ehh_scan_cpp(fbm, list(task), .lut_phased(), .lut_unphased(fbm),
+        params,
+        n_cores = 1L
+      )
+      expect_true(all(res[[1]]$status == 0L))
+      expect_true(all(is.na(res[[1]]$values)))
+    }
+  }
+})
