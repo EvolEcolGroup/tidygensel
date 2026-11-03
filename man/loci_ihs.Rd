@@ -116,7 +116,7 @@ chromosomes in \code{.x}, within each group) and returned in the \code{ihs_std} 
 \code{nsl_std}) column.
 
 \strong{Loci and cores.} Unless \code{keep_low_freq = TRUE}, loci with a minor allele
-frequency (in the population being analysed) of \code{maf} or less are removed
+frequency (in the population being analysed) below \code{maf} are removed
 before building haplotypes, as done by default in selscan. Core loci are
 those with a minor allele frequency of at least \code{maf}. Loci have to be
 sorted by position within each chromosome, and the retained loci can not

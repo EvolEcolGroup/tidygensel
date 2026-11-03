@@ -7,7 +7,7 @@
 #' multilocus genotypes of individuals homozygous for the alternate
 #' (`ehh2`) and reference (`ehh0`) allele at the focal locus (Szpiech 2024).
 #'
-#' As in [loci_ihs()], loci with a minor allele frequency of `maf` or less
+#' As in [loci_ihs()], loci with a minor allele frequency below `maf`
 #' are not used to build haplotypes, unless `keep_low_freq = TRUE`; the focal
 #' locus is always used.
 #'
@@ -88,9 +88,10 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
     i_focal <- match(focal, in_window)
     # as in loci_ihs(), the frequencies ignore missing genotypes, and only
     # the loci used to build haplotypes need complete data
-    freq <- colMeans(alleles, na.rm = TRUE) / if (phased) 1 else 2
-    # (freq is NaN in a group without individuals)
-    keep <- keep_low_freq | (!is.na(freq) & freq > maf & 1 - freq > maf)
+    n_valid <- colSums(!is.na(alleles)) * if (phased) 1 else 2
+    maf_obs <- .minor_allele_freq(colSums(alleles, na.rm = TRUE), n_valid)
+    # (maf_obs is NaN in a group without individuals)
+    keep <- keep_low_freq | (!is.na(maf_obs) & maf_obs >= maf)
     keep[i_focal] <- TRUE
     used <- which(keep)
     if (anyNA(alleles[, used])) {

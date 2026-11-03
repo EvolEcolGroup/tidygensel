@@ -19,7 +19,7 @@
 #' `nsl_std`) column.
 #'
 #' **Loci and cores.** Unless `keep_low_freq = TRUE`, loci with a minor allele
-#' frequency (in the population being analysed) of `maf` or less are removed
+#' frequency (in the population being analysed) below `maf` are removed
 #' before building haplotypes, as done by default in selscan. Core loci are
 #' those with a minor allele frequency of at least `maf`. Loci have to be
 #' sorted by position within each chromosome, and the retained loci can not
@@ -181,11 +181,12 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
     freq <- counts$n_alt[, k] / n_valid
     n_missing <- 2 * length(rows_list[[k]]) - n_valid
     freqs[[k]] <- freq
+    maf_obs <- .minor_allele_freq(counts$n_alt[, k], n_valid)
     if (keep_low_freq) {
       retained <- rep(TRUE, nrow(loci))
     } else {
-      # as selscan, remove loci with MAF <= maf
-      retained <- !is.na(freq) & freq > maf & 1 - freq > maf
+      # as selscan (v3, and its manual), remove loci with MAF below maf
+      retained <- !is.na(maf_obs) & maf_obs >= maf
     }
     if (any(n_missing[retained] > 0)) {
       grp <- names(rows_list)[k]
@@ -197,8 +198,7 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
         call. = FALSE
       )
     }
-    is_core <- retained & !is.na(freq) & freq > 0 & freq < 1 &
-      freq >= maf & freq <= 1 - maf
+    is_core <- retained & !is.na(maf_obs) & maf_obs > 0 & maf_obs >= maf
     grp_tasks <- .chromosome_tasks(loci, retained, is_core, gpos,
       rows = rows_list[[k]]
     )

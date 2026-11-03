@@ -57,7 +57,7 @@ multilocus genotypes of individuals homozygous for the alternate
 (\code{ehh2}) and reference (\code{ehh0}) allele at the focal locus (Szpiech 2024).
 }
 \details{
-As in \code{\link[=loci_ihs]{loci_ihs()}}, loci with a minor allele frequency of \code{maf} or less
+As in \code{\link[=loci_ihs]{loci_ihs()}}, loci with a minor allele frequency below \code{maf}
 are not used to build haplotypes, unless \code{keep_low_freq = TRUE}; the focal
 locus is always used.
 }

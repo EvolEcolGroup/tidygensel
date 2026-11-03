@@ -72,10 +72,11 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
     freq <- counts$n_alt[, k] / n_valid
     n_missing <- 2 * length(rows_list[[k]]) - n_valid
     freqs[[k]] <- freq
+    maf_obs <- .minor_allele_freq(counts$n_alt[, k], n_valid)
     retained <- if (keep_low_freq) {
       rep(TRUE, nrow(loci))
     } else {
-      !is.na(freq) & freq > maf & 1 - freq > maf
+      !is.na(maf_obs) & maf_obs >= maf
     }
     if (any(n_missing[retained] > 0)) {
       stop(sum(n_missing[retained] > 0), " of the loci used have missing ",
@@ -83,8 +84,7 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
         call. = FALSE
       )
     }
-    is_core <- retained & !is.na(freq) & freq > 0 & freq < 1 &
-      freq >= maf & freq <= 1 - maf
+    is_core <- retained & !is.na(maf_obs) & maf_obs > 0 & maf_obs >= maf
     grp_tasks <- .chromosome_tasks(loci, retained, is_core, gpos,
       rows = rows_list[[k]]
     )

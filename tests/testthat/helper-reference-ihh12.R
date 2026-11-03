@@ -64,7 +64,7 @@ ref_ihh12 <- function(H, pos, gpos, maf = 0.05, cutoff = 0.05,
     max_gap = max_gap, trunc_ok = trunc_ok
   )
   freq <- colMeans(H)
-  flt <- ref_filter(freq, maf, keep_low_freq)
+  flt <- ref_filter(colSums(H), nrow(H), maf, keep_low_freq)
   keep <- which(flt$retained)
   Hk <- H[, keep, drop = FALSE]
   out <- rep(NA_real_, length(freq))

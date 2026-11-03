@@ -199,3 +199,17 @@ test_that("unphased XP cores must have more than one genotype", {
   # but it is a core for phased data (both alleles in the pooled sample)
   expect_false(loci_xpehh(xg, "a", "b")$status[30] == "not_core")
 })
+
+test_that("loci with a minor allele frequency equal to maf are kept", {
+  H <- sim_haplotypes(40, 80, seed = 23)
+  # locus 40: exactly 2 of 40 haplotypes carry the minor allele (MAF 0.05)
+  H[, 40] <- 0L
+  H[c(5, 17), 40] <- 1L
+  x <- sim_phased_gt(H, sim_loci(80, seed = 24))
+  res <- loci_ihs(x, maf = 0.05)
+  # it used to be removed (selscan v2's prefilter removed MAF <= maf), but
+  # selscan v3 and its manual only remove MAF < maf
+  expect_false(res$status[40] == "not_core")
+  expect_true(res$status[40] %in% c("ok", "edge", "gap"))
+  expect_identical(loci_ihs(x, maf = 0.051)$status[40], "not_core")
+})

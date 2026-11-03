@@ -71,13 +71,16 @@ ref_direction <- function(H, core, dir, pos, gpos, sets, start, freeze,
 }
 
 # loci retained and cores (as in selscan)
-ref_filter <- function(freq, maf, keep_low_freq) {
+# (from the counts of alternate alleles and of all alleles: as in selscan v3
+# and its manual, loci with a minor allele frequency below maf are removed)
+ref_filter <- function(n_alt, n, maf, keep_low_freq) {
+  maf_obs <- pmin(n_alt, n - n_alt) / n
   retained <- if (keep_low_freq) {
-    rep(TRUE, length(freq))
+    rep(TRUE, length(n_alt))
   } else {
-    freq > maf & 1 - freq > maf
+    maf_obs >= maf
   }
-  core <- freq >= maf & freq <= 1 - maf
+  core <- maf_obs >= maf
   list(retained = retained, core = core[retained])
 }
 
@@ -96,7 +99,8 @@ ref_single <- function(H, pos, gpos, phased, stat = "ihs", maf = 0.05,
     gap_scale = gap_scale, max_gap = max_gap, trunc_ok = trunc_ok, alt = alt
   )
   freq_all <- if (phased) colMeans(H) else colMeans(H) / 2
-  flt <- ref_filter(freq_all, maf, keep_low_freq)
+  n_all <- nrow(H) * if (phased) 1 else 2
+  flt <- ref_filter(colSums(H), n_all, maf, keep_low_freq)
   keep <- which(flt$retained)
   Hk <- H[, keep, drop = FALSE]
   pos_k <- pos[keep]
