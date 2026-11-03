@@ -83,8 +83,8 @@ edge_ref_xp <- function(Ha, Hb, loci, phased, stat, args) {
 
 # compare loci_ihs()/loci_nsl() on haplotypes H with the reference
 expect_single_matches_ref <- function(H, loci, phased, stat, args = list(),
-                                      pops = NULL, group = NULL) {
-  x <- edge_gt(H, loci, pops = pops)
+                                      pops = NULL, group = NULL, x = NULL) {
+  if (is.null(x)) x <- edge_gt(H, loci, pops = pops)
   rows <- seq_len(nrow(H))
   if (!is.null(group)) {
     x <- dplyr::group_by(x, population)
@@ -113,10 +113,13 @@ expect_single_matches_ref <- function(H, loci, phased, stat, args = list(),
 
 # compare loci_xpehh()/loci_xpnsl() with the reference; H holds the
 # haplotypes of pop "a" (the first 2 * n_a rows) then of pop "b"
-expect_xp_matches_ref <- function(H, loci, n_a, phased, stat, args = list()) {
+expect_xp_matches_ref <- function(H, loci, n_a, phased, stat, args = list(),
+                                  x = NULL) {
   n_b <- nrow(H) / 2 - n_a
   pops <- rep(c("a", "b"), c(n_a, n_b))
-  x <- dplyr::group_by(edge_gt(H, loci, pops = pops), population)
+  if (is.null(x)) {
+    x <- dplyr::group_by(edge_gt(H, loci, pops = pops), population)
+  }
   fun <- if (stat == "xpehh") loci_xpehh else loci_xpnsl
   res <- do.call(fun, c(list(x, pop_a = "a", pop_b = "b", phased = phased), args))
   ia <- seq_len(2 * n_a)
@@ -227,6 +230,109 @@ test_that("the kernel accepts tasks without individuals", {
       )
       expect_true(all(res[[1]]$status == 0L))
       expect_true(all(is.na(res[[1]]$values)))
+    }
+  }
+})
+
+# random loci on 1-3 chromosomes, with duplicate positions, big gaps and
+# flat stretches of the genetic map
+rand_edge_loci <- function(n_loci) {
+  chrom <- sort(sample(seq_len(sample(1:3, 1)), n_loci, replace = TRUE))
+  chrom <- match(chrom, unique(chrom))
+  pos <- gpos <- numeric(n_loci)
+  for (ch in unique(chrom)) {
+    i <- which(chrom == ch)
+    steps <- sample(c(0, 1, 50, 1000, 5000, 30000, 250000), length(i),
+      replace = TRUE, prob = c(0.1, 0.1, 0.2, 0.3, 0.2, 0.05, 0.05)
+    )
+    pos[i] <- cumsum(steps) + sample(1:1000, 1)
+    gpos[i] <- cumsum(steps / 1e6 * sample(c(0, 0.5, 1, 2), length(i),
+      replace = TRUE
+    ))
+  }
+  if (all(gpos == 0)) gpos[n_loci] <- 0.01 * n_loci
+  edge_loci(pos, chrom = chrom, gpos = gpos)
+}
+
+# random haplotypes: independent loci, mosaics of a few founders, or a
+# few distinct haplotypes (many ties)
+rand_edge_haps <- function(n_hap, n_loci) {
+  type <- sample(1:3, 1)
+  if (type == 1 || n_loci < 2) {
+    H <- matrix(as.integer(stats::runif(n_hap * n_loci) < stats::runif(1)),
+      n_hap, n_loci
+    )
+  } else if (type == 2) {
+    H <- sim_haplotypes(n_hap, n_loci,
+      n_founders = sample(2:5, 1),
+      switch_rate = stats::runif(1, 0, 0.3),
+      mut_rate = stats::runif(1, 0, 0.05), seed = sample.int(1e6, 1)
+    )
+  } else {
+    f <- matrix(as.integer(stats::runif(3 * n_loci) < 0.5), 3, n_loci)
+    H <- f[sample(1:3, n_hap, replace = TRUE), , drop = FALSE]
+    mut <- matrix(stats::runif(n_hap * n_loci) < 0.02, n_hap, n_loci)
+    H[mut] <- 1L - H[mut]
+  }
+  H
+}
+
+rand_edge_args <- function(stat) {
+  snp <- stat %in% c("nsl", "xpnsl")
+  args <- list(
+    gap_scale = sample(c(1, 1000, 20000), 1),
+    max_gap = sample(c(1, 100, 50000, 2e5, 1e7), 1),
+    trunc_ok = stats::runif(1) < 0.5,
+    alt = stats::runif(1) < 0.3,
+    max_extend = if (snp) {
+      sample(c(-1, 0, 0.5, 1, 2, 3, 7.3, 100, 1e10), 1)
+    } else {
+      sample(c(-1, 0, 0.5, 1000, 1500.5, 20000, 1e6, 1e12), 1)
+    }
+  )
+  if (stat != "nsl") args$cutoff <- sample(c(0, 0.05, 0.2, 0.5, 0.9, 1), 1)
+  if (stat %in% c("ihs", "xpehh")) {
+    args$map <- sample(c("genetic", "physical"), 1)
+  }
+  if (stat %in% c("ihs", "nsl")) {
+    args$maf <- sample(c(0, 0.05, 0.1, 0.2, 0.3, 0.5), 1)
+    args$keep_low_freq <- stats::runif(1) < 0.3
+  }
+  args
+}
+
+test_that("random small datasets and parameters match the reference", {
+  set.seed(2026)
+  for (it in 1:30) {
+    stat <- sample(c("ihs", "nsl", "xpehh", "xpnsl"), 1)
+    phased <- stats::runif(1) < 0.5
+    n_loci <- sample(c(1, 2, 3, 5, 10, 20, 30), 1)
+    loci <- rand_edge_loci(n_loci)
+    if (stat %in% c("ihs", "nsl")) {
+      # sometimes grouped, with a second group of 1 to 3 individuals
+      n_ind <- sample(c(1, 2, 3, 5, 10, 25), 1)
+      n_other <- if (stats::runif(1) < 0.3) sample(1:3, 1) else 0
+      H <- rand_edge_haps(2 * (n_ind + n_other), n_loci)
+      pops <- rep(c("g1", "g2"), c(n_ind, n_other))
+      x <- edge_gt(H, loci, pops = pops)
+      group <- if (n_other > 0) "g1" else NULL
+      for (k in 1:3) {
+        expect_single_matches_ref(H, loci, phased, stat, rand_edge_args(stat),
+          pops = pops, group = group, x = x
+        )
+      }
+    } else {
+      n_a <- sample(c(1, 2, 3, 6), 1)
+      n_b <- sample(c(1, 2, 3, 6), 1)
+      H <- rand_edge_haps(2 * (n_a + n_b), n_loci)
+      pops <- rep(c("a", "b"), c(n_a, n_b))
+      x <- dplyr::group_by(edge_gt(H, loci, pops = pops), population)
+      for (k in 1:3) {
+        expect_xp_matches_ref(H, loci, n_a, phased, stat,
+          rand_edge_args(stat),
+          x = x
+        )
+      }
     }
   }
 })
