@@ -43,7 +43,8 @@ loci_xpnsl(
 both \code{NULL} and \code{.x} has exactly two groups, the first is used as
 \code{pop_a} and the second as \code{pop_b}.}
 
-\item{cutoff}{EHH value at which integration stops (iHS only).}
+\item{cutoff}{value of the EHH of the two populations pooled together at
+which the extension stops (for both XP-EHH and XP-nSL).}
 
 \item{max_extend}{maximum extension from the core, in bp for XP-EHH
 (default 1 Mb) and in loci for XP-nSL (default 100). Set to 0 or a
@@ -63,9 +64,9 @@ skipped.}
 haplotype frequencies, rather than from pairs of haplotypes (selscan's
 \code{--alt}).}
 
-\item{map}{for iHS, either "genetic" (the default, using the \code{genetic_dist}
-column of the loci table) or "physical" (using the physical position,
-as selscan's \code{--pmap}).}
+\item{map}{for XP-EHH, either "genetic" (the default, using the
+\code{genetic_dist} column of the loci table) or "physical" (using the
+physical position, as selscan's \code{--pmap}).}
 
 \item{phased}{\code{NULL} (the default) to use the phased statistics if the data
 are phased (see \code{\link[=is_phased]{is_phased()}}) and the unphased ones otherwise; \code{FALSE}

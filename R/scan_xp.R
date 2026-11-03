@@ -27,9 +27,14 @@
 #' @param pop_b the name of the reference group. If `pop_a` and `pop_b` are
 #'   both `NULL` and `.x` has exactly two groups, the first is used as
 #'   `pop_a` and the second as `pop_b`.
+#' @param cutoff value of the EHH of the two populations pooled together at
+#'   which the extension stops (for both XP-EHH and XP-nSL).
 #' @param max_extend maximum extension from the core, in bp for XP-EHH
 #'   (default 1 Mb) and in loci for XP-nSL (default 100). Set to 0 or a
 #'   negative value for no limit.
+#' @param map for XP-EHH, either "genetic" (the default, using the
+#'   `genetic_dist` column of the loci table) or "physical" (using the
+#'   physical position, as selscan's `--pmap`).
 #' @inheritParams loci_ihs
 #' @returns A tibble with one row per locus, with columns `name`,
 #'   `chromosome`, `position`, `freq_a` and `freq_b` (frequency of the
