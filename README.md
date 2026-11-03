@@ -98,17 +98,21 @@ vignettes. The example data are the example data distributed with selscan
 
 ## Speed
 
-On selscan's example data (single thread; selscan times include reading
-its text input files, while `tidygensel` reads the file backed matrix of an
-existing `gen_tibble`):
+On a dataset of 2 populations of 500 diploid individuals (1000 haplotypes
+each) and 100,000 loci (one chromosome; seconds, laptop CPU; selscan times
+include reading its text input files, while `tidygensel` reads the file
+backed matrix of an existing `gen_tibble`):
 
-| analysis | tidygensel | selscan v3.0.1 | selscan v2.0.0 |
-|----------|------------|----------------|----------------|
-| iHS, 50 haplotypes x 8,324 loci | 0.04 s | 5.5 s | 29 s |
-| iHS, 124 haplotypes x 12,920 loci | 0.07 s | 10.8 s | 82 s |
-| nSL, 50 haplotypes x 8,324 loci | 0.04 s | 1.2 s | 7.3 s |
-| XP-EHH, 124 + 124 haplotypes x 12,920 loci | 0.54 s | 4.1 s | 96 s |
-| XP-nSL, 124 + 124 haplotypes x 12,920 loci | 0.33 s | 4.1 s | 87 s |
+| analysis | tidygensel, 1 thread | selscan v3.0.1, 1 thread | tidygensel, 4 threads | selscan v3.0.1, 4 threads |
+|----------|-----------|-----------|-----------|-----------|
+| iHS | 1.1 | 159 | 0.44 | 59 |
+| nSL | 1.1 | 176 | 0.41 | 62 |
+| iHH12 | 2.3 | 32 | 1.0 | 14 |
+| XP-EHH | 8.2 | 195 | 4.2 | 76 |
+| XP-nSL | 7.0 | 185 | 3.5 | 75 |
+
+The scripts are in `benchmarks/`. A formal benchmark on the datasets of
+Rahman, Smith & Szpiech (2025) is planned.
 
 ## Vignettes
 

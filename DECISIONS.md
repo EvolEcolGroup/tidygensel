@@ -97,6 +97,11 @@ tidygensel does:
 - v3 checks for the chromosome edge before checking the cutoff, so a core
   whose EHH decays exactly at the last locus is dropped: tidygensel follows
   v2.
+- **MAF ties**: v2 removed loci with MAF <= maf before building haplotypes
+  (but skipped only cores with MAF < maf); v3 and the manual remove MAF <
+  maf. tidygensel follows v3 (keeps MAF >= maf, computed from allele
+  counts). This only matters when the sample size makes MAF exactly equal
+  to maf (e.g. 50 of 1000 haplotypes).
 - v3 skips phased cores with minor allele count 1 (v2 computes them; with the
   default `maf = 0.05` this only matters with fewer than 20 haplotypes):
   tidygensel follows v2.
