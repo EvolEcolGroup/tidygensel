@@ -43,7 +43,7 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
   .check_flag(alt, "alt")
   phased <- .resolve_phased(.x, phased)
   loci <- tidypopgen::show_loci(.x)
-  .check_loci_order(loci)
+  .check_loci_order(.x)
   if (length(locus) != 1) stop("`locus` should be a single locus", call. = FALSE)
   if (is.factor(locus)) locus <- as.character(locus)
   focal <- NA_integer_
@@ -60,18 +60,25 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
   in_window <- which(chrom == chrom[focal] &
     abs(loci$position - loci$position[focal]) <= window)
   rows_list <- .group_rows(.x)
-  fbm <- .get_fbm(.x)
-  raw_fbm <- fbm$copy(code = as.numeric(0:255))
-  lut_u <- .lut_unphased(fbm)
+  # rows of the tibble in each group
+  row_idx <- if (dplyr::is_grouped_df(.x)) {
+    dplyr::group_rows(.x)
+  } else {
+    list(seq_len(nrow(.x)))
+  }
   out <- vector("list", length(rows_list))
   for (k in seq_along(rows_list)) {
-    bytes <- raw_fbm[rows_list[[k]], loci$big_index[in_window], drop = FALSE]
-    if (phased) {
-      h1 <- matrix(phased_bytes[bytes + 1, 1], nrow(bytes), ncol(bytes))
-      h2 <- matrix(phased_bytes[bytes + 1, 2], nrow(bytes), ncol(bytes))
-      alleles <- rbind(h1, h2)
+    if (length(row_idx[[k]]) == 0) {
+      alleles <- matrix(integer(0), 0, length(in_window))
+    } else if (phased) {
+      # two rows (haplotypes) per individual
+      alleles <- unname(show_haplotypes(.x,
+        indiv_indices = row_idx[[k]], loci_indices = in_window
+      ))
     } else {
-      alleles <- matrix(lut_u[bytes + 1], nrow(bytes), ncol(bytes))
+      alleles <- unname(tidypopgen::show_genotypes(.x,
+        indiv_indices = row_idx[[k]], loci_indices = in_window
+      ))
     }
     i_focal <- match(focal, in_window)
     # as in loci_ihs(), the frequencies ignore missing genotypes, and only

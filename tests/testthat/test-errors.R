@@ -18,7 +18,23 @@ test_that("scans check their input", {
   expect_s3_class(loci_ihs(x0, map = "physical"), "tbl_df")
   # loci out of order
   x_unordered <- tidypopgen::select_loci(x, c(2, 1, 3:50))
-  expect_error(loci_ihs(x_unordered), "sorted by position")
+  expect_error(loci_ihs(x_unordered), "not sorted")
+  # duplicated positions and decreasing genetic distances (checked by
+  # tidypopgen::is_loci_table_ordered())
+  loci_dup <- loci
+  loci_dup$position[3] <- loci_dup$position[2]
+  x_dup <- suppressWarnings(gen_tibble_phased(H,
+    indiv_meta = data.frame(id = paste0("i", 1:10)), loci = loci_dup,
+    allow_duplicates = TRUE, quiet = TRUE
+  ))
+  expect_error(loci_ihs(x_dup), "find_duplicated_loci")
+  loci_map <- loci
+  loci_map$genetic_dist[3] <- 0
+  x_map <- sim_phased_gt(H, loci_map)
+  expect_error(loci_ihs(x_map), "genetic distances are not sorted")
+  # the genetic map is not used by nSL or with map = "physical"
+  expect_s3_class(loci_nsl(x_map), "tbl_df")
+  expect_s3_class(loci_ihs(x_map, map = "physical"), "tbl_df")
   # XP needs groups
   expect_error(loci_xpehh(x), "grouped")
   xg <- dplyr::group_by(sim_phased_gt(H, loci, pops = rep(c("a", "b", "c"), c(3, 3, 4))), population)

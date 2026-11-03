@@ -63,28 +63,23 @@
   out
 }
 
-# check that loci are sorted by position within contiguous chromosomes
-.check_loci_order <- function(loci) {
-  chrom <- as.character(loci$chromosome)
-  runs <- rle(chrom)
-  if (anyDuplicated(runs$values)) {
-    stop("the loci of each chromosome should be contiguous; ",
-      "reorder them with tidypopgen::gt_order_loci()",
-      call. = FALSE
-    )
-  }
-  pos <- loci$position
-  same_chrom <- chrom[-1] == chrom[-length(chrom)]
-  if (any(is.na(pos))) {
-    stop("loci positions can not be NA", call. = FALSE)
-  }
-  if (any(diff(pos)[same_chrom] < 0)) {
-    stop("loci should be sorted by position within each chromosome; ",
-      "reorder them with tidypopgen::gt_order_loci()",
-      call. = FALSE
-    )
-  }
-  invisible(loci)
+# check, with tidypopgen::is_loci_table_ordered(), that loci are sorted by
+# position within contiguous chromosomes, without duplicated positions, and
+# (if `genetic_dist = TRUE`) that genetic distances do not decrease
+.check_loci_order <- function(.x, genetic_dist = FALSE) {
+  tryCatch(
+    tidypopgen::is_loci_table_ordered(.x,
+      error_on_false = TRUE,
+      ignore_genetic_dist = !genetic_dist
+    ),
+    error = function(e) {
+      stop(conditionMessage(e), " (see tidypopgen::gt_order_loci() and ",
+        "tidypopgen::find_duplicated_loci())",
+        call. = FALSE
+      )
+    }
+  )
+  invisible(.x)
 }
 
 # positions used to compute the (genetic) distance between loci
@@ -105,13 +100,7 @@
       call. = FALSE
     )
   }
-  chrom <- as.character(loci$chromosome)
-  same_chrom <- chrom[-1] == chrom[-length(chrom)]
-  if (any(diff(gpos)[same_chrom] < 0)) {
-    stop("`genetic_dist` should not decrease along each chromosome",
-      call. = FALSE
-    )
-  }
+  # (that genetic distances do not decrease is checked by .check_loci_order())
   gpos
 }
 
@@ -177,12 +166,17 @@
   })
 }
 
-# genotype counts (n0, n1, n2, n_missing) per locus, for each group
-.genotype_counts <- function(.x, rows_list, n_cores) {
-  fbm <- .get_fbm(.x)
-  loci <- tidypopgen::show_loci(.x)
-  genotype_counts_cpp(fbm, rows_list, as.integer(loci$big_index),
-    .lut_unphased(fbm),
-    n_cores = n_cores
-  )
+# counts of alternate and valid (non-missing) alleles at each locus for each
+# group, from tidypopgen::loci_alt_freq(): matrices with one column per group,
+# in the order of .group_rows()
+.allele_counts <- function(.x, n_cores) {
+  cnt <- tidypopgen::loci_alt_freq(.x, as_counts = TRUE, n_cores = n_cores)
+  if (is.matrix(cnt)) {
+    # ungrouped
+    return(list(
+      n_alt = cnt[, 1, drop = FALSE],
+      n_valid = cnt[, 2, drop = FALSE]
+    ))
+  }
+  list(n_alt = as.matrix(cnt$n_alt), n_valid = as.matrix(cnt$n_valid))
 }

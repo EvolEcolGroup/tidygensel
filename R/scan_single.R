@@ -155,11 +155,11 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   phased <- .resolve_phased(.x, phased)
   fbm <- .get_fbm(.x)
   loci <- tidypopgen::show_loci(.x)
-  .check_loci_order(loci)
+  .check_loci_order(.x, genetic_dist = stat == "ihs" && map == "genetic")
   gpos <- if (stat == "ihs") .map_positions(loci, map) else loci$position
 
   rows_list <- .group_rows(.x)
-  counts <- .genotype_counts(.x, rows_list, n_cores)
+  counts <- .allele_counts(.x, n_cores)
 
   params <- list(
     stat = if (stat == "ihs") 0L else 1L, phased = phased,
@@ -172,9 +172,9 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   task_group <- integer(0)
   freqs <- list()
   for (k in seq_along(rows_list)) {
-    cnt <- counts[[k]]
-    n_valid <- cnt[, 1] + cnt[, 2] + cnt[, 3]
-    freq <- (cnt[, 2] + 2 * cnt[, 3]) / (2 * n_valid)
+    n_valid <- counts$n_valid[, k]
+    freq <- counts$n_alt[, k] / n_valid
+    n_missing <- 2 * length(rows_list[[k]]) - n_valid
     freqs[[k]] <- freq
     if (keep_low_freq) {
       retained <- rep(TRUE, nrow(loci))
@@ -182,9 +182,9 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
       # as selscan, remove loci with MAF <= maf
       retained <- !is.na(freq) & freq > maf & 1 - freq > maf
     }
-    if (any(cnt[retained, 4] > 0)) {
+    if (any(n_missing[retained] > 0)) {
       grp <- names(rows_list)[k]
-      stop(sum(cnt[retained, 4] > 0), " of the loci used ",
+      stop(sum(n_missing[retained] > 0), " of the loci used ",
         if (dplyr::is_grouped_df(.x)) paste0("in group ", grp, " "),
         "have missing genotypes; EHH-based statistics require complete ",
         "data (remove loci with missing data, e.g. with ",

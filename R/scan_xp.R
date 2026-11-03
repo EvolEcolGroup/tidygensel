@@ -141,31 +141,25 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   }
   fbm <- .get_fbm(.x)
   loci <- tidypopgen::show_loci(.x)
-  .check_loci_order(loci)
+  .check_loci_order(.x, genetic_dist = stat == "xpehh" && map == "genetic")
   gpos <- if (stat == "xpehh") .map_positions(loci, map) else loci$position
 
-  counts <- .genotype_counts(.x, rows_list, n_cores)
-  n_valid <- lapply(counts, function(cnt) cnt[, 1] + cnt[, 2] + cnt[, 3])
-  freq <- lapply(seq_along(counts), function(k) {
-    (counts[[k]][, 2] + 2 * counts[[k]][, 3]) / (2 * n_valid[[k]])
-  })
+  counts <- .allele_counts(.x, n_cores)
+  ab <- match(c(pop_a, pop_b), names(rows_all))
+  n_alt <- counts$n_alt[, ab, drop = FALSE]
+  n_valid <- counts$n_valid[, ab, drop = FALSE]
+  freq <- list(n_alt[, 1] / n_valid[, 1], n_alt[, 2] / n_valid[, 2])
   # as in selscan, all loci are used to build haplotypes (loci that are
   # monomorphic in the pooled sample do not split haplotypes, but they
   # change the trapezoids of the integral), but only loci that segregate in
   # the pooled sample are cores
-  pooled <- counts[[1]] + counts[[2]]
-  n_tot <- pooled[, 1] + pooled[, 2] + pooled[, 3]
-  if (phased) {
-    freq_pooled <- (pooled[, 2] + 2 * pooled[, 3]) / (2 * n_tot)
-    is_core <- !is.na(freq_pooled) & freq_pooled > 0 & freq_pooled < 1
-  } else {
-    # unphased: a locus segregates unless all individuals have the same
-    # genotype
-    is_core <- n_tot > 0 & pmax(pooled[, 1], pooled[, 2], pooled[, 3]) < n_tot
-  }
+  pooled_alt <- n_alt[, 1] + n_alt[, 2]
+  pooled_valid <- n_valid[, 1] + n_valid[, 2]
+  is_core <- pooled_alt > 0 & pooled_alt < pooled_valid
   retained <- rep(TRUE, nrow(loci))
-  if (any(pooled[, 4] > 0)) {
-    stop(sum(pooled[, 4] > 0), " loci have missing ",
+  n_missing <- 2 * sum(lengths(rows_list)) - pooled_valid
+  if (any(n_missing > 0)) {
+    stop(sum(n_missing > 0), " loci have missing ",
       "genotypes; EHH-based statistics require complete data (remove loci ",
       "with missing data, e.g. with ",
       "select_loci_if(loci_missingness(genotypes) == 0), or impute them)",
