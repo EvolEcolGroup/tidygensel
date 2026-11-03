@@ -206,50 +206,65 @@ void merge_curves(const PairCurve& a, const PairCurve& b, PairCurve& out) {
 // offsets is comparing lengths). All the edges of a block have t >= 1 (its
 // haplotypes share the allele at the core). Each edge with t <= t_cap adds
 // an event (t, pairs) to acc; the total number of pairs of the block (P0)
-// is m (m - 1) / 2 and is not accumulated. st_idx and st_t (the stack) must
-// have room for m items.
+// is m (m - 1) / 2 and is not accumulated.
+//
+// The edges with t > t_cap give no event, and never bound an edge with
+// t <= t_cap (its bounds have a smaller or equal offset): a first,
+// branch-free pass keeps the other edges (in e, with an end marker), and
+// the stack only sees them. e and st (the stack) must have room for m + 1
+// edges.
 
-void edge_events(const int* d, int m, int q, int t_cap, int* st_idx, int* st_t,
+// An edge (position k, between items k - 1 and k, and offset t), also an
+// entry of the stack of edge_events()
+struct Edge {
+  int k, t;
+};
+
+void edge_events(const int* d, int m, int q, int t_cap, Edge* e, Edge* st,
                  EventAccumulator& acc) {
+  // the edges with t <= t_cap (the slot is always written, and kept if
+  // t <= t_cap), then the end marker (position m, an offset below that of
+  // any edge)
+  const int q1 = q + 1;
+  int n = 0;
+  for (int k = 1; k < m; k++) {
+    int tk = q1 - d[k];
+    e[n].k = k;
+    e[n].t = tk;
+    n += (tk <= t_cap);
+  }
+  e[n].k = m;
+  e[n].t = std::numeric_limits<int>::min() + 1;
   // the state of the accumulator, in local variables (the compiler cannot
   // keep acc.lo and acc.hi in registers across the stores into acc.wsum)
   int64_t* wsum = acc.wsum.data();
   uint64_t* bits = acc.bits.data();
   size_t lo = acc.lo, hi = acc.hi;
-  const int q1 = q + 1;
-  // the stack holds edges (index and offset) of increasing offsets, above a
-  // sentinel (index 0, offset -Inf); its top is kept in top_i and top_t
-  // (the sentinel when sp == 0), the entries below it in st_idx[1..sp] and
-  // st_t[1..sp]
-  int top_i = 0, top_t = std::numeric_limits<int>::min();
+  // the stack holds edges of increasing offsets, above a sentinel
+  // (position 0, offset -Inf); its top is kept in top (the sentinel when
+  // sp == 0), the entries below it in st[1..sp]
+  Edge top = {0, std::numeric_limits<int>::min()};
   int sp = 0;
-  // pop the top of the stack, with right bound k
-  auto pop = [&](int k) {
-    int j = top_i, tj = top_t;
-    int left = st_idx[sp];
-    top_i = left;
-    top_t = st_t[sp];
-    --sp;
-    if (tj <= t_cap) {
-      int64_t w = static_cast<int64_t>(j - left) * (k - j);
-      wsum[tj] += w;
-      size_t kw = static_cast<size_t>(tj) >> 6;
-      bits[kw] |= static_cast<uint64_t>(1) << (tj & 63);
+  // the last iteration (the end marker) pops all the edges
+  for (int i = 0; i <= n; i++) {
+    const Edge cur = e[i];
+    // pop the edges with offsets >= cur.t, with right bound cur.k: all
+    // have 1 <= t <= t_cap
+    while (top.t >= cur.t) {
+      const Edge j = top;
+      const int left = st[sp].k;
+      top = st[sp];
+      --sp;
+      int64_t w = static_cast<int64_t>(j.k - left) * (cur.k - j.k);
+      wsum[j.t] += w;
+      size_t kw = static_cast<size_t>(j.t) >> 6;
+      bits[kw] |= static_cast<uint64_t>(1) << (j.t & 63);
       lo = std::min(lo, kw);
       hi = std::max(hi, kw);
     }
-  };
-  for (int k = 1; k < m; k++) {
-    int tk = q1 - d[k];
-    while (top_t >= tk) pop(k);
-    ++sp;
-    st_idx[sp] = top_i;
-    st_t[sp] = top_t;
-    top_i = k;
-    top_t = tk;
+    st[++sp] = top;
+    top = cur;
   }
-  // the end of the block (index m) pops all the remaining edges
-  while (sp > 0) pop(m);
   acc.lo = lo;
   acc.hi = hi;
 }
@@ -258,6 +273,57 @@ void edge_events(const int* d, int m, int q, int t_cap, int* st_idx, int* st_t,
 inline double n_pairs(int m) {
   return static_cast<double>(static_cast<int64_t>(m) * (m - 1) / 2);
 }
+
+/******************************************************************************/
+// Only the steps of a curve up to the offset where EHH decays (to the
+// cutoff or below) are ever used: by first_decay(), and by the integrals,
+// which stop there or earlier. Most edges are far beyond it (in the
+// benchmark data, half of them for iHS and 88% for XP-EHH, whose pooled EHH
+// decays fast), so the curves of a core are first built with only the
+// events up to a cap derived from the decay at the previous core of the
+// sweep, skipping the other edges as for t_cap. If EHH decays within the
+// cap, the curve up to the decay, and therefore every result, is the same
+// as with all the events (first_decay() reads the steps in increasing order
+// of offset); otherwise the curves are built again with a larger cap, and
+// finally with all the events up to t_cap. The cap only changes the work.
+//
+// Curves of all the haplotypes (XP: the pooled curve; iHH12: EHH1) have the
+// same number of pairs at every core, and a pair that matches over offset t
+// from core q (steps q, q - 1, ..., q - t) also matches over offset
+// t - (q - q') from an earlier core q'; so EHH from q at offset T' + (q - q')
+// is at most EHH from q' at offset T', and if EHH from q' decays at T', EHH
+// from q decays at T' + (q - q') or earlier: that cap is never too small.
+// The curves of the alleles of a single population are for different sets
+// of haplotypes at each core, and their cap is only a guess, with a margin
+// (T' + T' / 4 + 8: in the benchmark data, a tighter margin is slower, as
+// more cores need a second attempt, and a wider one keeps more edges).
+
+struct DecayCap {
+  int T = T_INF; // decay at the last core (T_INF: none yet, or no decay)
+  int q = 0;     // step of that core
+
+  // the cap of the first attempt at the core at step q_now: from the bound
+  // above (bound = true), or a guess
+  int first(int q_now, int t_cap, bool bound) const {
+    if (T == T_INF) return t_cap;
+    int64_t c = bound ? static_cast<int64_t>(T) + (q_now - q)
+                      : static_cast<int64_t>(T) + T / 4 + 8;
+    return static_cast<int>(std::min<int64_t>(c, t_cap));
+  }
+
+  // the cap of the next attempt, after an attempt with cap c failed
+  static int next(int c, int t_cap) {
+    int64_t c2 = 4 * static_cast<int64_t>(c) + 64;
+    return static_cast<int>(std::min<int64_t>(c2, t_cap));
+  }
+
+  // after the core at step q_now, where EHH decayed at T_now (T_INF if not
+  // within t_cap)
+  void update(int q_now, int T_now) {
+    q = q_now;
+    T = T_now;
+  }
+};
 
 /******************************************************************************/
 // The three curves of a cross-population core (pooled, population 0 and
@@ -670,9 +736,10 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   if (M == 0) return; // no haplotypes: no core can be scored
   SweepGeometry g(task, p, forward);
   std::vector<unsigned char> x(M);
-  std::vector<int> st_idx(M + 1), st_t(M + 1);
+  std::vector<Edge> edges(M + 1), stack(M + 1);
   EventAccumulator acc;
   acc.init(n);
+  DecayCap dcap[3]; // one per block (allele)
   PairCurve cv[3], cc;
   for (int b = 0; b < 3; b++) {
     cv[b].tc.reserve(M);
@@ -710,29 +777,64 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
+    int b_der = p.phased ? 1 : 2;
+    int b_anc = 0;
+    double cutoff = p.cutoff;
+
     // EHH curve within each allele: the haplotypes carrying allele b form
     // a block of the sorted order, and the edges between blocks have
-    // len = -1, so that each block is a separate sorted list
-    for (int b = 0, start = 0; b < K; start += m[b], b++) {
+    // len = -1, so that each block is a separate sorted list. Phased data:
+    // the curve of each allele is integrated up to its own decay (or less),
+    // so that each block first gets the events up to the guess of its own
+    // decay (see DecayCap). Unphased data: the curves of the blocks are
+    // also merged and integrated up to the later decay (T_star), so that
+    // blocks 0 and 2 first get the events up to the larger guess, and every
+    // block finally has the events up to min(T_star, t_cap).
+    int start[3] = {0, m[0], m[0] + m[1]};
+    int cap[3];
+    auto build = [&](int b, int c) {
+      cap[b] = c;
       cv[b].P0 = n_pairs(m[b]);
       cv[b].m = m[b];
       cv[b].alt = p.alt;
-      edge_events(pb.d.data() + start, m[b], q, t_cap, st_idx.data(),
-                  st_t.data(), acc);
+      edge_events(pb.d.data() + start[b], m[b], q, c, edges.data(),
+                  stack.data(), acc);
       acc.extract(cv[b]);
+    };
+    if (p.phased) {
+      build(b_anc, dcap[b_anc].first(q, t_cap, false));
+      build(b_der, dcap[b_der].first(q, t_cap, false));
+    } else {
+      int c = std::max(dcap[b_anc].first(q, t_cap, false),
+                       dcap[b_der].first(q, t_cap, false));
+      build(b_anc, c);
+      build(b_der, c);
+    }
+    // EHH starts at 1 at the core (as in selscan)
+    int T_d = cv[b_der].first_decay(cutoff, 1.0);
+    while (T_d == T_INF && cap[b_der] < t_cap) {
+      build(b_der, DecayCap::next(cap[b_der], t_cap));
+      T_d = cv[b_der].first_decay(cutoff, 1.0);
+    }
+    int T_a = cv[b_anc].first_decay(cutoff, 1.0);
+    while (T_a == T_INF && cap[b_anc] < t_cap) {
+      build(b_anc, DecayCap::next(cap[b_anc], t_cap));
+      T_a = cv[b_anc].first_decay(cutoff, 1.0);
+    }
+    dcap[b_der].update(q, T_d);
+    dcap[b_anc].update(q, T_a);
+    int T_star = std::max(T_d, T_a);
+    if (!p.phased) {
+      // min(T_star, t_cap) is T_fin, below
+      int need = std::min(T_star, t_cap);
+      if (cap[b_anc] < need) build(b_anc, need);
+      if (cap[b_der] < need) build(b_der, need);
+      build(1, need);
     }
 
     double* out = task.out;
     int base_col = dir * n_val;
 
-    int b_der = p.phased ? 1 : 2;
-    int b_anc = 0;
-    double cutoff = p.cutoff;
-
-    // EHH starts at 1 at the core (as in selscan)
-    int T_d = cv[b_der].first_decay(cutoff, 1.0);
-    int T_a = cv[b_anc].first_decay(cutoff, 1.0);
-    int T_star = std::max(T_d, T_a);
     int T_end = std::min(T_star, T_m);
     int T_fin = std::min(T_end, q);
     int G = g.first_gap(q);
@@ -797,6 +899,7 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   std::vector<XpEdge> stack(M + 2);
   EventAccumulator3 acc;
   acc.init(n);
+  DecayCap dcap;
   // pooled curve and curves of each population
   PairCurve cvs[3];
   PairCurve& cv_pool = cvs[0];
@@ -832,21 +935,28 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int t_cap = std::min(q, T_m);
 
     // the edges of the pooled sorted order that can give an event, and the
-    // three curves
-    edges.build(pb.a.data(), pb.d.data(), hap_pop.data(), pb.cnt, M,
-                m_pop[1], q, t_cap);
-    edge_events_xp(edges, stack.data(), acc);
-    acc.extract(cvs);
-    for (int c = 0; c < 3; c++) {
-      cvs[c].P0 = static_cast<double>(edges.pairs[c]);
+    // three curves, first with the events up to the bound on the decay of
+    // the pooled EHH (see DecayCap); selscan integrates while the pooled
+    // EHH is above the cutoff
+    int T_pool;
+    for (int cap = dcap.first(q, t_cap, true);;
+         cap = DecayCap::next(cap, t_cap)) {
+      edges.build(pb.a.data(), pb.d.data(), hap_pop.data(), pb.cnt, M,
+                  m_pop[1], q, cap);
+      edge_events_xp(edges, stack.data(), acc);
+      acc.extract(cvs);
+      for (int c = 0; c < 3; c++) {
+        cvs[c].P0 = static_cast<double>(edges.pairs[c]);
+      }
+      T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0));
+      if (cap >= t_cap || T_pool != T_INF) break;
     }
+    dcap.update(q, T_pool);
 
     int* status = task.status + dir * n;
     int base_col = dir * n_val;
     double* out = task.out;
 
-    // selscan integrates while the pooled EHH is above the cutoff
-    int T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0));
     int T_end = std::min(T_pool, T_m);
     int T_fin = std::min(T_end, q);
     int G = g.first_gap(q);
@@ -1058,10 +1168,12 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
   SweepGeometry g(task, p, forward);
   std::vector<unsigned char> x(M);
   std::vector<int> len(std::max(M, 1));
-  std::vector<int> st_idx(M + 1), st_t(M + 1), order, lo, hi, lcount;
+  std::vector<Edge> edges(M + 1), stack(M + 1);
+  std::vector<int> order, lo, hi, lcount;
   std::vector<std::pair<int, double>> rev;
   EventAccumulator acc;
   acc.init(n);
+  DecayCap dcap;
   PairCurve cv;
   cv.tc.reserve(M);
   cv.wc.reserve(M);
@@ -1084,17 +1196,24 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
 
     // EHH1 of all haplotypes decides when to stop: pairs of haplotypes
     // that differ at the core never match, so that its steps are those of
-    // the blocks of each allele, accumulated together
+    // the blocks of each allele, accumulated together; first with the
+    // events up to the bound on its decay (see DecayCap)
     cv.P0 = n_pairs(pb.cnt[0]) + n_pairs(pb.cnt[1]);
     cv.m = M;
     cv.alt = false;
-    edge_events(pb.d.data(), pb.cnt[0], q, t_cap, st_idx.data(), st_t.data(),
-                acc);
-    edge_events(pb.d.data() + pb.cnt[0], pb.cnt[1], q, t_cap, st_idx.data(),
-                st_t.data(), acc);
-    acc.extract(cv);
     double H0 = cv.at(0);
-    int T_1 = cv.first_decay(p.cutoff, H0);
+    int T_1;
+    for (int cap = dcap.first(q, t_cap, true);;
+         cap = DecayCap::next(cap, t_cap)) {
+      for (int b = 0, start = 0; b < 2; start += pb.cnt[b], b++) {
+        edge_events(pb.d.data() + start, pb.cnt[b], q, cap, edges.data(),
+                    stack.data(), acc);
+      }
+      acc.extract(cv);
+      T_1 = cv.first_decay(p.cutoff, H0);
+      if (cap >= t_cap || T_1 != T_INF) break;
+    }
+    dcap.update(q, T_1);
     int T_end = std::min(T_1, T_m);
     int T_fin = std::min(T_end, q);
     int* status = task.status + dir * n;
