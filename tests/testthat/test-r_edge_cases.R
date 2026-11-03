@@ -128,3 +128,16 @@ test_that("grouped input always gives a group column", {
   # and ungrouped input has no group column
   expect_false("group" %in% names(loci_nsl(x)))
 })
+
+test_that("show_haplotypes works with empty selections", {
+  H <- sim_haplotypes(20, 30, seed = 5)
+  loci <- sim_loci(30, seed = 6)
+  x <- sim_phased_gt(H, loci)
+  # an empty selection of individuals used to fail when setting rownames
+  h0 <- show_haplotypes(x, indiv_indices = integer(0))
+  expect_identical(dim(h0), c(0L, 30L))
+  expect_identical(colnames(h0), loci$name)
+  h1 <- show_haplotypes(x, indiv_indices = 3:2, loci_indices = integer(0))
+  expect_identical(dim(h1), c(4L, 0L))
+  expect_identical(rownames(h1), c("ind3_1", "ind3_2", "ind2_1", "ind2_2"))
+})

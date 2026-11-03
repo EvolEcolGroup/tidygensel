@@ -198,7 +198,10 @@ show_haplotypes <- function(.x, indiv_indices = NULL, loci_indices = NULL) {
   haps[seq(2, by = 2, length.out = length(rows)), ] <- phased_bytes[bytes + 1, 2]
   ids <- .x$id
   if (!is.null(indiv_indices)) ids <- ids[indiv_indices]
-  rownames(haps) <- paste0(rep(ids, each = 2), c("_1", "_2"))
+  rownames(haps) <- paste0(
+    rep(ids, each = 2),
+    rep(c("_1", "_2"), times = length(ids))
+  )
   colnames(haps) <- tidypopgen::show_loci(.x)$name[
     if (is.null(loci_indices)) seq_along(cols) else loci_indices
   ]
