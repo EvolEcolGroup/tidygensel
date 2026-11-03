@@ -1,8 +1,7 @@
-# Slow reference implementation of iHH12 (Torres et al. 2018), following
-# calc_soft_ihs() and calculateSoft() in selscan v2.0.3
-# (selscan-maintools.cpp): EHH12 of all haplotypes, with the two most common
-# haplotypes pooled, integrated while EHH1 (the homozygosity of all
-# haplotypes) is above the cutoff.
+# Slow, independent reference implementation of iHH12 (Torres et al. 2018):
+# EHH12 of all haplotypes, with the two most common haplotypes pooled,
+# integrated while EHH1 (the homozygosity of all haplotypes) is above the
+# cutoff, with the same rules as selscan's --ihh12.
 
 ref_soft <- function(groups, alt = FALSE) {
   tab <- tabulate(groups)

@@ -83,8 +83,8 @@ selscan) as:
 | iHH12 | selscan v3.0.1 (v2.0.0 reports only one direction, fixed in v2.0.3) | (not defined) |
 
 The few places where selscan versions disagree are discussed in
-`DECISIONS.md`. In addition, a slow but literal R transcription of selscan's
-algorithm (in the tests) agrees with `tidygensel` to 1e-10 over a range of
+`DECISIONS.md`. In addition, a slow but transparent, independent R
+implementation of selscan's rules (in the tests) agrees with `tidygensel` to 1e-10 over a range of
 parameters.
 
 ## Acknowledgements

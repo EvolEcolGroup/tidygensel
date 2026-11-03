@@ -1,8 +1,9 @@
-# A slow but transparent re-implementation of the selscan (v2.0) EHH loops,
-# used to test the PBWT-based C++ code. It follows the structure of
-# calc_ihs(), calc_nsl() and calc_xpihh() in selscan-maintools.cpp (v2.0.3):
-# haplotypes are extended one locus at a time from the core, and EHH is
-# recomputed from the counts of each distinct haplotype.
+# A slow but transparent, independent R implementation of the rules of the
+# selscan statistics (as described in the selscan documentation and papers:
+# haplotypes extended one locus at a time from the core, EHH recomputed from
+# the counts of each distinct haplotype, trapezoid integration with selscan's
+# cutoff, gap, extension and truncation rules), used to test the PBWT-based
+# C++ code.
 
 # EHH (homozygosity) of the haplotypes in `members`, given their group labels
 ref_homozygosity <- function(groups, members, alt) {

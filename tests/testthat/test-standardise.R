@@ -24,7 +24,7 @@ test_that("standardise_by_freq standardises within frequency bins", {
 
 test_that("frequencies are binned as in selscan's norm", {
   # norm assigns a locus to the first bin b with freq < (b + 1) * step, where
-  # step = 1 / n_bins (a literal transcription of getMeanVarBins())
+  # step = 1 / n_bins (the binning rule of selscan's getMeanVarBins())
   selscan_bin <- function(freq, n_bins) {
     step <- (1 - 0) / n_bins
     thr <- 0 + (seq_len(n_bins)) * step

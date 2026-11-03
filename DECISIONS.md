@@ -171,7 +171,7 @@ parallel with OpenMP (`n_cores`).
 Unphased statistics (selscan 2.0) use the same machinery with 3 alleles
 (multilocus genotypes).
 
-Correctness: a slow R transcription of selscan v2.0's loops
+Correctness: a slow, independent R implementation of selscan v2.0's rules
 (`tests/testthat/helper-reference.R`) agrees to 1e-10 on simulated data, for
 phased and unphased iHS/nSL and XP-EHH/XP-nSL, over a grid of parameters
 (cutoff, maf, keep_low_freq, trunc_ok, alt, gap_scale, max_gap,
