@@ -70,6 +70,8 @@ namespace ehh {
 namespace {
 
 const int T_INF = std::numeric_limits<int>::max();
+// no word of a bitset (an empty range of words starts there)
+const size_t NO_WORD = std::numeric_limits<size_t>::max();
 
 /******************************************************************************/
 // Step function of EHH from a core: P(t) is the number of pairs of
@@ -131,14 +133,17 @@ struct PairCurve {
 struct EventAccumulator {
   std::vector<int64_t> wsum;  // summed weight of each offset
   std::vector<uint64_t> bits; // offsets with a weight
-  size_t lo, hi;              // range of words of bits that can be non-zero
+  size_t lo = NO_WORD, hi = 0; // range of words of bits that can be non-zero
 
-  // offsets will be in 0..max_offset
-  void init(int max_offset) {
-    wsum.assign(max_offset + 1, 0);
-    bits.assign(max_offset / 64 + 1, 0);
-    lo = bits.size();
-    hi = 0;
+  // offsets of the next events will be in 0..max_offset: the arrays grow
+  // to the largest offset used, not to the length of the chromosome (they
+  // are all zero between two extractions)
+  void ensure(int max_offset) {
+    size_t need = static_cast<size_t>(max_offset) + 1;
+    if (need <= wsum.size()) return;
+    need = std::max(need, 2 * wsum.size());
+    wsum.resize(need, 0);
+    bits.resize(need / 64 + 1, 0);
   }
 
   // move the events into the step function cv, and reset
@@ -156,7 +161,7 @@ struct EventAccumulator {
         wsum[t] = 0;
       }
     }
-    lo = bits.size();
+    lo = NO_WORD;
     hi = 0;
   }
 };
@@ -345,14 +350,16 @@ struct EventAccumulator3 {
   // event, and one pointer in the hot loop)
   std::vector<int64_t> wsum;
   std::vector<uint64_t> bits;   // offsets with a weight (in any curve)
-  size_t lo, hi;                // range of words of bits that can be non-zero
+  size_t lo = NO_WORD, hi = 0;  // range of words of bits that can be non-zero
 
-  // offsets will be in 0..max_offset
-  void init(int max_offset) {
-    wsum.assign(4 * (static_cast<size_t>(max_offset) + 1), 0);
-    bits.assign(max_offset / 64 + 1, 0);
-    lo = bits.size();
-    hi = 0;
+  // offsets of the next events will be in 0..max_offset (as for
+  // EventAccumulator)
+  void ensure(int max_offset) {
+    size_t need = static_cast<size_t>(max_offset) + 1;
+    if (4 * need <= wsum.size()) return;
+    need = std::max(need, wsum.size() / 2);
+    wsum.resize(4 * need, 0);
+    bits.resize(need / 64 + 1, 0);
   }
 
   // move the events into the three step functions (a curve only gets the
@@ -379,7 +386,7 @@ struct EventAccumulator3 {
         }
       }
     }
-    lo = bits.size();
+    lo = NO_WORD;
     hi = 0;
   }
 };
@@ -740,7 +747,8 @@ struct Decoder {
 
 void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
                   const unsigned char* base, size_t nrow_fbm, bool forward,
-                  int r_begin, int r_end, Pbwt& pb, int* err) {
+                  int r_begin, int r_end, const SweepGeometry& g, Pbwt& pb,
+                  int* err) {
   int n = static_cast<int>(task.cols.size());
   int n_ind = static_cast<int>(task.rows.size());
   int M = p.phased ? 2 * n_ind : n_ind;
@@ -748,11 +756,9 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int n_val = p.phased ? 2 : 4;
   int dir = forward ? 0 : 1; // forward sweep = downstream extension
   if (M == 0) return; // no haplotypes: no core can be scored
-  SweepGeometry g(task, p, forward);
   std::vector<unsigned char> x(M);
   std::vector<Edge> edges(M + 1), stack(M + 1);
   EventAccumulator acc;
-  acc.init(n);
   DecayCap dcap[3]; // one per block (allele)
   PairCurve cv[3], cc;
   for (int b = 0; b < 3; b++) {
@@ -808,6 +814,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int cap[3];
     auto build = [&](int b, int c) {
       cap[b] = c;
+      acc.ensure(c);
       cv[b].P0 = n_pairs(m[b]);
       cv[b].m = m[b];
       cv[b].alt = p.alt;
@@ -888,14 +895,14 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
 
 void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
               const unsigned char* base, size_t nrow_fbm, bool forward,
-              int r_begin, int r_end, Pbwt& pb, int* err) {
+              int r_begin, int r_end, const SweepGeometry& g, Pbwt& pb,
+              int* err) {
   int n = static_cast<int>(task.cols.size());
   int n_ind = static_cast<int>(task.rows.size());
   int M = p.phased ? 2 * n_ind : n_ind;
   int n_val = 2;
   int dir = forward ? 0 : 1;
   if (M == 0) return; // no haplotypes: no core can be scored
-  SweepGeometry g(task, p, forward);
   std::vector<unsigned char> x(M);
   std::vector<int> hap_pop(M);
   for (int i = 0; i < n_ind; i++) {
@@ -912,7 +919,6 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   XpEdges edges(M);
   std::vector<XpEdge> stack(M + 2);
   EventAccumulator3 acc;
-  acc.init(n);
   DecayCap dcap;
   // pooled curve and curves of each population
   PairCurve cvs[3];
@@ -955,6 +961,7 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_pool;
     for (int cap = dcap.first(q, t_cap, true);;
          cap = DecayCap::next(cap, t_cap)) {
+      acc.ensure(cap);
       edges.build(pb.a.data(), pb.d.data(), hap_pop.data(), pb.cnt, M,
                   m_pop[1], q, cap);
       edge_events_xp(edges, stack.data(), acc);
@@ -1173,20 +1180,19 @@ void ehh12_steps(const std::vector<int>& len, int M, int T, StepFunction& sf,
 // Output columns (per direction): ihh12
 void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
                  const unsigned char* base, size_t nrow_fbm, bool forward,
-                 int r_begin, int r_end, Pbwt& pb, int* err) {
+                 int r_begin, int r_end, const SweepGeometry& g, Pbwt& pb,
+                 int* err) {
   int n = static_cast<int>(task.cols.size());
   int n_ind = static_cast<int>(task.rows.size());
   int M = 2 * n_ind;
   if (M == 0) return; // no haplotypes: no core can be scored
   int dir = forward ? 0 : 1;
-  SweepGeometry g(task, p, forward);
   std::vector<unsigned char> x(M);
   std::vector<int> len(std::max(M, 1));
   std::vector<Edge> edges(M + 1), stack(M + 1);
   std::vector<int> order, lo, hi, lcount;
   std::vector<std::pair<int, double>> rev;
   EventAccumulator acc;
-  acc.init(n);
   DecayCap dcap;
   PairCurve cv;
   cv.tc.reserve(M);
@@ -1219,6 +1225,7 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_1;
     for (int cap = dcap.first(q, t_cap, true);;
          cap = DecayCap::next(cap, t_cap)) {
+      acc.ensure(cap);
       for (int b = 0, start = 0; b < 2; start += pb.cnt[b], b++) {
         edge_events(pb.d.data() + start, pb.cnt[b], q, cap, edges.data(),
                     stack.data(), acc);
@@ -1252,13 +1259,16 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
 
 void run_sweep(ScanTask& t, const ScanParams& p, const Decoder& dec,
                const unsigned char* base, size_t nrow_fbm, bool forward,
-               int r_begin, int r_end, Pbwt& pb, int* err) {
+               int r_begin, int r_end, const SweepGeometry& g, Pbwt& pb,
+               int* err) {
   if (p.xp) {
-    sweep_xp(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb, err);
+    sweep_xp(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, g, pb, err);
   } else if (p.stat == 2) {
-    sweep_ihh12(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb, err);
+    sweep_ihh12(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, g, pb,
+                err);
   } else {
-    sweep_single(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb, err);
+    sweep_single(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, g, pb,
+                 err);
   }
 }
 
@@ -1411,6 +1421,8 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
           int n_ind = static_cast<int>(tp->rows.size());
           int M = p.phased ? 2 * n_ind : n_ind;
           int n_chunks = std::max(1, std::min(n_chunks_max, n / min_chunk));
+          // the positions and distances of the sweep, shared by its chunks
+          auto geo = std::make_shared<const SweepGeometry>(*tp, p, forward);
           Pbwt pb(M, K);
           std::vector<unsigned char> x(M);
           for (int c = 0; c < n_chunks; c++) {
@@ -1421,7 +1433,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
             if (c == n_chunks - 1) {
               int e = 0;
               run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
-                        pb, &e);
+                        *geo, pb, &e);
               if (e) ep->store(1, std::memory_order_relaxed);
               break;
             }
@@ -1433,7 +1445,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
             // a shared_ptr cannot throw
             auto st = std::make_shared<PbwtState>(PbwtState{pb.a, pb.d});
 #ifdef _OPENMP
-#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st)
+#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st, geo)
 #endif
             {
               // (pb must not be named in here: as a variable private to the
@@ -1443,7 +1455,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
                 st.reset();
                 int e = 0;
                 run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
-                          pb_chunk, &e);
+                          *geo, pb_chunk, &e);
                 if (e) ep->store(1, std::memory_order_relaxed);
               } catch (...) {
 #ifdef _OPENMP
