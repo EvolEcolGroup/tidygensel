@@ -48,6 +48,7 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -587,18 +588,31 @@ double integrate_curve(const PairCurve& cv, double H0, int T, int q,
 /******************************************************************************/
 // The PBWT state of a sweep
 
+// The order and divergences after some step: what a chunk of a sweep
+// starts from (see run_scan)
+struct PbwtState {
+  std::vector<int> a, d;
+};
+
 struct Pbwt {
   int M;             // number of haplotypes
   int K;             // number of alleles (2 phased, 3 unphased)
-  std::vector<int> a, d, a_tmp, d_tmp;
+  std::vector<int> a, d;         // the state
+  std::vector<int> a_tmp, d_tmp; // scratch space of the updates
   // number of haplotypes carrying each allele at the last step added, i.e.
   // the sizes of the blocks of the sorted order (the update is a stable
   // partition by the allele: block s holds the haplotypes with allele s)
   int cnt[3] = {0, 0, 0};
 
+  // before the first step
   Pbwt(int M, int K) : M(M), K(K), a(M), d(M, 0), a_tmp(M), d_tmp(M) {
     for (int i = 0; i < M; i++) a[i] = i;
   }
+
+  // from a saved state (taken over)
+  Pbwt(int M, int K, PbwtState&& st)
+    : M(M), K(K), a(std::move(st.a)), d(std::move(st.d)), a_tmp(M),
+      d_tmp(M) {}
 
   // add step k, with allele x[h] (0..K-1) for haplotype h
   void update(int k, const std::vector<unsigned char>& x) {
@@ -1411,15 +1425,25 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
               if (e) ep->store(1, std::memory_order_relaxed);
               break;
             }
-            // the chunk works on its own copy of the PBWT state
+            // the chunk works on its own copy of the PBWT state (order and
+            // divergences only), taken here, inside the try block: a copy
+            // made by the task construct itself (firstprivate(pb)) happens
+            // inside the OpenMP runtime, where an exception (bad_alloc)
+            // cannot be caught and terminates the program, whereas copying
+            // a shared_ptr cannot throw
+            auto st = std::make_shared<PbwtState>(PbwtState{pb.a, pb.d});
 #ifdef _OPENMP
-#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, pb)
+#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st)
 #endif
             {
+              // (pb must not be named in here: as a variable private to the
+              // enclosing task, it would be firstprivate by default)
               try {
+                Pbwt pb_chunk(M, K, std::move(*st));
+                st.reset();
                 int e = 0;
                 run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
-                          pb, &e);
+                          pb_chunk, &e);
                 if (e) ep->store(1, std::memory_order_relaxed);
               } catch (...) {
 #ifdef _OPENMP
