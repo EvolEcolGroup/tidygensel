@@ -30,7 +30,7 @@ the benchmark of the selscan 2.1 paper (Rahman, Smith & Szpiech 2025, MBE
 | where | what |
 |-------|------|
 | tidygensel `main` | the package (R/, src/, tests/, vignettes/), `DECISIONS.md`, `dev/implementation.md` (algorithms, use of the backing file), `paper/` (manuscript and benchmark plan), `benchmarks/` (speed harness used during optimisation), `data-raw/` (scripts that build the selscan fixtures and the example data) |
-| tidygensel `standalone` | the kernel split into a pure C++ core (`src/ehh_core.h`, `src/ehh_core.cpp`, no R dependencies) and a thin Rcpp wrapper (`src/ehh_scan.cpp`); `main` has been merged into it. To be reviewed, then merged into `main` (see section 4) |
+| tidygensel `standalone` | the kernel split into a pure C++ core (`src/ehh_core.h`, `src/ehh_core.cpp`, no R dependencies) and a thin Rcpp wrapper (`src/ehh_scan.cpp`), plus input validation and safer error handling in the kernel; `main` merged into it at `f49241a` (pushed; gensel is pinned to this commit). To be reviewed, then merged into `main` (see section 4) |
 | gensel `main` | CMake project; `external/tidygensel` is a submodule pinned to tidygensel's `standalone` branch; streaming VCF reader adapted from tidypopgen's parser; CLI (`gensel ihs|nsl|ihh12|xpehh|xpnsl ...`); TSV outputs; CTest tests comparing with tidygensel |
 | tidypopgen `speed_to_merge` | the version of tidypopgen that tidygensel is developed against |
 
@@ -72,6 +72,19 @@ Important files:
   (counting-sort event accumulation, single-pass stacks, checkpointed parallel
   sweeps, iHH12 without sorting), all with bit-identical outputs.
 - `R CMD check`: clean except a NOTE from this laptop's compiler flags.
+- `standalone` branch: outputs bit-identical to `main` (24 parameter sets
+  and 9 large scans), all tests pass, `R CMD check` with no notes; speed
+  unchanged overall (-1.6% total kernel time; XP-EHH about 3% slower, XP-nSL
+  about 7% faster, others within 1%). On this laptop's Intel CPU the speed of
+  the hot loops depends on code alignment (JCC erratum): compare perf counters
+  rather than wall times when benchmarking changes (`dev/implementation.md`,
+  section 3.1, on that branch).
+- gensel: pushed to GitHub (`main`, 11 commits); a fresh
+  `git clone --recurse-submodules` builds and passes its 11 CTest tests;
+  identical to tidygensel `main` on 107 comparisons (all statistics, phased
+  and unphased, several parameter sets, two chromosomes, several
+  populations, two-file XP, 1 and 3 threads); reads VCF directly, one
+  chromosome at a time, without a backing file; ASan/UBSan clean.
 - The selscan 3 paper (Rahman, Smith & Szpiech 2026, Human Population
   Genetics and Genomics 6(2): 0005) is cited wherever its definitions,
   recommendations or methods are used; selscan's code was not copied (the
@@ -86,10 +99,14 @@ Important files:
    functions that rewrite bytes (allele swapping in `rbind`) phase-aware.
    The benchmark's tidygensel runner has a stub (`read_phased_vcf_stub()` in
    `paper/benchmark/lib/phased_vcf.R`) to replace with this importer.
-3. **Merge `standalone` into `main`** after checking the refactor agent's
-   timings (no performance loss, bit-identical outputs; see the commit
-   messages on the branch), then point gensel's submodule at `main` (or keep
-   the `standalone` branch for gensel and merge `main` into it regularly).
+3. **Merge `standalone` into `main`** once Andrea has reviewed it (the
+   checks above were all fine). Then either point gensel's submodule at
+   tidygensel `main`, or keep `standalone` for gensel and merge `main` into
+   it regularly. When the core changes, update gensel's pin
+   (`git -C external/tidygensel checkout <commit>`, commit in gensel) and run
+   its tests, which compare with tidygensel's results (regenerate the
+   expected files with `tests/data/make_expected.R` if tidygensel's results
+   change on purpose).
 4. **Run the benchmark on the desktop**, not on the laptop (no large
    downloads or runs on the laptop). Follow `paper/benchmark/plan.md`
    (start with its sections 1, 7, 9 and 10):
