@@ -36,6 +36,20 @@ for (i in seq_len(nrow(specs))) {
       )
     )
 }
+# iHH12 (phased only): v2 columns id, pos, p1, ihh12; v3 chr, id, pos,
+# freq, ihh12
+for (v in 2:3) {
+  d <- as.data.frame(data.table::fread(
+    file.path(dir, paste0("v", v), "pop.ihh12.out")
+  ))
+  if (v == 3) d <- d[, -1]
+  idx <- match(d[[1]], inp$pop$map$id)
+  smp <- sort(sample.int(nrow(d), min(600, nrow(d))))
+  outputs[[paste0("ihh12_phased_v", v)]] <- list(
+    scored = sort(idx),
+    sample = data.frame(locus = idx[smp], ihh12 = d[[4]][smp])
+  )
+}
 fix <- list(
   pop = list(haps = pack(inp$pop$h), map = inp$pop$map),
   xp = list(haps1 = pack(inp$xp$h1), haps2 = pack(inp$xp$h2), map = inp$xp$map),

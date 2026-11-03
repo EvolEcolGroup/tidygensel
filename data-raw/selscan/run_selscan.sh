@@ -15,6 +15,8 @@ for v in 2 3; do
     $s --$st --hap pop.hap --map pop.map --out $out/pop --threads 1 > $out/pop.$st.stdout 2>&1
     $s --$st --unphased --vcf pop.unphased.vcf --map pop.map --out $out/pop.unphased --threads 1 > $out/pop.unphased.$st.stdout 2>&1
   done
+  # iHH12 (phased only)
+  $s --ihh12 --hap pop.hap --map pop.map --out $out/pop --threads 1 > $out/pop.ihh12.stdout 2>&1
   # cross population
   for st in xpehh xpnsl; do
     $s --$st --hap xp1.hap --ref xp2.hap --map xp.map --out $out/xp --threads 1 > $out/xp.$st.stdout 2>&1

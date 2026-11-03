@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <set>
 #include <string>
 #include <vector>
 #ifdef _OPENMP
@@ -66,7 +67,8 @@ enum ScanStatus {
 // Parameters shared by all tasks
 
 struct ScanParams {
-  int stat;          // 0 = EHH-based (iHS, XP-EHH), 1 = SNP-based (nSL, XP-nSL)
+  int stat;          // 0 = EHH-based (iHS, XP-EHH), 1 = SNP-based (nSL,
+                     // XP-nSL), 2 = iHH12 (EHH-based)
   bool phased;       // phased haplotypes (TRUE) or multilocus genotypes (FALSE)
   double cutoff;     // EHH cutoff (selscan uses 0 for nSL)
   double max_extend; // in bp (EHH-based) or in loci (SNP-based); <= 0 for none
@@ -625,6 +627,215 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
 }
 
 /******************************************************************************/
+// iHH12 (selscan --ihh12; Torres et al. 2018) for one sweep
+
+// A step function of the offset t: value h[j] for t in [t[j], t[j + 1]),
+// with t[0] = 0
+struct StepFunction {
+  std::vector<int> t;
+  std::vector<double> h;
+};
+
+// trapezoid integral of a step function from offset 0 to offset T
+static double integrate_steps(const StepFunction& sf, int T, int q,
+                              const SweepGeometry& g) {
+  if (T <= 0) return 0.0;
+  double sum = 0.0;
+  size_t n = sf.t.size();
+  size_t j = 0;
+  double prevH = sf.h[0];
+  int tprev = 0;
+  while (true) {
+    int ts = tprev + 1;
+    while (j + 1 < n && sf.t[j + 1] <= ts) j++;
+    double Hs = sf.h[j];
+    sum += 0.5 * (g.cd(q, ts) - g.cd(q, ts - 1)) * (Hs + prevH);
+    if (ts >= T) break;
+    int tnext = (j + 1 < n) ? sf.t[j + 1] : T_INF;
+    int te = (tnext == T_INF) ? T : std::min(T, tnext - 1);
+    if (te > ts) sum += Hs * (g.cd(q, te) - g.cd(q, ts));
+    tprev = te;
+    prevH = Hs;
+    if (te >= T) break;
+  }
+  return sum;
+}
+
+// Sizes of the blocks (groups of identical haplotypes) as adjacent edges of
+// the sorted order are merged: counts of each size, and the set of sizes
+// present, to read the two largest blocks
+struct BlockSizes {
+  std::vector<int> cnt;
+  std::set<int> present;
+  void reset(int M) {
+    cnt.assign(M + 1, 0);
+    present.clear();
+    if (M > 0) {
+      cnt[1] = M;
+      present.insert(1);
+    }
+  }
+  void add(int s) {
+    if (cnt[s]++ == 0) present.insert(s);
+  }
+  void remove(int s) {
+    if (--cnt[s] == 0) present.erase(s);
+  }
+  // the largest and second largest block sizes
+  void top2(int& first, int& second) const {
+    if (present.empty()) {
+      first = second = 0;
+      return;
+    }
+    auto it = present.rbegin();
+    first = *it;
+    if (cnt[first] >= 2) {
+      second = first;
+    } else {
+      ++it;
+      second = (it == present.rend()) ? 0 : *it;
+    }
+  }
+};
+
+// EHH12 from the number of matching pairs and the two largest blocks
+static inline double ehh12_value(double P, int first, int second, double Z) {
+  if (Z <= 0) return 0.0;
+  auto c2 = [](double k) { return k * (k - 1.0) / 2.0; };
+  return (P - c2(first) - c2(second) + c2(first + second)) / Z;
+}
+
+// EHH12 as a step function of the offset, up to offset T, from the match
+// lengths of adjacent haplotypes in the sorted order (len[i], between i - 1
+// and i; -1 if they differ at the core)
+static void ehh12_steps(const std::vector<int>& len, int M, int T,
+                        StepFunction& sf, BlockSizes& bs,
+                        std::vector<int>& order, std::vector<int>& lo,
+                        std::vector<int>& hi) {
+  double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
+  // edges that can matter (len >= 0), sorted by decreasing length
+  order.clear();
+  for (int i = 1; i < M; i++) {
+    if (len[i] >= 0) order.push_back(i);
+  }
+  std::sort(order.begin(), order.end(),
+            [&len](int a, int b) { return len[a] > len[b]; });
+  // blocks are intervals of the sorted order: lo[i] is the first item of
+  // the block ending at i, hi[i] the last item of the block starting at i
+  lo.resize(M);
+  hi.resize(M);
+  for (int i = 0; i < M; i++) lo[i] = hi[i] = i;
+  bs.reset(M);
+  double P = 0;
+  auto merge = [&](int k) {
+    int L = lo[k - 1];
+    int R = hi[k];
+    int a = k - L;
+    int b = R - k + 1;
+    bs.remove(a);
+    bs.remove(b);
+    bs.add(a + b);
+    P += static_cast<double>(a) * b;
+    hi[L] = R;
+    lo[R] = L;
+  };
+  // values in reverse order of offset: first the blocks at offset T
+  // (edges with len >= T), then adding edges of decreasing length
+  std::vector<std::pair<int, double>> rev;
+  size_t e = 0;
+  while (e < order.size() && len[order[e]] >= T) merge(order[e++]);
+  int first, second;
+  while (true) {
+    // the blocks now hold for offsets in [next_len + 1, current upper end]
+    int next_len = (e < order.size()) ? len[order[e]] : -1;
+    bs.top2(first, second);
+    rev.emplace_back(next_len + 1, ehh12_value(P, first, second, Z));
+    if (e >= order.size()) break;
+    int L = len[order[e]];
+    while (e < order.size() && len[order[e]] == L) merge(order[e++]);
+  }
+  // reverse into ascending offsets (the first entry starts at offset 0)
+  sf.t.clear();
+  sf.h.clear();
+  for (auto it = rev.rbegin(); it != rev.rend(); ++it) {
+    if (!sf.t.empty() && it->first == sf.t.back()) {
+      sf.h.back() = it->second;
+    } else {
+      sf.t.push_back(it->first);
+      sf.h.push_back(it->second);
+    }
+  }
+}
+
+// Output columns (per direction): ihh12
+static void sweep_ihh12(ScanTask& task, const ScanParams& p,
+                        const Decoder& dec, const unsigned char* base,
+                        size_t nrow_fbm, bool forward) {
+  int n = task.cols.size();
+  int n_ind = task.rows.size();
+  int M = 2 * n_ind;
+  if (M == 0) return; // no haplotypes: no core can be scored
+  int dir = forward ? 0 : 1;
+  SweepGeometry g(task, p, forward);
+  Pbwt pb(M, 2);
+  std::vector<unsigned char> x(M);
+  std::vector<int> len(std::max(M, 1));
+  std::vector<double> w;
+  std::vector<int> stack, left, order, lo, hi;
+  std::vector<std::pair<int, double>> ev;
+  PairCurve cv;
+  StepFunction sf;
+  BlockSizes bs;
+
+  for (int r = 0; r < n; r++) {
+    int s = forward ? r : n - 1 - r;
+    const unsigned char* col = base + nrow_fbm * task.cols[s];
+    if (!dec.decode(col, task.rows, x)) {
+      task.error = 1;
+      return;
+    }
+    pb.update(r, x);
+    if (!task.is_core[s]) continue;
+
+    int q = r;
+    int T_m = g.first_max_extend(q, p.max_extend, p.stat);
+    int t_cap = std::min(q, T_m);
+    for (int i = 1; i < M; i++) len[i] = q - pb.d[i];
+    len[0] = -1;
+
+    // EHH1 of all haplotypes decides when to stop
+    edge_pair_weights(len, M, w, stack, left);
+    ev.clear();
+    cv.P0 = 0;
+    cv.m = M;
+    cv.alt = false;
+    for (int i = 1; i < M; i++) {
+      if (len[i] < 0) continue;
+      cv.P0 += w[i];
+      if (len[i] < t_cap) ev.emplace_back(len[i] + 1, w[i]);
+    }
+    finalise_curve(ev, cv);
+    double H0 = cv.at(0);
+    int T_1 = cv.first_decay(p.cutoff, H0);
+    int T_end = std::min(T_1, T_m);
+    int T_fin = std::min(T_end, q);
+    int* status = task.status + dir * n;
+    int G = g.first_gap(q);
+    if (G <= T_fin) {
+      status[s] = ST_GAP;
+      continue;
+    }
+    if (T_end > q && !p.trunc_ok) {
+      status[s] = ST_EDGE;
+      continue;
+    }
+    status[s] = ST_OK;
+    ehh12_steps(len, M, T_fin, sf, bs, order, lo, hi);
+    task.out[dir * n + s] = integrate_steps(sf, T_fin, q, g);
+  }
+}
+
+/******************************************************************************/
 
 //' Scan for EHH-based statistics (internal)
 //'
@@ -664,7 +875,9 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
   Decoder dec(p.phased, lut_phased, lut_unphased);
 
   int n_tasks = tasks.size();
-  int n_val = xp ? 2 : (p.phased ? 2 : 4);
+  // values per direction: 2 for XP (one per population), 1 for iHH12, 2 for
+  // phased and 4 for unphased iHS/nSL
+  int n_val = xp ? 2 : (p.stat == 2 ? 1 : (p.phased ? 2 : 4));
   std::vector<ScanTask> tk(n_tasks);
   List res(n_tasks);
   for (int i = 0; i < n_tasks; i++) {
@@ -717,6 +930,8 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     bool forward = (job % 2) == 0;
     if (xp) {
       sweep_xp(t, p, dec, base, nrow_fbm, forward);
+    } else if (p.stat == 2) {
+      sweep_ihh12(t, p, dec, base, nrow_fbm, forward);
     } else {
       sweep_single(t, p, dec, base, nrow_fbm, forward);
     }

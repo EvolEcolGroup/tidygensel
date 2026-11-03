@@ -99,3 +99,15 @@ test_that("XP-EHH and XP-nSL match selscan v2 and v3", {
     }
   }
 })
+
+test_that("iHH12 matches selscan v3 exactly", {
+  res <- loci_ihh12(pop_gt)
+  out <- fix$outputs$ihh12_phased_v3
+  expect_identical(which(res$status == "ok"), out$scored)
+  smp <- out$sample
+  expect_equal(res$ihh12[smp$locus], smp$ihh12, tolerance = 1e-4)
+  # selscan v2.0.0 reports only the upstream half of iHH12 (its downstream
+  # integral is reset before the upstream one; fixed in v2.0.3), but scores
+  # the same loci
+  expect_identical(which(res$status == "ok"), fix$outputs$ihh12_phased_v2$scored)
+})
