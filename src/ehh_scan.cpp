@@ -42,7 +42,6 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <set>
 #include <string>
 #include <vector>
 #ifdef _OPENMP
@@ -858,39 +857,51 @@ static double integrate_steps(const StepFunction& sf, int T, int q,
 }
 
 // Sizes of the blocks (groups of identical haplotypes) as adjacent edges of
-// the sorted order are merged: counts of each size, and the set of sizes
-// present, to read the two largest blocks
+// the sorted order are merged: counts of each size, and a bitset of the
+// sizes present, to read the two largest blocks. Merging only creates larger
+// blocks, so the largest size never decreases between reads.
 struct BlockSizes {
   std::vector<int> cnt;
-  std::set<int> present;
+  std::vector<uint64_t> bits;
+  int max_size;
   void reset(int M) {
     cnt.assign(M + 1, 0);
-    present.clear();
+    bits.assign(M / 64 + 1, 0);
+    max_size = 0;
     if (M > 0) {
       cnt[1] = M;
-      present.insert(1);
+      bits[0] = static_cast<uint64_t>(1) << 1;
+      max_size = 1;
     }
   }
   void add(int s) {
-    if (cnt[s]++ == 0) present.insert(s);
+    if (cnt[s]++ == 0) bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
+    if (s > max_size) max_size = s;
   }
   void remove(int s) {
-    if (--cnt[s] == 0) present.erase(s);
+    if (--cnt[s] == 0) bits[s >> 6] &= ~(static_cast<uint64_t>(1) << (s & 63));
+  }
+  // the largest size present that is <= s (0 if none)
+  int largest_at_most(int s) const {
+    if (s <= 0) return 0;
+    int k = s >> 6;
+    int r = s & 63;
+    uint64_t w = bits[k];
+    if (r < 63) w &= (static_cast<uint64_t>(1) << (r + 1)) - 1;
+    while (true) {
+      if (w) return (k << 6) + 63 - __builtin_clzll(w);
+      if (k == 0) return 0;
+      w = bits[--k];
+    }
   }
   // the largest and second largest block sizes
   void top2(int& first, int& second) const {
-    if (present.empty()) {
-      first = second = 0;
+    first = largest_at_most(max_size);
+    if (first == 0) {
+      second = 0;
       return;
     }
-    auto it = present.rbegin();
-    first = *it;
-    if (cnt[first] >= 2) {
-      second = first;
-    } else {
-      ++it;
-      second = (it == present.rend()) ? 0 : *it;
-    }
+    second = (cnt[first] >= 2) ? first : largest_at_most(first - 1);
   }
 };
 
@@ -907,15 +918,9 @@ static inline double ehh12_value(double P, int first, int second, double Z) {
 static void ehh12_steps(const std::vector<int>& len, int M, int T,
                         StepFunction& sf, BlockSizes& bs,
                         std::vector<int>& order, std::vector<int>& lo,
-                        std::vector<int>& hi) {
+                        std::vector<int>& hi, std::vector<int>& lcount,
+                        std::vector<std::pair<int, double>>& rev) {
   double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
-  // edges that can matter (len >= 0), sorted by decreasing length
-  order.clear();
-  for (int i = 1; i < M; i++) {
-    if (len[i] >= 0) order.push_back(i);
-  }
-  std::sort(order.begin(), order.end(),
-            [&len](int a, int b) { return len[a] > len[b]; });
   // blocks are intervals of the sorted order: lo[i] is the first item of
   // the block ending at i, hi[i] the last item of the block starting at i
   lo.resize(M);
@@ -936,10 +941,44 @@ static void ehh12_steps(const std::vector<int>& len, int M, int T,
     lo[R] = L;
   };
   // values in reverse order of offset: first the blocks at offset T
-  // (edges with len >= T), then adding edges of decreasing length
-  std::vector<std::pair<int, double>> rev;
+  // (edges with len >= T, merged in any order, since the blocks and the
+  // number of pairs do not depend on the order), then adding edges of
+  // decreasing length, ordered by a counting sort of the lengths < T
+  // (or by a comparison sort when T is large compared with M)
+  rev.clear();
+  int T0 = std::max(T, 0);
+  if (T0 <= 8 * M + 64) {
+    lcount.assign(T0 + 1, 0);
+    for (int i = 1; i < M; i++) {
+      if (len[i] >= T0) {
+        merge(i);
+      } else if (len[i] >= 0) {
+        lcount[len[i]]++;
+      }
+    }
+    int n_order = 0;
+    for (int l = T0 - 1; l >= 0; l--) {
+      int c = lcount[l];
+      lcount[l] = n_order; // first position of length l (decreasing order)
+      n_order += c;
+    }
+    order.resize(n_order);
+    for (int i = 1; i < M; i++) {
+      if (len[i] >= 0 && len[i] < T0) order[lcount[len[i]]++] = i;
+    }
+  } else {
+    order.clear();
+    for (int i = 1; i < M; i++) {
+      if (len[i] >= T0) {
+        merge(i);
+      } else if (len[i] >= 0) {
+        order.push_back(i);
+      }
+    }
+    std::sort(order.begin(), order.end(),
+              [&len](int a, int b) { return len[a] > len[b]; });
+  }
   size_t e = 0;
-  while (e < order.size() && len[order[e]] >= T) merge(order[e++]);
   int first, second;
   while (true) {
     // the blocks now hold for offsets in [next_len + 1, current upper end]
@@ -976,7 +1015,8 @@ static void sweep_ihh12(ScanTask& task, const ScanParams& p,
   SweepGeometry g(task, p, forward);
   std::vector<unsigned char> x(M);
   std::vector<int> len(std::max(M, 1));
-  std::vector<int> st_idx(M + 1), st_len(M + 1), order, lo, hi;
+  std::vector<int> st_idx(M + 1), st_len(M + 1), order, lo, hi, lcount;
+  std::vector<std::pair<int, double>> rev;
   EventAccumulator acc;
   acc.init(n);
   PairCurve cv;
@@ -1023,7 +1063,7 @@ static void sweep_ihh12(ScanTask& task, const ScanParams& p,
       continue;
     }
     status[s] = ST_OK;
-    ehh12_steps(len, M, T_fin, sf, bs, order, lo, hi);
+    ehh12_steps(len, M, T_fin, sf, bs, order, lo, hi, lcount, rev);
     task.out[dir * n + s] = integrate_steps(sf, T_fin, q, g);
   }
 }
