@@ -163,32 +163,49 @@ static void finalise_curve(std::vector<std::pair<int, double>>& ev,
 }
 
 /******************************************************************************/
-// Number of pairs attributed to each edge of a sorted list: for edges
-// len[1..m-1] (len[i] is the match length between items i-1 and i), the
-// number of pairs (i, j), i < j, whose minimum over len[i+1..j] is attributed
-// to edge k (the rightmost minimum). Results in w[1..m-1].
+// Number of pairs attributed to each edge of a sorted list of m items: edge
+// k (1 <= k < m) joins items k - 1 and k, and len[k] is their match length
+// (negative if they differ at the core; len[0] is not used). A pair (i, j),
+// i < j, matches over the minimum of len[i+1..j], and is attributed to the
+// rightmost edge with this minimum, so that edge k gets (k - left) *
+// (right - k) pairs, where left is the previous edge with a strictly smaller
+// length (0 if none) and right the next edge with a smaller or equal length
+// (m if none). Both are found in a single pass with a monotone stack: when
+// edge j is popped by edge k, right = k, and left is the edge below j in the
+// stack. Each edge with len >= 0 adds its pairs to P0 and, if len < t_cap,
+// an event (len + 1, pairs) to ev: these pairs stop matching at offset
+// len + 1. st_idx and st_len (the stack) must have room for m + 1 items.
 
-static void edge_pair_weights(const std::vector<int>& len, int m,
-                              std::vector<double>& w,
-                              std::vector<int>& stack,
-                              std::vector<int>& left) {
-  w.assign(m, 0.0);
-  left.assign(m, 0);
-  stack.clear();
-  // previous edge with a strictly smaller value
-  for (int k = 1; k < m; k++) {
-    while (!stack.empty() && len[stack.back()] >= len[k]) stack.pop_back();
-    left[k] = stack.empty() ? 0 : stack.back();
-    stack.push_back(k);
+static void edge_events(const int* len, int m, int t_cap, int* st_idx,
+                        int* st_len, std::vector<std::pair<int, double>>& ev,
+                        double& P0) {
+  double p0 = 0;
+  // the stack holds edges (index and length) of increasing lengths, above a
+  // sentinel (index 0, length -Inf); the last iteration pops all the edges
+  st_idx[0] = 0;
+  st_len[0] = std::numeric_limits<int>::min();
+  int sp = 1;
+  const int l_end = std::numeric_limits<int>::min() + 1;
+  for (int k = 1; k <= m; k++) {
+    int lk = (k < m) ? len[k] : l_end;
+    while (st_len[sp - 1] >= lk) {
+      --sp;
+      int lj = st_len[sp];
+      if (lj >= 0) {
+        int j = st_idx[sp];
+        double w = static_cast<double>(j - st_idx[sp - 1]) *
+                   static_cast<double>(k - j);
+        p0 += w;
+        if (lj < t_cap) ev.emplace_back(lj + 1, w);
+      }
+    }
+    if (k < m) {
+      st_idx[sp] = k;
+      st_len[sp] = lk;
+      sp++;
+    }
   }
-  stack.clear();
-  // next edge with a smaller or equal value
-  for (int k = m - 1; k >= 1; k--) {
-    while (!stack.empty() && len[stack.back()] > len[k]) stack.pop_back();
-    int right = stack.empty() ? m : stack.back();
-    stack.push_back(k);
-    w[k] = static_cast<double>(k - left[k]) * static_cast<double>(right - k);
-  }
+  P0 += p0;
 }
 
 /******************************************************************************/
@@ -387,11 +404,9 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
   Pbwt pb(M, K);
   std::vector<unsigned char> x(M);
   std::vector<int> len(M);
-  std::vector<double> w;
-  std::vector<int> stack, left;
+  std::vector<int> st_idx(M + 1), st_len(M + 1);
   std::vector<std::pair<int, double>> ev[3];
   PairCurve cv[3];
-  std::vector<int> block_of(M);
 
   for (int r = 0; r < n; r++) {
     int s = forward ? r : n - 1 - r;
@@ -408,7 +423,6 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
     // -1 means that they differ at the core
     for (int i = 1; i < M; i++) len[i] = q - pb.d[i];
     len[0] = -1;
-    edge_pair_weights(len, M, w, stack, left);
 
     // counts of each allele at the core
     int m[3] = {0, 0, 0};
@@ -418,27 +432,18 @@ static void sweep_single(ScanTask& task, const ScanParams& p,
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
-    // EHH curve within each allele (block of the sorted order)
-    for (int b = 0; b < K; b++) {
+    // EHH curve within each allele: the haplotypes carrying allele b form
+    // a block of the sorted order, and the edges between blocks have
+    // len = -1, so that each block is a separate sorted list
+    for (int b = 0, start = 0; b < K; start += m[b], b++) {
       ev[b].clear();
       cv[b].P0 = 0;
       cv[b].m = m[b];
       cv[b].alt = p.alt;
+      edge_events(len.data() + start, m[b], t_cap, st_idx.data(),
+                  st_len.data(), ev[b], cv[b].P0);
+      finalise_curve(ev[b], cv[b]);
     }
-    {
-      int i = 0;
-      for (int b = 0; b < K; b++) {
-        for (int c = 0; c < m[b]; c++, i++) block_of[i] = b;
-      }
-    }
-    for (int i = 1; i < M; i++) {
-      if (len[i] < 0) continue;
-      int b = block_of[i];
-      cv[b].P0 += w[i];
-      // the pair stops matching at offset len + 1
-      if (len[i] < t_cap) ev[b].emplace_back(len[i] + 1, w[i]);
-    }
-    for (int b = 0; b < K; b++) finalise_curve(ev[b], cv[b]);
 
     double* out = task.out;
     int* status = task.status + dir * n;
@@ -531,8 +536,7 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   std::vector<int> len(M), sub_len[2];
   sub_len[0].resize(M);
   sub_len[1].resize(M);
-  std::vector<double> w;
-  std::vector<int> stack, left;
+  std::vector<int> st_idx(M + 1), st_len(M + 1);
   std::vector<std::pair<int, double>> ev;
   PairCurve cv_pool, cv_pop[2];
 
@@ -562,16 +566,12 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     len[0] = -1;
 
     // pooled curve
-    edge_pair_weights(len, M, w, stack, left);
     ev.clear();
     cv_pool.P0 = 0;
     cv_pool.m = M;
     cv_pool.alt = p.alt;
-    for (int i = 1; i < M; i++) {
-      if (len[i] < 0) continue;
-      cv_pool.P0 += w[i];
-      if (len[i] < t_cap) ev.emplace_back(len[i] + 1, w[i]);
-    }
+    edge_events(len.data(), M, t_cap, st_idx.data(), st_len.data(), ev,
+                cv_pool.P0);
     finalise_curve(ev, cv_pool);
 
     // curves of each population: the match length between consecutive
@@ -588,16 +588,12 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
           runmin = T_INF;
         }
       }
-      edge_pair_weights(sub_len[k], mk, w, stack, left);
       ev.clear();
       cv_pop[k].P0 = 0;
       cv_pop[k].m = mk;
       cv_pop[k].alt = p.alt;
-      for (int i = 1; i < mk; i++) {
-        if (sub_len[k][i] < 0) continue;
-        cv_pop[k].P0 += w[i];
-        if (sub_len[k][i] < t_cap) ev.emplace_back(sub_len[k][i] + 1, w[i]);
-      }
+      edge_events(sub_len[k].data(), mk, t_cap, st_idx.data(), st_len.data(),
+                  ev, cv_pop[k].P0);
       finalise_curve(ev, cv_pop[k]);
     }
 
@@ -780,8 +776,7 @@ static void sweep_ihh12(ScanTask& task, const ScanParams& p,
   Pbwt pb(M, 2);
   std::vector<unsigned char> x(M);
   std::vector<int> len(std::max(M, 1));
-  std::vector<double> w;
-  std::vector<int> stack, left, order, lo, hi;
+  std::vector<int> st_idx(M + 1), st_len(M + 1), order, lo, hi;
   std::vector<std::pair<int, double>> ev;
   PairCurve cv;
   StepFunction sf;
@@ -804,16 +799,12 @@ static void sweep_ihh12(ScanTask& task, const ScanParams& p,
     len[0] = -1;
 
     // EHH1 of all haplotypes decides when to stop
-    edge_pair_weights(len, M, w, stack, left);
     ev.clear();
     cv.P0 = 0;
     cv.m = M;
     cv.alt = false;
-    for (int i = 1; i < M; i++) {
-      if (len[i] < 0) continue;
-      cv.P0 += w[i];
-      if (len[i] < t_cap) ev.emplace_back(len[i] + 1, w[i]);
-    }
+    edge_events(len.data(), M, t_cap, st_idx.data(), st_len.data(), ev,
+                cv.P0);
     finalise_curve(ev, cv);
     double H0 = cv.at(0);
     int T_1 = cv.first_decay(p.cutoff, H0);
