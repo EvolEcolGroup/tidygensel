@@ -26,25 +26,9 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// genotype_counts_cpp
-List genotype_counts_cpp(Environment BM, List rows_list, IntegerVector cols, IntegerVector lut_unphased, int n_cores);
-RcppExport SEXP _tidygensel_genotype_counts_cpp(SEXP BMSEXP, SEXP rows_listSEXP, SEXP colsSEXP, SEXP lut_unphasedSEXP, SEXP n_coresSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< Environment >::type BM(BMSEXP);
-    Rcpp::traits::input_parameter< List >::type rows_list(rows_listSEXP);
-    Rcpp::traits::input_parameter< IntegerVector >::type cols(colsSEXP);
-    Rcpp::traits::input_parameter< IntegerVector >::type lut_unphased(lut_unphasedSEXP);
-    Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(genotype_counts_cpp(BM, rows_list, cols, lut_unphased, n_cores));
-    return rcpp_result_gen;
-END_RCPP
-}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 6},
-    {"_tidygensel_genotype_counts_cpp", (DL_FUNC) &_tidygensel_genotype_counts_cpp, 5},
     {NULL, NULL, 0}
 };
 

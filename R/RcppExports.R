@@ -19,18 +19,3 @@ ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores) {
     .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores)
 }
 
-#' Count genotypes of each class per locus (internal)
-#'
-#' @param BM the FBM.code256
-#' @param rows_list list of 1-based FBM rows, one element per group
-#' @param cols 1-based FBM columns
-#' @param lut_unphased integer vector of 256 dosages per byte (NA missing)
-#' @param n_cores number of threads
-#' @returns a list (one element per group) of integer matrices with one row
-#'   per locus and four columns (n0, n1, n2, n_missing)
-#' @keywords internal
-#' @noRd
-genotype_counts_cpp <- function(BM, rows_list, cols, lut_unphased, n_cores) {
-    .Call(`_tidygensel_genotype_counts_cpp`, BM, rows_list, cols, lut_unphased, n_cores)
-}
-
