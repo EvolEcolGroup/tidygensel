@@ -28,14 +28,33 @@ PROFILE=${PROFILE:-ws}
 DATASETS=${DATASETS:-}
 
 # ------------------------------------------------------------------- software
-# selscan v3.0.1 binary (01_download.sh fetches it into $BENCH_WORK/bin).
-SELSCAN=${SELSCAN:-$BENCH_WORK/bin/selscan}
-SELSCAN_URL=${SELSCAN_URL:-https://github.com/szpiech/selscan/releases/download/v3.0.1/selscan-v3.0.1-linux}
-SELSCAN_VERSION=${SELSCAN_VERSION:-3.0.1}
-# Optional second reference: selscan v2.0.3 (same rules as tidygensel; 20-50x
-# slower, so it is off by default). Set RUN_SELSCAN2=1 to include it.
-RUN_SELSCAN2=${RUN_SELSCAN2:-0}
-SELSCAN2=${SELSCAN2:-$BENCH_WORK/bin/selscan2}
+# The tools (ids used in file names and in timings.tsv; plan.md section 4):
+#   selscan21   selscan v2.1, the version of the selscan 2.1 paper, built from
+#               the source of the git tag by 01b_build_tools.sh      TIMING
+#   selscan3    selscan v3.0.1, the latest release (binary)          TIMING, ACCURACY
+#   selscan203  selscan v2.0.3, optional (RUN_SELSCAN203=1)                  ACCURACY
+#   tidygensel  the installed package                                TIMING, ACCURACY
+#   rehh        the R package rehh (CRAN, 3.x)                       TIMING, cross-tool accuracy
+#   hapbin      hapbin v1.3.0 (ihsbin, xpehhbin)                     TIMING, cross-tool accuracy
+SELSCAN3=${SELSCAN3:-$BENCH_WORK/bin/selscan-3.0.1}
+SELSCAN3_URL=${SELSCAN3_URL:-https://github.com/szpiech/selscan/releases/download/v3.0.1/selscan-v3.0.1-linux}
+SELSCAN3_VERSION=3.0.1
+# The selscan 2.1 paper's Data Availability statement says v2.1.1 was used;
+# the user asked for the tag v2.1. v2.1.1 fixes MAF edge cases, low minor
+# allele counts, and XP-EHH ignoring the genetic map (plan.md, open question).
+SELSCAN21_TAG=${SELSCAN21_TAG:-v2.1}
+SELSCAN21=${SELSCAN21:-$BENCH_WORK/bin/selscan-${SELSCAN21_TAG#v}}
+RUN_SELSCAN203=${RUN_SELSCAN203:-0}
+SELSCAN203=${SELSCAN203:-$BENCH_WORK/bin/selscan-2.0.3}
+HAPBIN_TAG=${HAPBIN_TAG:-v1.3.0}
+HAPBIN_BIN=${HAPBIN_BIN:-$BENCH_WORK/bin}   # ihsbin, xpehhbin, hapbinconv
+# hapbin input: "hap" (IMPUTE text, as in the paper) or "hapbin" (its binary
+# format, written once by hapbinconv; much smaller and faster to load)
+HAPBIN_FORMAT=${HAPBIN_FORMAT:-hap}
+# rehh: the library it is installed in (empty = default), and the VCF reader
+# of data2haplohh(): "data.table" (rehh's default) or "vcfR" (the paper's)
+REHH_LIB=${REHH_LIB:-}
+REHH_VCF_READER=${REHH_VCF_READER:-data.table}
 
 # R: tidygensel MUST be an installed (-O2) build, never pkgload::load_all().
 # TG_LIB is the library it is installed in (empty = the default library).
@@ -43,14 +62,51 @@ TG_LIB=${TG_LIB:-}
 RSCRIPT=${RSCRIPT:-Rscript}
 
 # ----------------------------------------------------------------- experiment
-# Threads to test (selscan --threads / tidygensel n_cores).
+# Tools to time. rehh needs hundreds of GB on the large datasets (275-734 GB
+# in the paper), so it is left out of the workstation profile.
+if [ "${PROFILE:-ws}" = ws ]; then
+  TOOLS=${TOOLS:-"selscan21 selscan3 tidygensel hapbin"}
+else
+  TOOLS=${TOOLS:-"selscan21 selscan3 tidygensel rehh hapbin"}
+fi
+# Which cells each tool runs (lib/common.sh grid_cells; plan.md section 7.3):
+#   full       every statistic of datasets.tsv x PHASINGS x THREADS
+#   paper      the cells the selscan 2.1 paper reports (paper_grid.tsv: Tables
+#              2, 4, 5, 6 and S1), at 1 thread and at the largest of THREADS
+#   paper+max  paper, plus every other cell at the largest thread count only
+# tidygensel runs everything; selscan v3.0.1 sits next to v2.1 in every cell
+# of the paper and next to tidygensel at full thread count everywhere; the
+# slow or older tools only need the paper's cells.
+GRID_selscan21=${GRID_selscan21:-paper}
+GRID_selscan3=${GRID_selscan3:-paper+max}
+GRID_tidygensel=${GRID_tidygensel:-full}
+GRID_rehh=${GRID_rehh:-paper}
+GRID_hapbin=${GRID_hapbin:-paper}
+# Threads to test (selscan --threads, tidygensel n_cores, rehh threads,
+# hapbin OMP_NUM_THREADS). The paper reports 1 and 16.
 THREADS=${THREADS:-"1 4"}
-# Repeats per (dataset, statistic, threads); the first is a warm-up and is
-# recorded but excluded from the reported minimum/median by 08_tables.R.
+# Repeats per cell; the first is a warm-up and is recorded but excluded from
+# the reported minimum/median by 08_tables.R when there are at least three.
 REPS=${REPS:-3}
+# fewer repeats for the tools whose runs take hours (in the paper, single
+# threaded hapbin takes 20 h on the simulations; rehh up to 15 h at 16 threads)
+REPS_selscan21=${REPS_selscan21:-2}
+REPS_selscan3=${REPS_selscan3:-2}
+REPS_rehh=${REPS_rehh:-1}
+REPS_hapbin=${REPS_hapbin:-1}
 # Statistics; "unphased" versions are a separate axis.
 STATS=${STATS:-"ihs nsl ihh12 xpehh xpnsl"}
 PHASINGS=${PHASINGS:-"phased unphased"}
+# Wall clock cap per run, as in the paper ("runs that did not finish within
+# 48 hours"): the run is stopped and recorded with status "timeout".
+TIME_LIMIT_S=${TIME_LIMIT_S:-172800}
+
+# Accuracy: selscan v3.0.1 (and v2.0.3) against tidygensel, with and without
+# --trunc-ok (1 and 0). The runs with --trunc-ok come from the timing runs
+# when they exist; the others are made by `05_run_selscan.sh --accuracy` and
+# `06_run_tidygensel.R accuracy`, once, at ACC_THREADS threads.
+ACC_TRUNC=${ACC_TRUNC:-"1 0"}
+ACC_THREADS=${ACC_THREADS:-$(echo "$THREADS" | tr ' ' '\n' | sort -n | tail -1)}
 
 # selscan defaults (and the paper's; see plan.md section 5).
 P_CUTOFF=${P_CUTOFF:-0.05}
@@ -59,18 +115,19 @@ P_MAX_EXTEND=${P_MAX_EXTEND:-1000000}
 P_MAX_EXTEND_NSL=${P_MAX_EXTEND_NSL:-100}
 P_GAP_SCALE=${P_GAP_SCALE:-20000}
 P_MAX_GAP=${P_MAX_GAP:-200000}
-# The paper sets --trunc-ok ("to not discard markers at border").
+# The paper sets --trunc-ok ("to not discard markers at border"): every TIMING
+# run uses it (rehh: discard_integration_at_border = FALSE; hapbin has no
+# equivalent and always drops such cores). Accuracy uses both, see ACC_TRUNC.
 P_TRUNC_OK=${P_TRUNC_OK:-1}
 
 # Map used for the integration:
 #   "genetic"  : interpolated GRCh38 genetic map (selscan --map, tidygensel
-#                map = "genetic"). The scientifically sensible choice.
-#   "physical" : selscan --pmap, tidygensel map = "physical". Reproduces the
-#                paper's command lines exactly. NOTE: with --pmap selscan uses
-#                position/1e6 as the genetic position while tidygensel uses the
-#                position in bp, so the iHH columns (and iHH12) differ by a
-#                factor 1e6; the ratios (iHS, nSL, XP-EHH, XP-nSL) are
-#                unaffected. 07_compare_outputs.R rescales for this.
+#                map = "genetic", hapbin --map). The scientifically sensible
+#                choice. rehh has a single position column and always
+#                integrates over physical distance (a documented mismatch).
+#   "physical" : selscan --pmap, tidygensel map = "physical" (both use the
+#                position in Mb), hapbin with a map whose genetic column is the
+#                position in Mb. Reproduces the paper's command lines exactly.
 MAP_MODE=${MAP_MODE:-genetic}
 # Genetic map source: "beagle" (plink.GRCh38.map.zip) or "shapeit" (b38 gmaps).
 GMAP_SOURCE=${GMAP_SOURCE:-beagle}

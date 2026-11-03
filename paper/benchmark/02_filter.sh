@@ -178,6 +178,9 @@ while IFS=$'\t' read -r name kind release chrom samples rest; do
     sim)
       msg "$name: simulated, written by 04_simulate.py (skipping)"
       ;;
+    example)
+      msg "$name: test data, written by 00_example_data.R (skipping)"
+      ;;
     real)
       if [ "$samples" = all ]; then
         filter_single "$name" "$release" "$chrom" "$samples"

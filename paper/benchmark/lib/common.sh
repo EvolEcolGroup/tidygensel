@@ -26,7 +26,7 @@ run() {
   fi
 }
 
-mkdirs() { mkdir -p "$RAW_DIR" "$FILT_DIR" "$SIM_DIR" "$GT_DIR" "$RES_DIR" "$LOG_DIR" "$(dirname "$SELSCAN")"; }
+mkdirs() { mkdir -p "$RAW_DIR" "$FILT_DIR" "$SIM_DIR" "$GT_DIR" "$RES_DIR" "$LOG_DIR" "$BENCH_WORK/bin"; }
 
 # --------------------------------------------------------------- the registry
 # Print the fields of the datasets of the current profile (or of $DATASETS).
@@ -41,7 +41,9 @@ dataset_rows() {
         n = split(want, a, /[ ,]+/)
         for (i = 1; i <= n; i++) if (a[i] == $1) found = 1
         if (!found) next
-      } else if (prof != "full" && $7 != prof) {
+      } else if (prof == "full") {
+        if ($7 == "test") next # "full" is ws + full, never the test data
+      } else if ($7 != prof) {
         next
       }
       print
@@ -60,6 +62,120 @@ dataset_names() { dataset_rows | cut -f1; }
 dataset_has_stat() {
   case ",$(dataset_field "$1" 6)," in *",$2,"*) return 0 ;; *) return 1 ;; esac
 }
+
+# ------------------------------------------------------ tools and their grids
+# Which (statistic, phasing) each tool implements (plan.md section 4).
+#   selscan, tidygensel: everything (iHH12 is phased only)
+#   rehh:   iHS and XP-EHH, phased and unphased (its own unphased EHH, which
+#           is not selscan's multilocus-genotype definition); no nSL, iHH12
+#   hapbin: iHS and XP-EHH, phased only
+tool_supports() { # tool_supports <tool> <stat> <phasing>
+  case $1 in
+    selscan21 | selscan3 | selscan3_thap | selscan203 | tidygensel)
+      if [ "$2" = ihh12 ] && [ "$3" = unphased ]; then return 1; fi
+      return 0
+      ;;
+    rehh)
+      case "$2.$3" in ihs.phased | ihs.unphased | xpehh.phased | xpehh.unphased) return 0 ;; esac
+      return 1
+      ;;
+    hapbin)
+      case "$2.$3" in ihs.phased | xpehh.phased) return 0 ;; esac
+      return 1
+      ;;
+  esac
+  return 1
+}
+
+# The largest thread count of THREADS (the paper's "16").
+max_threads() { printf '%s\n' $THREADS | sort -n | tail -1; }
+
+# Repeats of a tool (REPS_<tool>, or REPS).
+reps_of() { local v="REPS_$1"; printf '%s' "${!v:-$REPS}"; }
+
+# The cells a tool runs, one per line: dataset<TAB>stat<TAB>phasing<TAB>threads
+# restricted to the datasets of the profile (or DATASETS), to STATS and
+# PHASINGS, and to what the tool implements. GRID_<tool> is one of
+#   full       the full factorial: datasets.tsv statistics x PHASINGS x THREADS
+#   paper      the cells of the selscan 2.1 paper (paper_grid.tsv) that the
+#              paper ran this tool in (selscan v3.0.1: those of v2.1)
+#   paper+max  paper, plus the full factorial at the largest thread count only
+grid_cells() {
+  local tool=$1 mode_var="GRID_$1"
+  local mode=${!mode_var:-full}
+  local names
+  names=" $(dataset_names | tr '\n' ' ') "
+  local paper_tool=$tool
+  case $tool in selscan3 | selscan203) paper_tool=selscan21 ;; esac
+  {
+    if [ "$mode" = paper ] || [ "$mode" = "paper+max" ]; then
+      awk -F'\t' -v tool="$paper_tool" -v max="$(max_threads)" -v all="${REHH_ALL_CELLS:-0}" '
+        /^#/ || /^table\t/ || NF < 6 { next }
+        {
+          ok = index("," $6 ",", "," tool ",") > 0
+          # rehh where the paper says it did not finish: only on request
+          if (!ok && tool == "rehh" && all == 1 && $7 == 1) ok = 1
+          if (!ok) next
+          th = ($5 == "max") ? max : $5
+          print $2 "\t" $3 "\t" $4 "\t" th
+        }' "$BENCH_DIR/paper_grid.tsv"
+    fi
+    if [ "$mode" = full ] || [ "$mode" = "paper+max" ]; then
+      local name stat phasing th threads=$THREADS
+      [ "$mode" = "paper+max" ] && threads=$(max_threads)
+      for name in $names; do
+        for stat in $STATS; do
+          dataset_has_stat "$name" "$stat" || continue
+          for phasing in $PHASINGS; do
+            for th in $threads; do
+              printf '%s\t%s\t%s\t%s\n' "$name" "$stat" "$phasing" "$th"
+            done
+          done
+        done
+      done
+    fi
+  } | awk -F'\t' -v names="$names" -v stats=" $STATS " -v phasings=" $PHASINGS " '
+      index(names, " " $1 " ") && index(stats, " " $2 " ") &&
+        index(phasings, " " $3 " ") && !seen[$0]++' |
+    while IFS=$'\t' read -r name stat phasing th; do
+      if tool_supports "$tool" "$stat" "$phasing"; then
+        printf '%s\t%s\t%s\t%s\n' "$name" "$stat" "$phasing" "$th"
+      fi
+    done
+  return 0
+}
+
+# The tag of a run, shared by every tool's output files and by the
+# comparison: <dataset>.<stat>.<phasing>.tr<0|1>.t<threads>
+run_tag() { printf '%s.%s.%s.tr%s.t%s' "$1" "$2" "$3" "$4" "$5"; }
+
+# Where a tool's outputs go (the first repeat of each cell is kept; later
+# repeats write to scratch.<tag> and overwrite each other).
+out_dir_of() { printf '%s/out/%s' "$RES_DIR" "$1"; }
+
+# Version string of a tool, for the tables.
+tool_version() {
+  case $1 in
+    selscan21) printf '%s' "${SELSCAN21_TAG#v}" ;;
+    selscan3 | selscan3_thap) printf '%s' "$SELSCAN3_VERSION" ;;
+    selscan203) printf '2.0.3' ;;
+    hapbin) printf '%s' "${HAPBIN_TAG#v}" ;;
+    *) printf 'NA' ;;
+  esac
+}
+
+# The status of a finished run from its exit code (under `timeout`).
+run_status() {
+  case $1 in
+    0) printf 'ok' ;;
+    124) printf 'timeout' ;;
+    137) printf 'killed' ;; # SIGKILL: usually the out of memory killer
+    *) printf 'failed:%s' "$1" ;;
+  esac
+}
+
+# The header of timings.tsv (one row per run, every tool).
+TIMINGS_HEADER=$'role\ttool\tversion\tdataset\tstat\tphasing\tthreads\trep\tmap\ttrunc_ok\tstatus\twall_s\tanon_kb\tmaxrss_kb\tfile_kb\tcpu_pct\tload_s\tinner_s\tn_scored\tout'
 
 # ------------------------------------------------------------ file name rules
 # The filtered VCF of a dataset (for XP datasets, $2 is the population).
@@ -101,6 +217,10 @@ vcf_input() {
 # <timefile>.mem (maxrss_kb anon_kb file_kb samples), and everything the
 # command printed to <timefile>.out (selscan writes a progress bar to its
 # standard output, and the R workers write the line the driver reads).
+#
+# The command is stopped after TIME_LIMIT_S seconds (`timeout`, 48 hours by
+# default, as in the paper), and then returns 124; run_status() turns the
+# exit code into the status column of timings.tsv.
 # Returns the exit status of the command.
 run_timed() {
   local tag=$1 timefile=$2
@@ -108,12 +228,16 @@ run_timed() {
   [ "$1" = "--" ] && shift
   local memfile="$timefile.mem"
   mkdir -p "$(dirname "$timefile")"
+  local -a cap=()
+  if [ "${TIME_LIMIT_S:-0}" -gt 0 ] 2> /dev/null; then
+    cap=(timeout --kill-after=300 "$TIME_LIMIT_S")
+  fi
   if [ "${DRY_RUN:-0}" = 1 ]; then
-    printf 'DRY: [%s] /usr/bin/time -v -o %s nice -n %s %s\n' \
-      "$tag" "$timefile" "${NICE:-19}" "$*" >&2
+    printf 'DRY: [%s] /usr/bin/time -v -o %s nice -n %s %s %s\n' \
+      "$tag" "$timefile" "${NICE:-19}" "${cap[*]}" "$*" >&2
     return 0
   fi
-  /usr/bin/time -v -o "$timefile" nice -n "${NICE:-19}" "$@" \
+  /usr/bin/time -v -o "$timefile" nice -n "${NICE:-19}" "${cap[@]}" "$@" \
     > "$timefile.out" 2>&1 &
   local root=$!
   mem_sample "$root" "$memfile" &
@@ -212,16 +336,22 @@ mem_tree() {
 
 # Parse `/usr/bin/time -v` output: prints "wall_seconds maxrss_kb cpu_percent"
 parse_time() {
-  awk -F': *' '
+  # the label of the wall clock line itself contains colons
+  # ("Elapsed (wall clock) time (h:mm:ss or m:ss): 1:02:03"), so the value is
+  # what follows the last "): "
+  awk '
     /Elapsed \(wall clock\) time/ {
-      n = split($NF, t, ":")
+      v = $0
+      sub(/^.*\): */, "", v)
+      n = split(v, t, ":")
       if (n == 3) wall = t[1] * 3600 + t[2] * 60 + t[3]
       else if (n == 2) wall = t[1] * 60 + t[2]
       else wall = t[1]
     }
     /Maximum resident set size/ { rss = $NF }
     /Percent of CPU this job got/ { cpu = $NF; sub(/%/, "", cpu) }
-    END { printf "%s %s %s\n", wall + 0, rss + 0, cpu + 0 }' "$1"
+    END { printf "%s %s %s\n", wall + 0, rss + 0, cpu + 0 }' "$1" 2> /dev/null ||
+    echo "0 0 0"
 }
 
 # selscan writes "Input file loaded in X s." and "Program took Y seconds" to
@@ -231,6 +361,21 @@ parse_selscan_log() {
     /Input file loaded in/ { for (i = 1; i <= NF; i++) if ($i == "in") load = $(i + 1) }
     /Program took/ { for (i = 1; i <= NF; i++) if ($i == "took") total = $(i + 1) }
     END { printf "%s %s\n", load + 0, total + 0 }' "$1" 2> /dev/null
+}
+
+# Record one run in $RES_DIR/timings.tsv from its time and memory files.
+# record_run <role> <tool> <dataset> <stat> <phasing> <threads> <rep>
+#            <trunc_ok> <exit code> <timefile> <load_s> <inner_s> <n_scored> <out>
+record_run() {
+  local role=$1 tool=$2 name=$3 stat=$4 phasing=$5 th=$6 rep=$7 trunc=$8
+  local code=$9 timefile=${10} load=${11} inner=${12} n=${13} out=${14}
+  local wall rss cpu rss_s anon file nsamp
+  read -r wall rss cpu < <(parse_time "$timefile")
+  read -r rss_s anon file nsamp < <(cat "$timefile.mem" 2> /dev/null || echo "0 0 0 0")
+  record "$RES_DIR/timings.tsv" "$TIMINGS_HEADER" "$role" "$tool" \
+    "$(tool_version "$tool")" "$name" "$stat" "$phasing" "$th" "$rep" \
+    "$MAP_MODE" "$trunc" "$(run_status "$code")" "$wall" "$anon" "$rss" \
+    "$file" "$cpu" "$load" "$inner" "$n" "$out"
 }
 
 # Append a row to a results TSV, writing the header first if the file is new.

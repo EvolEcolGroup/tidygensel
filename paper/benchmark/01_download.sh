@@ -111,18 +111,12 @@ do_map() {
   esac
 }
 
+# selscan v3.0.1, the latest release, as its release binary. selscan v2.1
+# (the paper's version) and v2.0.3 are built from source by 01b_build_tools.sh.
 do_selscan() {
-  fetch "$SELSCAN_URL" "$SELSCAN"
-  [ "${DRY_RUN:-0}" = 1 ] || chmod +x "$SELSCAN"
-  if [ "$RUN_SELSCAN2" = 1 ]; then
-    # v2.0.3 ships as a tarball of binaries; build from source if it is not
-    # available for this platform (see plan.md section 5.3).
-    fetch https://github.com/szpiech/selscan/archive/refs/tags/v2.0.3.tar.gz \
-      "$RAW_DIR/selscan-2.0.3.tar.gz"
-    msg "selscan v2.0.3: unpack $RAW_DIR/selscan-2.0.3.tar.gz and build src/ with"
-    msg "  make -f Makefile_linux; then set SELSCAN2 to the binary"
-  fi
-  [ "${DRY_RUN:-0}" = 1 ] || "$SELSCAN" --help 2>&1 | head -2 >&2 || true
+  fetch "$SELSCAN3_URL" "$SELSCAN3"
+  [ "${DRY_RUN:-0}" = 1 ] || chmod +x "$SELSCAN3"
+  [ "${DRY_RUN:-0}" = 1 ] || "$SELSCAN3" --help 2>&1 | head -2 >&2 || true
 }
 
 case $what in

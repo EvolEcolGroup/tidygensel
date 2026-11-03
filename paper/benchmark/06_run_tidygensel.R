@@ -2,17 +2,23 @@
 # its own R process under `/usr/bin/time -v`.
 #
 # Usage:
-#   Rscript 06_run_tidygensel.R build [dataset ...]
-#   Rscript 06_run_tidygensel.R scan  [dataset ...]
-#   Rscript 06_run_tidygensel.R all   [dataset ...]      build, then scan
+#   Rscript 06_run_tidygensel.R build    [dataset ...]
+#   Rscript 06_run_tidygensel.R scan     [dataset ...]   timing runs
+#   Rscript 06_run_tidygensel.R all      [dataset ...]   build, then scan
+#   Rscript 06_run_tidygensel.R accuracy [dataset ...]   untimed runs for 07
 #   Rscript 06_run_tidygensel.R self-test <inputs.rds> <out dir>
 #   Rscript 06_run_tidygensel.R --worker <mode> <args...>   (internal)
 #
 # `build` creates one gen_tibble per dataset and times it separately from the
 # scans: selscan re-parses its VCF on every run, while tidygensel reads the
-# file backed matrix of a gen_tibble that already exists. Both numbers go into
-# $RES_DIR/timings.tsv (tool "tidygensel", statistic "build") so that the
-# tables can report the scan alone, and the scan plus its share of the build.
+# file backed matrix of a gen_tibble that already exists. It is recorded in
+# $RES_DIR/timings.tsv as statistic "build" and reported on its own row.
+#
+# `scan` runs the cells of GRID_tidygensel (lib/common.sh grid_cells),
+# REPS times each, with trunc_ok = P_TRUNC_OK (1, as selscan's --trunc-ok in
+# the paper's command lines), capped at TIME_LIMIT_S.
+# `accuracy` runs every (dataset, statistic, phasing) once for each value of
+# ACC_TRUNC that the timing runs did not already produce, at ACC_THREADS.
 #
 # IMPORTANT (timing compiled code): tidygensel must be an *installed* build.
 # `pkgload::load_all()` compiles the C++ with -O0 and is 2-3x slower; the
@@ -21,11 +27,14 @@
 #   R CMD INSTALL --library=<lib> <tidygensel checkout>
 #
 # Every scan runs in a fresh R process, so that the peak memory reported by
-# /usr/bin/time -v belongs to that scan alone. Note that tidygensel reads the
-# genotypes from a memory mapped backing file: its maximum resident set size
-# therefore includes evictable page cache. The memory sampler of
-# lib/common.sh also records the anonymous (non evictable) part, which is the
-# memory the scan really needs; both are reported (plan.md section 6).
+# /usr/bin/time -v belongs to that scan alone. tidygensel reads the genotypes
+# from a memory mapped backing file: its maximum resident set size therefore
+# includes evictable page cache. The memory sampler of lib/common.sh records
+# the anonymous (allocated) part separately, which is the memory the scan
+# really needs, and which the tables lead with (plan.md section 1).
+#
+# Outputs: $RES_DIR/out/tidygensel/<tag>.rds, with
+# tag = <dataset>.<stat>.<phasing>.tr<0|1>.t<threads>.
 
 suppressWarnings(suppressMessages({
   library(dplyr, warn.conflicts = FALSE)
@@ -36,32 +45,9 @@ bench_dir <- local({
   f <- sub("^--file=", "", a[grep("^--file=", a)])
   if (length(f)) normalizePath(dirname(f)) else getwd()
 })
+source(file.path(bench_dir, "lib", "bench.R"))
 source(file.path(bench_dir, "lib", "phased_vcf.R"))
-
-# ---------------------------------------------------------------- the config
-read_config <- function() {
-  out <- system2("bash", c(shQuote(file.path(bench_dir, "lib", "dump_config.sh"))),
-    stdout = TRUE)
-  key <- sub("=.*$", "", out)
-  val <- sub("^[^=]*=", "", out)
-  setNames(as.list(val), key)
-}
-
-read_datasets <- function(cfg) {
-  d <- utils::read.delim(file.path(bench_dir, "datasets.tsv"),
-    comment.char = "#", stringsAsFactors = FALSE)
-  names(d) <- c("name", "kind", "release", "chrom", "samples", "stats",
-    "profile", "n_indiv", "note")
-  if (nzchar(cfg$DATASETS)) {
-    d <- d[d$name %in% strsplit(cfg$DATASETS, "[ ,]+")[[1]], , drop = FALSE]
-  } else if (cfg$PROFILE != "full") {
-    d <- d[d$profile == cfg$PROFILE, , drop = FALSE]
-  }
-  d
-}
-
-num <- function(x) as.numeric(x)
-flag <- function(x) identical(as.character(x), "1")
+this_script <- file.path(bench_dir, "06_run_tidygensel.R")
 
 # ------------------------------------------------------------------ the data
 gt_path <- function(cfg, name) file.path(cfg$GT_DIR, name)
@@ -107,11 +93,12 @@ load_tidygensel <- function(cfg) {
 
 # ------------------------------------------------------------------ the scans
 # The arguments of each statistic, from the selscan defaults in config.sh.
-scan_call <- function(stat, x, phased, cfg, n_cores, pops = NULL) {
+scan_call <- function(stat, x, phased, cfg, n_cores, pops = NULL,
+                      trunc_ok = flag(cfg$P_TRUNC_OK)) {
   map <- cfg$MAP_MODE
   common <- list(
     gap_scale = num(cfg$P_GAP_SCALE), max_gap = num(cfg$P_MAX_GAP),
-    trunc_ok = flag(cfg$P_TRUNC_OK), n_cores = n_cores
+    trunc_ok = trunc_ok, n_cores = n_cores
   )
   args <- switch(stat,
     ihs = c(list(x,
@@ -146,8 +133,7 @@ scan_call <- function(stat, x, phased, cfg, n_cores, pops = NULL) {
 
 # ------------------------------------------------------------------- workers
 worker_build <- function(cfg, name) {
-  ds <- read_datasets(cfg)
-  ds <- ds[ds$name == name, ][1, ]
+  ds <- dataset_row(cfg, name)
   load_tidygensel(cfg)
   pops <- population_table(cfg, ds)
   vcf <- if (identical(ds$samples, "all")) {
@@ -159,171 +145,102 @@ worker_build <- function(cfg, name) {
     file.path(cfg$FILT_DIR, paste0(name, ".pooled.vcf.gz"))
   }
   t0 <- proc.time()[["elapsed"]]
-  x <- build_phased_gt(vcf,
-    backingfile = gt_path(cfg, name), map_file = map_path(cfg, name),
-    populations = pops, quiet = TRUE
-  )
+  x <- if (identical(ds$kind, "example")) {
+    # the test datasets of 00_example_data.R: built from their haplotype
+    # matrices, since tidypopgen cannot read phased VCFs yet
+    hp <- readRDS(file.path(cfg$FILT_DIR, paste0(name, ".haps.rds")))
+    unlink(paste0(gt_path(cfg, name), c(".bk", ".rds", ".gt")))
+    build_phased_gt_from_haplotypes(hp$haplotypes, hp$map,
+      backingfile = gt_path(cfg, name), populations = hp$populations)
+  } else {
+    build_phased_gt(vcf,
+      backingfile = gt_path(cfg, name), map_file = map_path(cfg, name),
+      populations = pops, quiet = TRUE
+    )
+  }
   tidypopgen::gt_save(x, quiet = TRUE)
-  cat(sprintf("BUILD\t%s\t%d\t%d\t%.2f\n", name, nrow(x),
-    nrow(tidypopgen::show_loci(x)), proc.time()[["elapsed"]] - t0))
+  cat(sprintf("RESULT\tNA\t%.3f\t%d\n", proc.time()[["elapsed"]] - t0,
+    nrow(tidypopgen::show_loci(x))))
 }
 
-worker_scan <- function(cfg, name, stat, phasing, n_cores, out_rds) {
+worker_scan <- function(cfg, name, stat, phasing, n_cores, trunc, out_rds) {
   load_tidygensel(cfg)
-  ds <- read_datasets(cfg)
-  ds <- ds[ds$name == name, ][1, ]
+  ds <- dataset_row(cfg, name)
   t0 <- proc.time()[["elapsed"]]
   x <- tidypopgen::gt_load(paste0(gt_path(cfg, name), ".gt"))
   t_load <- proc.time()[["elapsed"]] - t0
   pops <- if (identical(ds$samples, "all")) NULL else strsplit(ds$samples, ",")[[1]]
   xg <- dplyr::group_by(x, .data$population)
-  phased <- identical(phasing, "phased")
-  cl <- scan_call(stat, xg, phased, cfg, n_cores, pops)
+  cl <- scan_call(stat, xg, identical(phasing, "phased"), cfg, n_cores, pops,
+    trunc_ok = identical(as.character(trunc), "1"))
   t1 <- proc.time()[["elapsed"]]
   res <- do.call(cl$fun, cl$args)
   t_scan <- proc.time()[["elapsed"]] - t1
   saveRDS(res, out_rds, compress = FALSE)
-  cat(sprintf("SCAN\t%s\t%s\t%s\t%d\t%.3f\t%.3f\t%d\n", name, stat, phasing,
-    n_cores, t_load, t_scan, sum(res$status == "ok")))
+  cat(sprintf("RESULT\t%.3f\t%.3f\t%d\n", t_load, t_scan,
+    sum(res$status == "ok")))
 }
 
 # ------------------------------------------------------------------- drivers
-timings_header <- c("tool", "version", "dataset", "stat", "phasing", "threads",
-  "rep", "map", "wall_s", "maxrss_kb", "anon_kb", "file_kb", "cpu_pct",
-  "load_s", "inner_s", "n_scored", "out")
-
-# the installed tidygensel, without loading it in the driver process
-tg_version <- function(cfg) {
-  lib <- if (nzchar(cfg$TG_LIB)) cfg$TG_LIB else NULL
-  out <- try(as.character(utils::packageVersion("tidygensel", lib.loc = lib)),
-    silent = TRUE)
-  if (inherits(out, "try-error")) "NA" else out
-}
-
-record_row <- function(cfg, values) {
-  f <- file.path(cfg$RES_DIR, "timings.tsv")
-  dir.create(dirname(f), showWarnings = FALSE, recursive = TRUE)
-  if (!file.exists(f) || file.size(f) == 0) {
-    cat(paste(timings_header, collapse = "\t"), "\n", sep = "", file = f)
-  }
-  cat(paste(values, collapse = "\t"), "\n", sep = "", file = f, append = TRUE)
-}
-
-# parse `/usr/bin/time -v` output (the same fields as parse_time() in
-# lib/common.sh, in R so that the driver does not need a shell for it)
-parse_time_file <- function(path) {
-  out <- c(wall = NA_real_, rss = NA_real_, cpu = NA_real_)
-  if (!file.exists(path)) return(out)
-  txt <- readLines(path, warn = FALSE)
-  val <- function(pat) {
-    i <- grep(pat, txt, fixed = TRUE)
-    if (!length(i)) return(NA_character_)
-    trimws(sub("^[^:]*:", "", txt[i[1]]))
-  }
-  w <- val("Elapsed (wall clock) time")
-  if (!is.na(w)) {
-    # the hours field is followed by further ":" separated fields
-    w <- trimws(sub("^.*\\)[^0-9]*", "", txt[grep("Elapsed (wall clock) time",
-      txt, fixed = TRUE)[1]]))
-    p <- as.numeric(strsplit(w, ":")[[1]])
-    out[["wall"]] <- switch(as.character(length(p)),
-      "3" = p[1] * 3600 + p[2] * 60 + p[3],
-      "2" = p[1] * 60 + p[2],
-      p[1]
-    )
-  }
-  r <- val("Maximum resident set size")
-  if (!is.na(r)) out[["rss"]] <- as.numeric(r)
-  cp <- val("Percent of CPU this job got")
-  if (!is.na(cp)) out[["cpu"]] <- as.numeric(sub("%", "", cp))
-  out
-}
-
-parse_mem_file <- function(path) {
-  path <- paste0(path, ".mem")
-  if (!file.exists(path)) return(c(rss = NA, anon = NA, file = NA))
-  v <- as.numeric(strsplit(trimws(readLines(path, warn = FALSE)[1]), " +")[[1]])
-  c(rss = v[1], anon = v[2], file = v[3])
-}
-
-# Run one worker in its own R process, under lib/run_timed.sh, which collects
-# everything it printed into <timefile>.out. Returns those lines (the worker's
-# BUILD / SCAN line is among them); a failing worker leaves its error there.
-run_worker <- function(cfg, tag, timefile, args) {
-  rscript <- if (nzchar(cfg$RSCRIPT)) cfg$RSCRIPT else "Rscript"
-  cmd <- c(tag, timefile, "--", rscript,
-    file.path(bench_dir, "06_run_tidygensel.R"), "--worker", args)
-  status <- system2("bash",
-    shQuote(c(file.path(bench_dir, "lib", "run_timed.sh"), cmd)))
-  out <- if (file.exists(paste0(timefile, ".out"))) {
-    readLines(paste0(timefile, ".out"), warn = FALSE)
-  } else {
-    character(0)
-  }
-  if (!identical(status, 0L)) {
-    message("worker failed (status ", status, "):\n",
-      paste(utils::tail(out, 20), collapse = "\n"))
-  }
-  out
-}
-
 driver_build <- function(cfg, ds) {
-  for (i in seq_len(nrow(ds))) {
-    name <- ds$name[i]
+  version <- pkg_version("tidygensel", cfg$TG_LIB)
+  for (name in ds$name) {
     timefile <- file.path(cfg$LOG_DIR, paste0("tidygensel.build.", name, ".time"))
     message("tidygensel build ", name)
-    out <- run_worker(cfg, paste0("build.", name), timefile, c("build", name))
-    tv <- parse_time_file(timefile)
-    mv <- parse_mem_file(timefile)
-    record_row(cfg, c("tidygensel", tg_version(cfg),
-      name, "build", "NA", 1, 1, cfg$MAP_MODE, tv[["wall"]], tv[["rss"]],
-      mv[["anon"]], mv[["file"]], tv[["cpu"]], "NA", "NA", "NA",
-      paste0(gt_path(cfg, name), ".gt")))
-    cat(paste(grep("^BUILD\t", out, value = TRUE), collapse = "\n"), "\n")
+    res <- run_worker(cfg, this_script, paste0("build.", name), timefile,
+      c("build", name))
+    record_worker(cfg, "timing", "tidygensel", version, name, "build", "NA",
+      1, 1, "NA", res, timefile, paste0(gt_path(cfg, name), ".gt"))
   }
+}
+
+# One scan, recorded. keep = write the full result where 07 looks for it.
+scan_one <- function(cfg, role, name, stat, phasing, th, rep, trunc, keep) {
+  tag <- run_tag(name, stat, phasing, trunc, th)
+  dir <- out_dir_of(cfg, "tidygensel")
+  dir.create(dir, showWarnings = FALSE, recursive = TRUE)
+  out_rds <- file.path(dir, paste0(if (keep) tag else paste0("scratch.", tag), ".rds"))
+  timefile <- file.path(cfg$LOG_DIR, sprintf("tidygensel.%s.r%d.time", tag, rep))
+  message("tidygensel ", tag, " rep ", rep, " (", role, ")")
+  res <- run_worker(cfg, this_script, tag, timefile,
+    c("scan", name, stat, phasing, th, trunc, out_rds))
+  record_worker(cfg, role, "tidygensel", pkg_version("tidygensel", cfg$TG_LIB),
+    name, stat, phasing, th, rep, trunc, res, timefile, out_rds)
 }
 
 driver_scan <- function(cfg, ds) {
-  threads <- as.integer(strsplit(trimws(cfg$THREADS), "[ ,]+")[[1]])
-  reps <- as.integer(cfg$REPS)
-  stats <- strsplit(trimws(cfg$STATS), "[ ,]+")[[1]]
-  phasings <- strsplit(trimws(cfg$PHASINGS), "[ ,]+")[[1]]
-  dir.create(file.path(cfg$RES_DIR, "tidygensel"), showWarnings = FALSE,
-    recursive = TRUE)
-  for (i in seq_len(nrow(ds))) {
-    name <- ds$name[i]
-    ds_stats <- strsplit(ds$stats[i], ",")[[1]]
-    for (stat in intersect(stats, ds_stats)) {
-      for (phasing in phasings) {
-        if (stat == "ihh12" && phasing == "unphased") next
-        for (th in threads) {
-          for (rep in seq_len(reps)) {
-            tag <- sprintf("%s.%s.%s.t%d", name, stat, phasing, th)
-            # the result does not depend on the number of threads or on the
-            # repeat (tests/testthat/test-parallel.R checks that), and these
-            # tibbles are large (one row per locus): keep the first run of
-            # the first thread count and overwrite a scratch file otherwise.
-            # KEEP_ALL_OUTPUTS=1 keeps everything.
-            keep <- (rep == 1 && th == threads[1]) ||
-              identical(Sys.getenv("KEEP_ALL_OUTPUTS"), "1")
-            out_rds <- file.path(cfg$RES_DIR, "tidygensel",
-              paste0(if (keep) tag else paste0("scratch.", tag), ".rds"))
-            timefile <- file.path(cfg$LOG_DIR,
-              sprintf("tidygensel.%s.r%d.time", tag, rep))
-            message("tidygensel ", tag, " rep ", rep)
-            out <- run_worker(cfg, tag, timefile,
-              c("scan", name, stat, phasing, th, out_rds))
-            tv <- parse_time_file(timefile)
-            mv <- parse_mem_file(timefile)
-            line <- grep("^SCAN\t", out, value = TRUE)
-            fields <- if (length(line)) strsplit(line[1], "\t")[[1]] else rep(NA, 8)
-            record_row(cfg, c("tidygensel", tg_version(cfg), name, stat,
-              phasing, th, rep, cfg$MAP_MODE, tv[["wall"]], tv[["rss"]],
-              mv[["anon"]], mv[["file"]], tv[["cpu"]],
-              fields[6], fields[7], fields[8], out_rds))
-          }
-        }
+  cells <- grid_cells("tidygensel", ds$name)
+  reps <- reps_of(cfg, "tidygensel")
+  first_th <- if (nrow(cells)) min(cells$threads) else 1L
+  for (i in seq_len(nrow(cells))) {
+    for (rep in seq_len(reps)) {
+      # the result does not depend on the number of threads or on the
+      # repeat (tests/testthat/test-parallel.R checks that), and these
+      # tibbles are large (one row per locus): keep the first repeat of the
+      # smallest thread count, overwrite a scratch file otherwise.
+      # KEEP_ALL_OUTPUTS=1 keeps everything.
+      keep <- (rep == 1 && cells$threads[i] == first_th) ||
+        identical(Sys.getenv("KEEP_ALL_OUTPUTS"), "1")
+      scan_one(cfg, "timing", cells$dataset[i], cells$stat[i],
+        cells$phasing[i], cells$threads[i], rep, cfg$P_TRUNC_OK, keep)
+    }
+  }
+}
+
+driver_accuracy <- function(cfg, ds) {
+  cells <- unique(grid_cells("tidygensel", ds$name)[, c("dataset", "stat", "phasing")])
+  dir <- out_dir_of(cfg, "tidygensel")
+  for (i in seq_len(nrow(cells))) {
+    for (trunc in strsplit(trimws(cfg$ACC_TRUNC), "[ ,]+")[[1]]) {
+      pat <- paste0("^", gsub(".", "\\.", run_tag(cells$dataset[i], cells$stat[i],
+        cells$phasing[i], trunc, ""), fixed = TRUE), "[0-9]+\\.rds$")
+      if (length(list.files(dir, pattern = pat))) {
+        message("have tidygensel ", cells$dataset[i], ".", cells$stat[i], ".",
+          cells$phasing[i], ".tr", trunc)
+        next
       }
+      scan_one(cfg, "accuracy", cells$dataset[i], cells$stat[i],
+        cells$phasing[i], as.integer(cfg$ACC_THREADS), 1, trunc, TRUE)
     }
   }
 }
@@ -333,7 +250,7 @@ driver_scan <- function(cfg, ds) {
 # statistic, to check that this script, lib/phased_vcf.R and
 # 07_compare_outputs.R work end to end while read_phased_vcf_stub() does not
 # exist. Nothing here is timed or reported.
-self_test <- function(cfg, inputs_rds, out_dir) {
+self_test <- function(cfg, inputs_rds, out_dir, trunc_ok = flag(cfg$P_TRUNC_OK)) {
   load_tidygensel(cfg)
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
   inp <- readRDS(inputs_rds)
@@ -342,12 +259,10 @@ self_test <- function(cfg, inputs_rds, out_dir) {
     names(m)[1:4] <- c("chr", "id", "cM", "pos")
     m
   }
-  # single population: all haplotypes in one group
   pop <- build_phased_gt_from_haplotypes(
     inp$pop$h, map_cols(inp$pop$map),
     backingfile = file.path(out_dir, "selftest_pop")
   )
-  # two populations, for the XP statistics
   xp <- build_phased_gt_from_haplotypes(
     rbind(inp$xp$h1, inp$xp$h2), map_cols(inp$xp$map),
     backingfile = file.path(out_dir, "selftest_xp"),
@@ -359,12 +274,12 @@ self_test <- function(cfg, inputs_rds, out_dir) {
     for (stat in c("ihs", "nsl", "ihh12")) {
       if (stat == "ihh12" && !phased) next
       cl <- scan_call(stat, dplyr::group_by(pop, .data$population), phased,
-        cfg, 1L)
+        cfg, 1L, trunc_ok = trunc_ok)
       res[[paste(stat, phasing, sep = "_")]] <- do.call(cl$fun, cl$args)
     }
     for (stat in c("xpehh", "xpnsl")) {
       cl <- scan_call(stat, dplyr::group_by(xp, .data$population), phased, cfg,
-        1L, c("a", "b"))
+        1L, c("a", "b"), trunc_ok = trunc_ok)
       res[[paste(stat, phasing, sep = "_")]] <- do.call(cl$fun, cl$args)
     }
   }
@@ -386,24 +301,32 @@ if (args[1] == "--worker") {
   if (mode == "build") {
     worker_build(cfg, args[3])
   } else if (mode == "scan") {
-    worker_scan(cfg, args[3], args[4], args[5], as.integer(args[6]), args[7])
+    worker_scan(cfg, args[3], args[4], args[5], as.integer(args[6]), args[7],
+      args[8])
   } else {
     stop("unknown worker mode ", mode, call. = FALSE)
   }
 } else if (args[1] == "self-test") {
   if (length(args) < 3) {
-    stop("usage: 06_run_tidygensel.R self-test <inputs.rds> <out dir>",
+    stop("usage: 06_run_tidygensel.R self-test <inputs.rds> <out dir> [trunc 0|1]",
       call. = FALSE)
   }
-  self_test(cfg, args[2], args[3])
+  self_test(cfg, args[2], args[3],
+    trunc_ok = if (length(args) >= 4) args[4] == "1" else flag(cfg$P_TRUNC_OK))
 } else {
+  if (!args[1] %in% c("build", "scan", "all", "accuracy")) {
+    stop("usage: 06_run_tidygensel.R [build|scan|all|accuracy|self-test] ...",
+      call. = FALSE)
+  }
   ds <- read_datasets(cfg)
-  if (length(args) > 1) ds <- ds[ds$name %in% args[-1], , drop = FALSE]
+  if (length(args) > 1) {
+    all_ds <- utils::read.delim(file.path(bench_dir, "datasets.tsv"),
+      comment.char = "#", stringsAsFactors = FALSE)
+    ds <- data.frame(name = intersect(args[-1], all_ds[[1]]),
+      stringsAsFactors = FALSE)
+  }
   if (!nrow(ds)) stop("no dataset selected", call. = FALSE)
   if (args[1] %in% c("build", "all")) driver_build(cfg, ds)
   if (args[1] %in% c("scan", "all")) driver_scan(cfg, ds)
-  if (!args[1] %in% c("build", "scan", "all")) {
-    stop("usage: 06_run_tidygensel.R [build|scan|all|self-test] ...",
-      call. = FALSE)
-  }
+  if (args[1] == "accuracy") driver_accuracy(cfg, ds)
 }

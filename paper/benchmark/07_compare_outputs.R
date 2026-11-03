@@ -1,39 +1,71 @@
-# 07 - Compare the tidygensel and selscan outputs of every run.
+# 07 - Accuracy: compare the outputs of the tools.
 #
 # Usage:
-#   Rscript 07_compare_outputs.R                       (every pair it finds)
-#   Rscript 07_compare_outputs.R <selscan.out> <tidygensel.rds> <stat> <phasing>
+#   Rscript 07_compare_outputs.R                 (everything it finds)
+#   Rscript 07_compare_outputs.R <selscan.out> <tidygensel.rds> <stat> <phasing> [map] [ref]
 #
-# What is compared, for each (dataset, statistic, phasing):
-#   * the set of scored loci: selscan prints one line per core it scored,
-#     tidygensel one row per locus with `status == "ok"`;
-#   * the values: the two integrated haplotype homozygosities and the score.
-#     selscan prints 6 significant digits, so "identical" means
-#     sprintf("%g", tidygensel) equals the string selscan printed. The
-#     relative difference is also reported, together with the Pearson and
-#     Spearman correlations of the scores (what the selscan 2.1 paper reports
-#     in its Table 7).
+# Two comparisons.
 #
-# Expected differences (DECISIONS.md section 2). tidygensel implements the
-# selscan v2.0 rules, which selscan v3 follows except where noted:
-#   ihs   phased    identical to v3
-#   nsl   phased    same loci, different values: v3 stops integrating phased
-#                   nSL at --cutoff although nSL has no cutoff (a v3 bug)
-#   ihh12 phased    identical to v3
-#   xpehh phased    identical to v3
-#   xpnsl phased    identical to v3
-#   *     unphased  v3 differs from v2.0.3 in several ways (it drops cores
-#                   "with no variation", drops loci as "duplicate positions",
-#                   and its iHS/nSL values differ); correlation only
-# The table below drives the verdict, so a run that is "expected identical"
-# and is not is reported as a FAILURE, while a known difference is not.
+# 1. tidygensel against selscan v3.0.1 (and v2.0.3 if it was run), for every
+#    (dataset, statistic, phasing) and both with and without --trunc-ok
+#    (ACC_TRUNC; the outputs with it come from the timing runs, those without
+#    from `05_run_selscan.sh --accuracy` and `06_run_tidygensel.R accuracy`).
+#    selscan v3.0.1 is compared twice: with the VCF input of the timing runs
+#    ("selscan3") and with IMPUTE input ("selscan3_thap", phased statistics),
+#    because its VCF reader gives different phased XP results from its
+#    .hap/--thap readers on the same data (found by the test pipeline: on
+#    selscan's example2 data it drops the loci whose pooled allele count is
+#    exactly half the haplotypes, and 21 % of the remaining XP-EHH values
+#    change; its .hap and --thap inputs agree exactly with each other):
+#    * the set of scored loci: selscan prints one line per core it scored,
+#      tidygensel one row per locus with `status == "ok"`;
+#    * the values: the two integrals and the score. selscan prints 6
+#      significant digits, so "identical" means sprintf("%g", tidygensel)
+#      equals the string selscan printed; Pearson and Spearman correlations
+#      and the largest relative difference are reported as well.
+#    Written to $RES_DIR/accuracy.tsv. What counts as success is fixed in
+#    advance (EXPECT below, from DECISIONS.md section 2):
+#      v3.0.1  ihs, ihh12, xpehh, xpnsl phased   identical, same loci
+#              nsl phased                        same loci, values differ (v3
+#                                                stops phased nSL at --cutoff)
+#              all unphased                      correlation only (v3 differs
+#                                                from v2.0.3 in documented ways)
+#              without --trunc-ok, v3 checks the chromosome edge before the
+#              cutoff, so a core whose EHH decays exactly at the last locus is
+#              scored by tidygensel (and v2) but not by v3: a few extra cores
+#              are expected at the chromosome ends.
+#      v2.0.3  values identical on the common loci, except for exact ties
+#              between EHH and the cutoff in iHS (about 1 %); the sets of loci
+#              differ in documented ways (v2 also scores pooled-monomorphic XP
+#              cores; it skips unphased cores without one homozygous class).
+#    A run that misses its expectation is reported as FAILURE.
 #
-# Map modes. With MAP_MODE=physical the benchmark runs selscan with --pmap,
-# which uses the position *in Mb* as the genetic position; tidygensel's
-# map = "physical" does the same (since commit "Use physical positions in Mb
-# with map = "physical""), so no rescaling is needed. `MAP_SCALE` below
-# can be set to 1e6 to compare with outputs of older tidygensel versions,
-# which used positions in bp.
+# 2. All the tools against each other, for iHS and XP-EHH (what rehh and
+#    hapbin implement), as the selscan 2.1 paper's Table 7 (Pearson
+#    correlation of unstandardised iHS on chr19) and its section 3.7
+#    (correlation of standardised scores, "over 0.96" for hapbin and rehh2).
+#    Each tool's score is put on a common scale before comparing:
+#      iHS     log10(iHH of ALT / iHH of REF)   (selscan, tidygensel: as is;
+#              rehh: -ln(IHH_A/IHH_D)/ln 10; hapbin: -ln(iHH_0/iHH_1)/ln 10)
+#      XP-EHH  log10(iHH_a / iHH_b)             (rehh: from its IES columns;
+#              hapbin: from iHH_A1, iHH_B1)
+#    and three correlations are reported for each pair of tools on their
+#    common loci: of the unstandardised scores; of the scores standardised by
+#    one common procedure (100 bins of ALT frequency, as selscan's norm and
+#    tidygensel's standardise_by_freq; genome-wide for XP-EHH, where it
+#    changes nothing); and of each tool's own standardised score, where it
+#    has one (tidygensel, rehh, hapbin's iHS). Written to
+#    $RES_DIR/accuracy_crosstool.tsv. The outputs compared are those of the
+#    timing runs (with --trunc-ok; hapbin has no such option, so it scores
+#    fewer cores at the ends). These comparisons are expected to give high
+#    but not perfect correlations: the tools differ in documented ways
+#    (plan.md section 4).
+#
+# Map modes. With MAP_MODE=physical selscan (--pmap) and tidygensel
+# (map = "physical") both use the position in Mb. MAP_SCALE can be set to 1e6
+# to compare with outputs of older tidygensel versions, which used bp. rehh
+# always integrates over the physical position in bp, hapbin over the map it
+# is given: neither matters for the scores, which are ratios.
 
 suppressWarnings(suppressMessages({
   has_dt <- requireNamespace("data.table", quietly = TRUE)
@@ -44,21 +76,15 @@ bench_dir <- local({
   f <- sub("^--file=", "", a[grep("^--file=", a)])
   if (length(f)) normalizePath(dirname(f)) else getwd()
 })
+source(file.path(bench_dir, "lib", "bench.R"))
 
-read_config <- function() {
-  out <- system2("bash", shQuote(file.path(bench_dir, "lib", "dump_config.sh")),
-    stdout = TRUE)
-  setNames(as.list(sub("^[^=]*=", "", out)), sub("=.*$", "", out))
-}
-
-# integrals of tidygensel / selscan with map = "physical" (1 since tidygensel
-# uses Mb, as selscan's --pmap)
 MAP_SCALE <- as.numeric(Sys.getenv("MAP_SCALE", "1"))
+`%||%` <- function(a, b) if (is.null(a)) b else a
 
 # ----------------------------------------------------------- column mapping
 # For each statistic and phasing: the tidygensel columns matching selscan's
 # two integral columns and its score, and whether the integrals are scaled by
-# the genetic distance (so that --pmap needs the 1e6 rescaling).
+# the genetic distance (relevant to MAP_SCALE only).
 COLS <- list(
   ihs_phased = list(tg = c("ihh1", "ihh0", "ihs"), scaled = TRUE),
   ihs_unphased = list(tg = c("lr2", "lr0", "ihs"), scaled = FALSE),
@@ -71,27 +97,68 @@ COLS <- list(
   xpnsl_unphased = list(tg = c("sl_a", "sl_b", "xpnsl"), scaled = FALSE)
 )
 
-# What we expect of selscan v3 (see the header).
-EXPECT <- list(
+# What we expect of each selscan (see the header).
+EXPECT_V3 <- list(
   ihs_phased = "identical", nsl_phased = "same_loci",
   ihh12_phased = "identical", xpehh_phased = "identical",
   xpnsl_phased = "identical",
   ihs_unphased = "correlated", nsl_unphased = "correlated",
   xpehh_unphased = "correlated", xpnsl_unphased = "correlated"
 )
+EXPECT <- list(
+  # v3.0.1 with IMPUTE (--thap) input: the reference
+  selscan3_thap = EXPECT_V3,
+  # v3.0.1 with VCF input (the timing runs): the same, except that its VCF
+  # reader changes the phased XP results (it drops loci whose pooled allele
+  # count is exactly half the haplotypes, and the neighbouring integrals
+  # change), which its .hap/--thap input does not
+  selscan3 = utils::modifyList(EXPECT_V3, list(
+    xpehh_phased = "vcf_xp", xpnsl_phased = "vcf_xp"
+  )),
+  selscan203 = list(
+    ihs_phased = "identical_common", nsl_phased = "identical_common",
+    ihh12_phased = "identical_common", xpehh_phased = "identical_common",
+    xpnsl_phased = "identical_common", ihs_unphased = "identical_common",
+    nsl_unphased = "identical_common", xpehh_unphased = "identical_common",
+    xpnsl_unphased = "identical_common"
+  )
+)
 
 # ------------------------------------------------------------------ reading
-# Read a selscan .out file, keeping the printed strings as well as the values
-# (only the columns needed: these files have up to 6 M rows).
-read_selscan_out <- function(path, keep = NULL) {
-  if (has_dt) {
-    d <- data.table::fread(path, header = TRUE, colClasses = "character",
-      data.table = FALSE)
+read_tsv_chr <- function(path) {
+  d <- if (has_dt) {
+    data.table::fread(path, header = TRUE, colClasses = "character",
+      data.table = FALSE, check.names = FALSE)
   } else {
-    d <- utils::read.delim(path, colClasses = "character",
-      stringsAsFactors = FALSE)
+    utils::read.delim(path, colClasses = "character", stringsAsFactors = FALSE,
+      check.names = FALSE)
   }
   names(d) <- tolower(names(d))
+  d
+}
+
+# Read a selscan .out file, keeping the printed strings (only the columns
+# needed: these files have up to 6 M rows). selscan v3 writes a header (and a
+# chr column); v2.x writes iHS and nSL without a header ("id pos freq ihh1
+# ihh0 score") and XP and iHH12 with one but without chr.
+read_selscan_out <- function(path, keep = NULL, stat = NULL) {
+  first <- strsplit(readLines(path, n = 1L), "\t", fixed = TRUE)[[1]]
+  if (length(first) && tolower(first[1]) %in% c("id", "chr")) {
+    d <- read_tsv_chr(path)
+  } else {
+    if (is.null(stat)) stat <- sub("^.*\\.([a-z0-9]+)\\.out$", "\\1", basename(path))
+    nm <- c("id", "pos", "freq", "ihh1", "ihh0", stat)
+    d <- if (has_dt) {
+      data.table::fread(path, header = FALSE, colClasses = "character",
+        data.table = FALSE, col.names = nm[seq_along(first)])
+    } else {
+      utils::read.delim(path, header = FALSE, colClasses = "character",
+        col.names = nm[seq_along(first)], stringsAsFactors = FALSE)
+    }
+  }
+  if (!"freq" %in% names(d) && "p1" %in% names(d) && !"p2" %in% names(d)) {
+    d$freq <- d$p1 # v2 iHH12: "id pos p1 ihh12"
+  }
   if (!is.null(keep)) d <- d[, intersect(c("id", keep), names(d)), drop = FALSE]
   d
 }
@@ -108,14 +175,14 @@ selscan_cols <- function(stat) {
   )
 }
 
-# --------------------------------------------------------------- comparison
+# --------------------------------------------- 1. tidygensel against selscan
 compare_one <- function(out_file, rds_file, stat, phasing, map_mode = "genetic",
-                        detail_file = NULL) {
+                        ref = "selscan3", trunc = NA, detail_file = NULL) {
   key <- paste(stat, phasing, sep = "_")
   spec <- COLS[[key]]
   if (is.null(spec)) stop("no column mapping for ", key, call. = FALSE)
   sc <- selscan_cols(stat)
-  ss <- read_selscan_out(out_file, keep = sc)
+  ss <- read_selscan_out(out_file, keep = sc, stat = stat)
   tg <- readRDS(rds_file)
   if (!all(c("id", sc) %in% names(ss))) {
     stop("unexpected columns in ", out_file, ": ", paste(names(ss), collapse = ", "),
@@ -125,7 +192,7 @@ compare_one <- function(out_file, rds_file, stat, phasing, map_mode = "genetic",
   i <- match(ss$id, tg_ok$name)
   n_common <- sum(!is.na(i))
   res <- list(
-    stat = stat, phasing = phasing, map = map_mode,
+    ref = ref, stat = stat, phasing = phasing, map = map_mode, trunc = trunc,
     n_selscan = nrow(ss), n_tidygensel = nrow(tg_ok), n_common = n_common,
     n_only_selscan = sum(is.na(i)),
     n_only_tidygensel = nrow(tg_ok) - n_common
@@ -141,7 +208,6 @@ compare_one <- function(out_file, rds_file, stat, phasing, map_mode = "genetic",
     their_txt <- ss_c[[sc[j]]]
     their <- as.numeric(their_txt)
     ours <- as.numeric(tg_c[[spec$tg[j]]])
-    # the value columns (not the score) are scaled by the genetic distance
     is_score <- j == n_cols && n_cols > 1
     if (!is_score) their <- their * scale
     # "identical to the 6 digits selscan prints": format ours the way selscan
@@ -167,22 +233,19 @@ compare_one <- function(out_file, rds_file, stat, phasing, map_mode = "genetic",
   res$cor_spearman <- per_col[[score_col]]$cor_spearman
   res$max_rel_score <- per_col[[score_col]]$max_rel
   res$per_col <- per_col
-  expect <- EXPECT[[key]]
+  expect <- EXPECT[[ref]][[key]] %||% "correlated"
   res$expected <- expect
   res$verdict <- verdict(res, expect)
-  # the aligned values, for a closer look: a sample normally, everything when
-  # the comparison did not meet the expectation (these files can be large, so
-  # only the columns compared are kept)
   if (!is.null(detail_file) && nrow(ss_c)) {
     failed <- grepl("^FAILURE", res$verdict)
-    i <- if (failed || nrow(ss_c) <= 5000) {
+    k <- if (failed || nrow(ss_c) <= 5000) {
       seq_len(nrow(ss_c))
     } else {
       sort(sample.int(nrow(ss_c), 5000))
     }
     saveRDS(list(summary = res, complete = failed || nrow(ss_c) <= 5000,
-      selscan = ss_c[i, , drop = FALSE],
-      tidygensel = tg_c[i, c("name", spec$tg), drop = FALSE]),
+      selscan = ss_c[k, , drop = FALSE],
+      tidygensel = tg_c[k, c("name", spec$tg), drop = FALSE]),
     detail_file, compress = FALSE)
   }
   res
@@ -191,88 +254,120 @@ compare_one <- function(out_file, rds_file, stat, phasing, map_mode = "genetic",
 verdict <- function(res, expect) {
   same_loci <- res$n_only_selscan == 0 && res$n_only_tidygensel == 0
   all_same <- isTRUE(res$frac_identical > 0.999)
+  # without --trunc-ok, v3 drops cores whose EHH decays exactly at the last
+  # locus of the chromosome (it checks the edge first): a few extra cores in
+  # tidygensel are expected
+  edge_ok <- identical(as.character(res$trunc), "0") && res$n_only_selscan == 0 &&
+    res$n_only_tidygensel <= max(10, 5e-4 * res$n_selscan)
   switch(expect,
-    identical = if (same_loci && all_same) "OK (identical)" else
+    identical = if (all_same && (same_loci || edge_ok)) {
+      if (same_loci) "OK (identical)" else
+        sprintf("OK (identical; %d more cores at the edges, expected without --trunc-ok)",
+          res$n_only_tidygensel)
+    } else {
       sprintf("FAILURE (expected identical: %s, %.4f identical)",
-        if (same_loci) "same loci" else "different loci", res$frac_identical),
-    same_loci = if (same_loci) {
+        if (same_loci) "same loci" else sprintf("%d only in selscan, %d only in tidygensel",
+          res$n_only_selscan, res$n_only_tidygensel), res$frac_identical)
+    },
+    same_loci = if (same_loci || edge_ok) {
       sprintf("OK (same loci, values differ as expected, cor %.4f)", res$cor)
     } else {
       sprintf("FAILURE (expected the same loci: %d only in selscan, %d only in tidygensel)",
         res$n_only_selscan, res$n_only_tidygensel)
     },
-    correlated = sprintf("OK (known v3 difference, cor %.4f, %.1f%% identical)",
+    identical_common = if (isTRUE(res$frac_identical > 0.97)) {
+      sprintf("OK (%.2f%% of common loci identical; %d only in selscan, %d only in tidygensel)",
+        100 * res$frac_identical, res$n_only_selscan, res$n_only_tidygensel)
+    } else {
+      sprintf("FAILURE (expected identical values on common loci, %.2f%%)",
+        100 * res$frac_identical)
+    },
+    correlated = sprintf("OK (known difference, cor %.4f, %.1f%% identical)",
       res$cor, 100 * res$frac_identical),
+    vcf_xp = sprintf(paste0("OK (selscan's VCF input differs from its --thap input: ",
+      "%d only in tidygensel, %.1f%% identical, cor %.4f)"),
+      res$n_only_tidygensel, 100 * res$frac_identical, res$cor),
     sprintf("cor %.4f", res$cor)
   )
 }
 
 format_row <- function(r) {
-  sprintf(paste0("%-10s %-9s %-9s selscan %8d, tidygensel %8d, common %8d ",
+  sprintf(paste0("%-10s %-10s %-6s %-9s tr%s selscan %8d, tidygensel %8d, common %8d ",
     "| identical %7.3f%% | cor %.5f (rho %.5f) | %s"),
-    r$dataset %||% "", r$stat, r$phasing, r$n_selscan, r$n_tidygensel,
-    r$n_common, 100 * r$frac_identical, r$cor, r$cor_spearman, r$verdict)
+    r$ref, r$dataset %||% "", r$stat, r$phasing, r$trunc %||% "?", r$n_selscan,
+    r$n_tidygensel, r$n_common, 100 * r$frac_identical, r$cor, r$cor_spearman,
+    r$verdict)
 }
-`%||%` <- function(a, b) if (is.null(a)) b else a
 
-# ---------------------------------------------------------------- the driver
-# Pair every selscan output in $RES_DIR/selscan with the tidygensel .rds of
-# the same (dataset, statistic, phasing); the thread count does not change the
-# results (tidygensel's tests check that), so the 1 thread run is compared.
-driver <- function(cfg) {
-  ss_dir <- file.path(cfg$RES_DIR, "selscan")
-  tg_dir <- file.path(cfg$RES_DIR, "tidygensel")
-  files <- list.files(ss_dir, pattern = "\\.out$", full.names = TRUE)
-  files <- files[!grepl("^scratch\\.", basename(files))]
+# Parse a run tag: <dataset>.<stat>.<phasing>.tr<0|1>.t<threads>
+parse_tag <- function(tag) {
+  p <- strsplit(tag, ".", fixed = TRUE)[[1]]
+  if (length(p) != 5 || !grepl("^tr[01]$", p[4]) || !grepl("^t[0-9]+$", p[5])) {
+    return(NULL)
+  }
+  list(dataset = p[1], stat = p[2], phasing = p[3], trunc = sub("^tr", "", p[4]),
+    threads = sub("^t", "", p[5]))
+}
+
+# The output of a tool for (dataset, stat, phasing, trunc), any thread count
+# (the results do not depend on it); NULL if there is none.
+find_output <- function(cfg, tool, dataset, stat, phasing, trunc) {
+  ext <- switch(tool,
+    tidygensel = ".rds", rehh = ".rds", hapbin = ".out",
+    paste0(".", stat, ".out")
+  )
+  stem <- gsub(".", "\\.", sprintf("%s.%s.%s.tr%s.t", dataset, stat, phasing, trunc),
+    fixed = TRUE)
+  f <- list.files(out_dir_of(cfg, tool), full.names = TRUE,
+    pattern = paste0("^", stem, "[0-9]+", gsub(".", "\\.", ext, fixed = TRUE), "$"))
+  if (length(f)) f[1] else NULL
+}
+
+driver_pairwise <- function(cfg) {
+  refs <- c("selscan3_thap", "selscan3", "selscan203")
   rows <- list()
-  for (f in files) {
-    # <dataset>.<stat>.<phasing>.t<threads>.<stat>.out
-    base <- sub("\\.out$", "", basename(f))
-    parts <- strsplit(base, ".", fixed = TRUE)[[1]]
-    if (length(parts) < 5) next
-    stat <- parts[length(parts)]
-    tag <- paste(parts[-length(parts)], collapse = ".")
-    dataset <- parts[1]
-    phasing <- parts[length(parts) - 2]
-    rds <- file.path(tg_dir, paste0(tag, ".rds"))
-    if (!file.exists(rds)) {
-      # 06_run_tidygensel.R keeps the full result of one thread count only
-      # (the results do not depend on it): fall back to whichever is there
-      alt <- list.files(tg_dir, full.names = TRUE, pattern = paste0(
-        "^", gsub(".", "\\.", paste(parts[1:(length(parts) - 2)],
-          collapse = "."), fixed = TRUE), "\\.t[0-9]+\\.rds$"))
-      if (!length(alt)) {
-        message("no tidygensel output for ", tag, " (skipping)")
+  for (ref in refs) {
+    files <- list.files(out_dir_of(cfg, ref), pattern = "\\.out$", full.names = TRUE)
+    files <- files[!grepl("^scratch\\.", basename(files))]
+    seen <- character(0)
+    for (f in files) {
+      # <tag>.<stat>.out
+      base <- sub("\\.[a-z0-9]+\\.out$", "", basename(f))
+      tg <- parse_tag(base)
+      if (is.null(tg)) next
+      key <- paste(tg$dataset, tg$stat, tg$phasing, tg$trunc)
+      if (key %in% seen) next # one thread count is enough
+      seen <- c(seen, key)
+      rds <- find_output(cfg, "tidygensel", tg$dataset, tg$stat, tg$phasing, tg$trunc)
+      if (is.null(rds)) {
+        message("no tidygensel output for ", base, " (skipping)")
         next
       }
-      rds <- alt[1]
+      r <- compare_one(f, rds, tg$stat, tg$phasing, cfg$MAP_MODE, ref, tg$trunc,
+        detail_file = file.path(cfg$RES_DIR, "accuracy",
+          paste0(ref, ".", base, ".detail.rds")))
+      r$dataset <- tg$dataset
+      rows[[length(rows) + 1]] <- r
+      cat(format_row(r), "\n")
     }
-    r <- compare_one(f, rds, stat, phasing, cfg$MAP_MODE,
-      detail_file = file.path(cfg$RES_DIR, "accuracy",
-        paste0(tag, ".detail.rds")))
-    r$dataset <- dataset
-    r$threads <- sub("^t", "", parts[length(parts) - 1])
-    rows[[length(rows) + 1]] <- r
-    cat(format_row(r), "\n")
   }
   if (!length(rows)) {
-    message("nothing to compare")
+    message("nothing to compare (pairwise)")
     return(invisible(NULL))
   }
   flat <- do.call(rbind, lapply(rows, function(r) {
-    data.frame(dataset = r$dataset, stat = r$stat, phasing = r$phasing,
-      map = r$map, threads = r$threads, n_selscan = r$n_selscan,
-      n_tidygensel = r$n_tidygensel, n_common = r$n_common,
-      n_only_selscan = r$n_only_selscan,
-      n_only_tidygensel = r$n_only_tidygensel,
-      n_identical = r$n_identical, frac_identical = r$frac_identical,
-      cor = r$cor, cor_spearman = r$cor_spearman,
-      max_rel_score = r$max_rel_score, expected = r$expected,
-      verdict = r$verdict, stringsAsFactors = FALSE)
+    data.frame(ref = r$ref, dataset = r$dataset, stat = r$stat,
+      phasing = r$phasing, trunc_ok = r$trunc, map = r$map,
+      n_selscan = r$n_selscan, n_tidygensel = r$n_tidygensel,
+      n_common = r$n_common, n_only_selscan = r$n_only_selscan,
+      n_only_tidygensel = r$n_only_tidygensel, n_identical = r$n_identical,
+      frac_identical = r$frac_identical, cor = r$cor,
+      cor_spearman = r$cor_spearman, max_rel_score = r$max_rel_score,
+      expected = r$expected, verdict = r$verdict, stringsAsFactors = FALSE)
   }))
   out <- file.path(cfg$RES_DIR, "accuracy.tsv")
   utils::write.table(flat, out, sep = "\t", quote = FALSE, row.names = FALSE)
-  message("accuracy table written to ", out)
+  message("pairwise accuracy written to ", out)
   bad <- grepl("^FAILURE", flat$verdict)
   if (any(bad)) {
     message(sum(bad), " comparison(s) did not meet the expectation:")
@@ -281,19 +376,169 @@ driver <- function(cfg) {
   invisible(flat)
 }
 
+# -------------------------------------------------- 2. all tools, iHS / XP-EHH
+# One tool's scores on a common scale: data frame name, freq (ALT, may be NA),
+# score (unstandardised, common convention), native_std (or NA).
+common_scores <- function(tool, file, stat) {
+  if (grepl("^selscan", tool)) {
+    d <- read_selscan_out(file, stat = stat)
+    if (stat == "ihs") {
+      return(data.frame(name = d$id, freq = as.numeric(d$freq),
+        score = as.numeric(d$ihs), native_std = NA_real_))
+    }
+    return(data.frame(name = d$id, freq = NA_real_,
+      score = as.numeric(d$xpehh), native_std = NA_real_))
+  }
+  if (tool == "tidygensel") {
+    d <- readRDS(file)
+    d <- d[!is.na(d$status) & d$status == "ok", , drop = FALSE]
+    if (stat == "ihs") {
+      return(data.frame(name = d$name, freq = d$freq, score = d$ihs,
+        native_std = d$ihs_std))
+    }
+    return(data.frame(name = d$name, freq = NA_real_, score = d$xpehh,
+      native_std = d$xpehh_std))
+  }
+  if (tool == "rehh") {
+    d <- readRDS(file)
+    # rehh: ln(REF/ALT) for iHS, ln(a/b) for XP-EHH; common: log10(ALT/REF),
+    # log10(a/b). Its standardised iHS has the same orientation as its
+    # unstandardised one, so it is flipped too.
+    if (stat == "ihs") {
+      return(data.frame(name = d$name, freq = d$freq,
+        score = -d$score_unstd / log(10), native_std = -d$score_std))
+    }
+    return(data.frame(name = d$name, freq = NA_real_,
+      score = d$score_unstd / log(10), native_std = d$score_std))
+  }
+  if (tool == "hapbin") {
+    d <- read_tsv_chr(file)
+    id <- d[[intersect(c("location", "id"), names(d))[1]]]
+    if (stat == "ihs") {
+      # ihsbin: iHS = ln(iHH_0 / iHH_1), 0 = REF, 1 = ALT
+      return(data.frame(name = id, freq = NA_real_,
+        score = log10(as.numeric(d$ihh_1) / as.numeric(d$ihh_0)),
+        native_std = -as.numeric(d[["std ihs"]])))
+    }
+    return(data.frame(name = id, freq = NA_real_,
+      score = log10(as.numeric(d$ihh_a1) / as.numeric(d$ihh_b1)),
+      native_std = if ("std xpehh" %in% names(d)) as.numeric(d[["std xpehh"]]) else NA_real_))
+  }
+  stop("unknown tool ", tool, call. = FALSE)
+}
+
+# The common standardisation: 100 bins of ALT frequency (selscan norm,
+# tidygensel standardise_by_freq), sample sd, bins with < 20 loci give NA;
+# genome-wide if there are no frequencies (XP-EHH).
+std_common <- function(score, freq, n_bins = 100, min_n = 20) {
+  if (all(is.na(freq))) {
+    return((score - mean(score, na.rm = TRUE)) / stats::sd(score, na.rm = TRUE))
+  }
+  bin <- pmin(floor(freq * n_bins), n_bins - 1)
+  out <- rep(NA_real_, length(score))
+  for (b in unique(bin[!is.na(bin)])) {
+    k <- which(bin == b & is.finite(score))
+    if (length(k) >= min_n) {
+      out[k] <- (score[k] - mean(score[k])) / stats::sd(score[k])
+    }
+  }
+  out
+}
+
+driver_crosstool <- function(cfg) {
+  tools <- c("selscan21", "selscan3", "selscan3_thap", "tidygensel", "rehh", "hapbin")
+  # every (dataset, iHS/XP-EHH, phasing) that some tool produced
+  cells <- list()
+  for (tool in tools) {
+    f <- list.files(out_dir_of(cfg, tool), full.names = FALSE)
+    f <- f[!grepl("^scratch\\.", f)]
+    for (x in f) {
+      tg <- parse_tag(sub("(\\.[a-z0-9]+)?\\.(out|rds)$", "", x))
+      if (!is.null(tg) && tg$stat %in% c("ihs", "xpehh")) {
+        cells[[paste(tg$dataset, tg$stat, tg$phasing)]] <- tg
+      }
+    }
+  }
+  rows <- list()
+  for (cell in cells) {
+    sc <- list()
+    for (tool in tools) {
+      # the timing runs: --trunc-ok as configured; hapbin has no such option
+      tr <- if (tool == "hapbin") "0" else cfg$P_TRUNC_OK
+      f <- find_output(cfg, tool, cell$dataset, cell$stat, cell$phasing, tr)
+      if (!is.null(f)) sc[[tool]] <- common_scores(tool, f, cell$stat)
+    }
+    if (length(sc) < 2) next
+    # ALT frequencies, from the first tool that reports them exactly
+    freq_ref <- NULL
+    for (tool in c("tidygensel", "selscan3", "selscan21", "rehh")) {
+      if (!is.null(sc[[tool]]) && !all(is.na(sc[[tool]]$freq))) {
+        freq_ref <- sc[[tool]][, c("name", "freq")]
+        break
+      }
+    }
+    for (tool in names(sc)) {
+      d <- sc[[tool]]
+      if (!is.null(freq_ref) && cell$stat == "ihs") {
+        d$freq <- freq_ref$freq[match(d$name, freq_ref$name)]
+      }
+      d$std <- std_common(d$score, d$freq)
+      sc[[tool]] <- d
+    }
+    pairs <- utils::combn(names(sc), 2)
+    for (k in seq_len(ncol(pairs))) {
+      a <- sc[[pairs[1, k]]]
+      b <- sc[[pairs[2, k]]]
+      m <- match(a$name, b$name)
+      ok <- !is.na(m)
+      cor2 <- function(x, y, method = "pearson") {
+        keep <- is.finite(x) & is.finite(y)
+        if (sum(keep) < 3) return(NA_real_)
+        stats::cor(x[keep], y[keep], method = method)
+      }
+      for (measure in c("unstandardised", "standardised_common", "standardised_native")) {
+        x <- switch(measure, unstandardised = a$score[ok],
+          standardised_common = a$std[ok], standardised_native = a$native_std[ok])
+        y <- switch(measure, unstandardised = b$score[m[ok]],
+          standardised_common = b$std[m[ok]], standardised_native = b$native_std[m[ok]])
+        rows[[length(rows) + 1]] <- data.frame(
+          dataset = cell$dataset, stat = cell$stat, phasing = cell$phasing,
+          measure = measure, tool_a = pairs[1, k], tool_b = pairs[2, k],
+          n_a = nrow(a), n_b = nrow(b),
+          n_common = sum(is.finite(x) & is.finite(y)),
+          pearson = cor2(x, y), spearman = cor2(x, y, "spearman"),
+          stringsAsFactors = FALSE)
+      }
+    }
+  }
+  if (!length(rows)) {
+    message("nothing to compare (cross-tool)")
+    return(invisible(NULL))
+  }
+  flat <- do.call(rbind, rows)
+  out <- file.path(cfg$RES_DIR, "accuracy_crosstool.tsv")
+  utils::write.table(flat, out, sep = "\t", quote = FALSE, row.names = FALSE)
+  shown <- flat[flat$measure != "standardised_native" | is.finite(flat$pearson), ]
+  print(shown[, c("dataset", "stat", "phasing", "measure", "tool_a", "tool_b",
+    "n_common", "pearson", "spearman")], row.names = FALSE, digits = 4)
+  message("cross-tool accuracy written to ", out)
+  invisible(flat)
+}
+
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 4) {
   r <- compare_one(args[1], args[2], args[3], args[4],
-    if (length(args) >= 5) args[5] else "genetic")
+    if (length(args) >= 5) args[5] else "genetic",
+    if (length(args) >= 6) args[6] else "selscan3")
   r$dataset <- basename(args[1])
   cat(format_row(r), "\n")
-  str(r$per_col)
 } else if (!length(args)) {
   cfg <- read_config()
   dir.create(file.path(cfg$RES_DIR, "accuracy"), showWarnings = FALSE,
     recursive = TRUE)
-  driver(cfg)
+  driver_pairwise(cfg)
+  driver_crosstool(cfg)
 } else {
-  stop("usage: 07_compare_outputs.R [<selscan.out> <tidygensel.rds> <stat> <phasing> [map]]",
+  stop("usage: 07_compare_outputs.R [<selscan.out> <tidygensel.rds> <stat> <phasing> [map] [ref]]",
     call. = FALSE)
 }
