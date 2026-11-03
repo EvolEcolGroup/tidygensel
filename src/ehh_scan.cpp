@@ -269,6 +269,117 @@ static void edge_events(const int* len, int m, int t_cap, int* st_idx,
 }
 
 /******************************************************************************/
+// The three curves of a cross-population core (pooled, population 0 and
+// population 1) in a single stack pass over the pooled sorted order. The
+// pairs attributed to edge j (popped by edge k, with the edge below it in
+// the stack at index L) are the pairs of an item in [L, j - 1] and an item
+// in [j, k - 1]; among them, (c1[j] - c1[L]) * (c1[k] - c1[j]) are pairs of
+// haplotypes of population 1, where c1[i] is the number of haplotypes of
+// population 1 among the first i items (and similarly for population 0).
+// Each pair of haplotypes of a population is thus attributed to its
+// rightmost minimal pooled edge, whose length is the match length of the
+// pair, so that the weight of each offset is the same as with the sorted
+// list of the haplotypes of that population alone.
+
+struct EventAccumulator3 {
+  std::vector<int64_t> wsum[3]; // pooled, population 0, population 1
+  std::vector<uint64_t> bits;   // offsets with a weight (in any curve)
+  size_t lo, hi;                // range of words of bits that can be non-zero
+
+  // offsets will be in 0..max_offset
+  void init(int max_offset) {
+    for (int c = 0; c < 3; c++) wsum[c].assign(max_offset + 1, 0);
+    bits.assign(max_offset / 64 + 1, 0);
+    lo = bits.size();
+    hi = 0;
+  }
+
+  // move the events into the three step functions (a curve only gets the
+  // offsets where its weight is not zero), and reset
+  void extract(PairCurve* cv) {
+    for (int c = 0; c < 3; c++) {
+      cv[c].tc.clear();
+      cv[c].wc.clear();
+    }
+    for (size_t k = lo; k <= hi && k < bits.size(); k++) {
+      uint64_t b = bits[k];
+      bits[k] = 0;
+      while (b) {
+        int t = static_cast<int>(k << 6) + __builtin_ctzll(b);
+        b &= b - 1;
+        for (int c = 0; c < 3; c++) {
+          int64_t w = wsum[c][t];
+          if (w != 0) {
+            cv[c].tc.push_back(t);
+            cv[c].wc.push_back(static_cast<double>(w));
+            wsum[c][t] = 0;
+          }
+        }
+      }
+    }
+    lo = bits.size();
+    hi = 0;
+  }
+};
+
+// as edge_events(), for the pooled sorted order of m items, with c1 (m + 1
+// values) the cumulative number of haplotypes of population 1; P0 gets the
+// pairs of each curve
+static void edge_events_xp(const int* len, const int* c1, int m, int t_cap,
+                           int* st_idx, int* st_len, EventAccumulator3& acc,
+                           double* P0) {
+  int64_t* ws_pool = acc.wsum[0].data();
+  int64_t* ws_0 = acc.wsum[1].data();
+  int64_t* ws_1 = acc.wsum[2].data();
+  uint64_t* bits = acc.bits.data();
+  size_t lo = acc.lo, hi = acc.hi;
+  int64_t p_pool = 0, p_0 = 0, p_1 = 0;
+  st_idx[0] = 0;
+  st_len[0] = std::numeric_limits<int>::min();
+  int sp = 1;
+  const int l_end = std::numeric_limits<int>::min() + 1;
+  for (int k = 1; k <= m; k++) {
+    int lk = (k < m) ? len[k] : l_end;
+    while (st_len[sp - 1] >= lk) {
+      --sp;
+      int lj = st_len[sp];
+      if (lj >= 0) {
+        int j = st_idx[sp];
+        int L = st_idx[sp - 1];
+        int n_l = j - L, n_r = k - j;
+        int l1 = c1[j] - c1[L], r1 = c1[k] - c1[j];
+        int64_t w = static_cast<int64_t>(n_l) * n_r;
+        int64_t w0 = static_cast<int64_t>(n_l - l1) * (n_r - r1);
+        int64_t w1 = static_cast<int64_t>(l1) * r1;
+        p_pool += w;
+        p_0 += w0;
+        p_1 += w1;
+        if (lj < t_cap) {
+          int t = lj + 1;
+          ws_pool[t] += w;
+          ws_0[t] += w0;
+          ws_1[t] += w1;
+          size_t kw = static_cast<size_t>(t) >> 6;
+          bits[kw] |= static_cast<uint64_t>(1) << (t & 63);
+          lo = std::min(lo, kw);
+          hi = std::max(hi, kw);
+        }
+      }
+    }
+    if (k < m) {
+      st_idx[sp] = k;
+      st_len[sp] = lk;
+      sp++;
+    }
+  }
+  acc.lo = lo;
+  acc.hi = hi;
+  P0[0] += static_cast<double>(p_pool);
+  P0[1] += static_cast<double>(p_0);
+  P0[2] += static_cast<double>(p_1);
+}
+
+/******************************************************************************/
 // Geometry of one sweep: positions and distances in processing order
 
 struct SweepGeometry {
@@ -593,19 +704,22 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int m_pop[2] = {0, 0};
   for (int h = 0; h < M; h++) m_pop[hap_pop[h]]++;
 
-  std::vector<int> len(M), sub_len[2];
-  sub_len[0].resize(M);
-  sub_len[1].resize(M);
+  std::vector<int> len(M), c1(M + 1);
   std::vector<int> st_idx(M + 1), st_len(M + 1);
-  EventAccumulator acc;
+  EventAccumulator3 acc;
   acc.init(n);
-  PairCurve cv_pool, cv_pop[2];
-  cv_pool.tc.reserve(M);
-  cv_pool.wc.reserve(M);
-  for (int k = 0; k < 2; k++) {
-    cv_pop[k].tc.reserve(M);
-    cv_pop[k].wc.reserve(M);
+  // pooled curve and curves of each population
+  PairCurve cvs[3];
+  PairCurve& cv_pool = cvs[0];
+  PairCurve* cv_pop = cvs + 1;
+  for (int c = 0; c < 3; c++) {
+    cvs[c].tc.reserve(M);
+    cvs[c].wc.reserve(M);
+    cvs[c].alt = p.alt;
   }
+  cv_pool.m = M;
+  cv_pop[0].m = m_pop[0];
+  cv_pop[1].m = m_pop[1];
 
   for (int r = 0; r < n; r++) {
     int s = forward ? r : n - 1 - r;
@@ -629,38 +743,21 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
-    for (int i = 1; i < M; i++) len[i] = q - pb.d[i];
-    len[0] = -1;
-
-    // pooled curve
-    cv_pool.P0 = 0;
-    cv_pool.m = M;
-    cv_pool.alt = p.alt;
-    edge_events(len.data(), M, t_cap, st_idx.data(), st_len.data(), acc,
-                cv_pool.P0);
-    acc.extract(cv_pool);
-
-    // curves of each population: the match length between consecutive
-    // haplotypes of a population is the minimum of the pooled match lengths
-    // between them
-    for (int k = 0; k < 2; k++) {
-      int mk = 0;
-      int runmin = T_INF;
-      for (int i = 0; i < M; i++) {
-        if (i > 0) runmin = std::min(runmin, len[i]);
-        if (hap_pop[pb.a[i]] == k) {
-          sub_len[k][mk] = (mk == 0) ? -1 : runmin;
-          mk++;
-          runmin = T_INF;
-        }
-      }
-      cv_pop[k].P0 = 0;
-      cv_pop[k].m = mk;
-      cv_pop[k].alt = p.alt;
-      edge_events(sub_len[k].data(), mk, t_cap, st_idx.data(), st_len.data(),
-                  acc, cv_pop[k].P0);
-      acc.extract(cv_pop[k]);
+    // match lengths of adjacent haplotypes in the pooled sorted order, and
+    // cumulative counts of haplotypes of population 1
+    const int* ap = pb.a.data();
+    const int* dp = pb.d.data();
+    c1[0] = 0;
+    for (int i = 0; i < M; i++) {
+      len[i] = q - dp[i];
+      c1[i + 1] = c1[i] + hap_pop[ap[i]];
     }
+    len[0] = -1;
+    double P0[3] = {0, 0, 0};
+    edge_events_xp(len.data(), c1.data(), M, t_cap, st_idx.data(),
+                   st_len.data(), acc, P0);
+    acc.extract(cvs);
+    for (int c = 0; c < 3; c++) cvs[c].P0 = P0[c];
 
     int* status = task.status + dir * n;
     int base_col = dir * n_val;
