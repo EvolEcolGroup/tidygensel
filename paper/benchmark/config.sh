@@ -42,7 +42,7 @@ SELSCAN3_VERSION=3.0.1
 # The selscan 2.1 paper's Data Availability statement says v2.1.1 was used;
 # the user asked for the tag v2.1. v2.1.1 fixes MAF edge cases, low minor
 # allele counts, and XP-EHH ignoring the genetic map (plan.md, open question).
-SELSCAN21_TAG=${SELSCAN21_TAG:-v2.1}
+SELSCAN21_TAG=${SELSCAN21_TAG:-v2.1.1}  # the version named in the Data Availability statement of Rahman et al. (2025)
 SELSCAN21=${SELSCAN21:-$BENCH_WORK/bin/selscan-${SELSCAN21_TAG#v}}
 RUN_SELSCAN203=${RUN_SELSCAN203:-0}
 SELSCAN203=${SELSCAN203:-$BENCH_WORK/bin/selscan-2.0.3}

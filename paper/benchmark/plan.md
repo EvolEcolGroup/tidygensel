@@ -8,7 +8,7 @@ Figure 3. The tools timed, side by side in every table:
 
 | tool | version | why |
 |---|---|---|
-| selscan | **v2.1** (git tag `v2.1`, built from source) | the version of the paper: our numbers for it calibrate our hardware against theirs |
+| selscan | **v2.1.1** (git tag `v2.1.1`, built from source; the version named in the paper's Data Availability statement) | the version of the paper: our numbers for it calibrate our hardware against theirs |
 | selscan | **v3.0.1** (release binary) | the latest release, what a user would run today; also the accuracy reference |
 | tidygensel | the commit under test (installed, -O2) | |
 | rehh | 3.x from CRAN (3.2.3 at the time of writing) | the paper's "rehh2"; the natural comparison for an R audience |
@@ -276,7 +276,7 @@ cell it does not implement.
 | tool | how | tested here |
 |---|---|---|
 | selscan v3.0.1 | release binary, `01_download.sh selscan` | yes (the accuracy runs on the example data) |
-| selscan v2.1 | `01b_build_tools.sh selscan21`: source tarball of the git tag (`SELSCAN21_TAG`, default `v2.1`), `make -f Makefile_linux selscan` (-O3, its own flags), smoke test on its `example/` data | **yes**: builds in about 1 minute (`nice -n 19`, `-j1`) and scores 4,781 loci of `example.hap` (v3.0.1: 4,782) |
+| selscan v2.1 | `01b_build_tools.sh selscan21`: source tarball of the git tag (`SELSCAN21_TAG`, default `v2.1.1`), `make -f Makefile_linux selscan` (-O3, its own flags), smoke test on its `example/` data | **yes**: builds in about 1 minute (`nice -n 19`, `-j1`) and scores 4,781 loci of `example.hap` (v3.0.1: 4,782) |
 | selscan v2.0.3 | the same, `01b_build_tools.sh selscan203` (`Makefile.lin`), only if `RUN_SELSCAN203=1` | no |
 | hapbin v1.3.0 | bioconda (`environment.yml`); otherwise `01b_build_tools.sh hapbin` builds the source tarball of the tag with CMake (OpenMP, MPI off, its default `-march=native`) | **yes**: builds in 17 s, `ihsbin` and `xpehhbin` run on selscan's example data |
 | rehh | CRAN, `install.packages("rehh")` (3.2.3); `01b_build_tools.sh rehh` checks it, and installs it with `INSTALL_REHH=1` | **yes**: 3.2.3 installed in a scratch library, every rehh run of the test pipeline |
@@ -293,8 +293,9 @@ release notes list fixes that matter here: MAF cut-off edge cases ("improving
 agreement with v2.0"), low minor allele counts (zero and infinite iHS/nSL),
 the nSL distance cutoff in multi-parameter mode, and "XPEHH now uses genetic
 distance from map files instead of defaulting to physical distance", i.e. in
-v2.1 XP-EHH ignores `--map`. We build the tag `v2.1` as asked; switching is
-`SELSCAN21_TAG=v2.1.1` (open question Q16).
+v2.1 XP-EHH ignores `--map`. We therefore build the tag `v2.1.1` by default
+(the paper's version); `SELSCAN21_TAG=v2.1` builds the original v2.1 release
+(Q16, resolved).
 
 ### 4.4 rehh (`05c_run_rehh.R`)
 

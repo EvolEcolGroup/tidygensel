@@ -6,7 +6,7 @@
 #   what: selscan21 | selscan203 | hapbin | rehh | all (default: everything
 #         the configuration uses)
 #
-#   selscan21   selscan v2.1 (git tag $SELSCAN21_TAG, default v2.1, the version
+#   selscan21   selscan v2.1 (git tag $SELSCAN21_TAG, default v2.1.1, the version
 #               of the selscan 2.1 paper), built from the source tarball of the
 #               tag with its own Makefile (-O3), into $BENCH_WORK/bin/selscan-2.1.
 #               Used for TIMING.
