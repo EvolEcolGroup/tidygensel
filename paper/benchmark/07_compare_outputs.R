@@ -29,11 +29,11 @@
 # and is not is reported as a FAILURE, while a known difference is not.
 #
 # Map modes. With MAP_MODE=physical the benchmark runs selscan with --pmap,
-# which uses the position *in Mb* as the genetic position, while tidygensel's
-# map = "physical" uses the position in bp. The integrated values (ihh1, ihh0,
-# ihh_a, ihh_b, ihh12) therefore differ by exactly 1e6, which this script
-# undoes before comparing; the scores (log ratios) are unaffected. nSL and
-# XP-nSL use a distance of 1 per locus in both and need no rescaling.
+# which uses the position *in Mb* as the genetic position; tidygensel's
+# map = "physical" does the same (since commit "Use physical positions in Mb
+# with map = "physical""), so no rescaling is needed. `MAP_SCALE` below
+# can be set to 1e6 to compare with outputs of older tidygensel versions,
+# which used positions in bp.
 
 suppressWarnings(suppressMessages({
   has_dt <- requireNamespace("data.table", quietly = TRUE)
@@ -50,6 +50,10 @@ read_config <- function() {
     stdout = TRUE)
   setNames(as.list(sub("^[^=]*=", "", out)), sub("=.*$", "", out))
 }
+
+# integrals of tidygensel / selscan with map = "physical" (1 since tidygensel
+# uses Mb, as selscan's --pmap)
+MAP_SCALE <- as.numeric(Sys.getenv("MAP_SCALE", "1"))
 
 # ----------------------------------------------------------- column mapping
 # For each statistic and phasing: the tidygensel columns matching selscan's
@@ -129,7 +133,7 @@ compare_one <- function(out_file, rds_file, stat, phasing, map_mode = "genetic",
   keep <- !is.na(i)
   ss_c <- ss[keep, , drop = FALSE]
   tg_c <- tg_ok[i[keep], , drop = FALSE]
-  scale <- if (map_mode == "physical" && spec$scaled) 1e6 else 1
+  scale <- if (map_mode == "physical" && spec$scaled) MAP_SCALE else 1
   n_cols <- length(spec$tg)
   exact <- rep(TRUE, nrow(ss_c))
   per_col <- list()

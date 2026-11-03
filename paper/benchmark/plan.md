@@ -147,11 +147,10 @@ The benchmark supports both:
   `06_run_tidygensel.R` into the `genetic_dist` column, so the two integrate
   over *exactly* the same distances.
 * `MAP_MODE=physical`: selscan `--pmap` and tidygensel `map = "physical"`,
-  reproducing the paper's command lines. **Caution:** with `--pmap` selscan
-  uses position/10^6 as the genetic position while tidygensel uses the
-  position in bp, so the integrals (`ihh1`, `ihh0`, `ihh_a`, `ihh_b`,
-  `ihh12`) differ by exactly 10^6 and the scores, being ratios, do not.
-  `07_compare_outputs.R` undoes this before comparing.
+  reproducing the paper's command lines. With `--pmap` selscan uses
+  position/10^6 as the genetic position, and so does tidygensel with
+  `map = "physical"` (earlier versions used bp, giving integrals 10^6 larger;
+  `07_compare_outputs.R` can rescale them with `MAP_SCALE=1e6`).
 
 ### 2.4 Simulations (`04_simulate.py`, msprime)
 
