@@ -185,7 +185,7 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
     if (any(cnt[retained, 4] > 0)) {
       grp <- names(rows_list)[k]
       stop(sum(cnt[retained, 4] > 0), " of the loci used ",
-        if (!is.na(grp)) paste0("in group ", grp, " "),
+        if (dplyr::is_grouped_df(.x)) paste0("in group ", grp, " "),
         "have missing genotypes; EHH-based statistics require complete ",
         "data (remove loci with missing data, e.g. with ",
         "select_loci_if(loci_missingness(genotypes) == 0), or impute them)",
@@ -222,7 +222,7 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
       phased = phased, n_bins = n_bins, detailed = detailed
     )
   }
-  .bind_groups(out, names(rows_list))
+  .bind_groups(out, names(rows_list), dplyr::is_grouped_df(.x))
 }
 
 # build the output tibble of a single population scan
@@ -277,8 +277,8 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
 }
 
 # bind the results of each group (adding a group column if grouped)
-.bind_groups <- function(out, groups) {
-  if (length(out) == 1 && is.na(groups[1])) {
+.bind_groups <- function(out, groups, grouped) {
+  if (!grouped) {
     return(out[[1]])
   }
   for (k in seq_along(out)) {

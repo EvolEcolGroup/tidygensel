@@ -111,3 +111,20 @@ test_that("ehh_decay finds the focal locus by name or whole index", {
   expect_error(ehh_decay(x, locus = 1e10, window = 1e4), "not found")
   expect_error(ehh_decay(x, locus = NA, window = 1e4), "not found")
 })
+
+test_that("grouped input always gives a group column", {
+  H <- sim_haplotypes(20, 50, seed = 17)
+  loci <- sim_loci(50, seed = 18)
+  x <- sim_phased_gt(H, loci)
+  # a single group whose key is NA used to be taken as ungrouped input
+  x$population <- NA_character_
+  xg <- dplyr::group_by(x, population)
+  ihs <- loci_ihs(xg)
+  expect_identical(names(ihs)[1], "group")
+  expect_true(all(is.na(ihs$group)))
+  expect_identical(ihs[-1], loci_ihs(x))
+  d <- ehh_decay(xg, locus = 25, window = 1e4)
+  expect_identical(d[-1], ehh_decay(x, locus = 25, window = 1e4))
+  # and ungrouped input has no group column
+  expect_false("group" %in% names(loci_nsl(x)))
+})

@@ -120,7 +120,7 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
     res <- dplyr::bind_cols(res, tibble::as_tibble(ehh))
     out[[k]] <- res[keep, ]
   }
-  .bind_groups(out, names(rows_list))
+  .bind_groups(out, names(rows_list), dplyr::is_grouped_df(.x))
 }
 
 # homozygosity of the haplotypes in `members` given their group labels
