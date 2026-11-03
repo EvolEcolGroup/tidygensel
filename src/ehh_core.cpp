@@ -46,6 +46,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <memory>
@@ -626,64 +627,122 @@ struct Pbwt {
     if (K == 2) {
       update_2(k, x.data());
     } else {
-      update_any(k, x);
+      update_3(k, x.data());
     }
   }
 
-  // two alleles: the same update with the state in scalars and
-  // branchless selects (the bucket of each haplotype is unpredictable)
+  // Durbin's algorithm 2 for two alleles: a stable partition of the order
+  // by the allele, which also updates the divergences (p0, p1: the largest
+  // divergence since the last haplotype of each allele). The haplotypes of
+  // each allele come in runs in the sorted order, so the branch on the
+  // allele is well predicted.
   void update_2(int k, const unsigned char* x) {
-    int n1 = 0;
-    for (int h = 0; h < M; h++) n1 += x[h];
-    cnt[0] = M - n1;
-    cnt[1] = n1;
+    const int m = M; // (a local copy: M could alias the int stores below)
+    int64_t n1, n2;
+    count_alleles(x, m, n1, n2);
+    cnt[0] = m - static_cast<int>(n1);
+    cnt[1] = static_cast<int>(n1);
     cnt[2] = 0;
-    int f0 = 0, f1 = M - n1;
-    int p0 = k + 1, p1 = k + 1;
-    int* at = a_tmp.data();
-    int* dt = d_tmp.data();
+    int* at0 = a_tmp.data();
+    int* dt0 = d_tmp.data();
+    int* at1 = at0 + cnt[0];
+    int* dt1 = dt0 + cnt[0];
     const int* ap = a.data();
     const int* dp = d.data();
-    for (int i = 0; i < M; i++) {
+    int p0 = k + 1, p1 = k + 1;
+    for (int i = 0; i < m; i++) {
       int h = ap[i];
       int dv = dp[i];
       p0 = std::max(p0, dv);
       p1 = std::max(p1, dv);
-      int s = x[h];
-      int f = s ? f1 : f0;
-      at[f] = h;
-      dt[f] = s ? p1 : p0;
-      f0 += 1 - s;
-      f1 += s;
-      p0 = s ? p0 : 0;
-      p1 = s ? 0 : p1;
+      if (x[h]) {
+        *at1++ = h;
+        *dt1++ = p1;
+        p1 = 0;
+      } else {
+        *at0++ = h;
+        *dt0++ = p0;
+        p0 = 0;
+      }
     }
     a.swap(a_tmp);
     d.swap(d_tmp);
   }
 
-  void update_any(int k, const std::vector<unsigned char>& x) {
-    // count alleles to find the start of each bucket
-    cnt[0] = cnt[1] = cnt[2] = 0;
-    for (int h = 0; h < M; h++) cnt[x[h]]++;
-    int start[3] = {0, 0, 0};
-    for (int s = 1; s < K; s++) start[s] = start[s - 1] + cnt[s - 1];
-    int fill[3] = {start[0], start[1], start[2]};
-    int p[3] = {k + 1, k + 1, k + 1};
-    for (int i = 0; i < M; i++) {
-      int h = a[i];
-      int dv = d[i];
-      for (int s = 0; s < K; s++) {
-        if (dv > p[s]) p[s] = dv;
-      }
+  // the same for three alleles (unphased genotypes 0, 1, 2)
+  void update_3(int k, const unsigned char* x) {
+    const int m = M;
+    int64_t sum, n2;
+    count_alleles(x, m, sum, n2);
+    cnt[2] = static_cast<int>(n2);
+    cnt[1] = static_cast<int>(sum - 2 * n2);
+    cnt[0] = m - cnt[1] - cnt[2];
+    int* at0 = a_tmp.data();
+    int* dt0 = d_tmp.data();
+    int* at1 = at0 + cnt[0];
+    int* dt1 = dt0 + cnt[0];
+    int* at2 = at1 + cnt[1];
+    int* dt2 = dt1 + cnt[1];
+    const int* ap = a.data();
+    const int* dp = d.data();
+    int p0 = k + 1, p1 = k + 1, p2 = k + 1;
+    for (int i = 0; i < m; i++) {
+      int h = ap[i];
+      int dv = dp[i];
+      p0 = std::max(p0, dv);
+      p1 = std::max(p1, dv);
+      p2 = std::max(p2, dv);
       int s = x[h];
-      a_tmp[fill[s]] = h;
-      d_tmp[fill[s]] = p[s];
-      fill[s]++;
-      p[s] = 0;
+      if (s == 0) {
+        *at0++ = h;
+        *dt0++ = p0;
+        p0 = 0;
+      } else if (s == 1) {
+        *at1++ = h;
+        *dt1++ = p1;
+        p1 = 0;
+      } else {
+        *at2++ = h;
+        *dt2++ = p2;
+        p2 = 0;
+      }
     }
     a.swap(a_tmp);
     d.swap(d_tmp);
+  }
+
+  // the sum of the n alleles x[0..n-1] (each 0, 1 or 2), and the number of
+  // 2s, eight bytes at a time (each byte of a 64-bit word is a lane; at
+  // most 64 words are added before the lanes, at most 2 * 64, are summed)
+  static void count_alleles(const unsigned char* x, int n, int64_t& sum,
+                            int64_t& n2) {
+    const uint64_t lo7 = 0x7F7F7F7F7F7F7F7FULL;
+    const uint64_t even = 0x00FF00FF00FF00FFULL;
+    const uint64_t ones16 = 0x0001000100010001ULL;
+    // the sum of the 8 lanes of w (each <= 255)
+    auto hsum = [&](uint64_t w) {
+      uint64_t v = (w & even) + ((w >> 8) & even);
+      return static_cast<int64_t>((v * ones16) >> 48);
+    };
+    sum = 0;
+    n2 = 0;
+    int i = 0;
+    while (n - i >= 8) {
+      int words = std::min((n - i) / 8, 64);
+      uint64_t s1 = 0, s2 = 0;
+      for (int j = 0; j < words; j++, i += 8) {
+        uint64_t w;
+        std::memcpy(&w, x + i, 8);
+        s1 += w;
+        s2 += (w >> 1) & lo7;
+      }
+      sum += hsum(s1);
+      n2 += hsum(s2);
+    }
+    for (; i < n; i++) {
+      sum += x[i];
+      n2 += x[i] >> 1;
+    }
   }
 };
 
