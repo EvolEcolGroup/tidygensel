@@ -1,5 +1,8 @@
 # The C++ code of tidygensel
 
+(This file is excluded from the R package build by `.Rbuildignore`,
+since `R CMD check` warns about non-source files in `src/`.)
+
 | file | what it is |
 |------|------------|
 | `ehh_core.h`, `ehh_core.cpp` | the computational kernel: PBWT sweeps, EHH curves, integrals, OpenMP parallelism. **Pure C++17, no R.** |
