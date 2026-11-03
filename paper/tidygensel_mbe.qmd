@@ -1,0 +1,877 @@
+---
+title: "tidygensel: exact EHH-based selection scans with the positional Burrows–Wheeler transform"
+shorttitle: "PBWT-based EHH selection scans"
+author:
+  - name: Andrea Manica
+    orcid: 0000-0003-1895-450X
+    email: am315@cam.ac.uk
+    corresponding: true
+    affiliations:
+      - ref: zoo
+  - name: "[TODO: other authors and affiliations]"
+affiliations:
+  - id: zoo
+    name: University of Cambridge
+    department: Department of Zoology
+    address: Downing Street
+    city: Cambridge
+    postal-code: CB2 3EJ
+    country: United Kingdom
+date: last-modified
+abstract: |
+  Statistics based on extended haplotype homozygosity (EHH), such as iHS, nSL,
+  XP-EHH, XP-nSL and iHH12, are widely used to detect recent positive
+  selection. Current implementations extend haplotypes outwards from every core
+  locus, so the cost of each core grows with the distance over which
+  homozygosity persists, which is longest precisely around sweeps. We show
+  that these statistics can instead be computed from a positional
+  Burrows–Wheeler transform (PBWT) swept once along each chromosome in each
+  direction. At a core locus, the PBWT order and divergence array encode the
+  match length of every pair of haplotypes as a minimum over adjacent
+  haplotypes. A monotone stack
+  attributes all pairs to adjacent pairs in time linear in the number of
+  haplotypes, giving the exact EHH curve as a step function, which is
+  integrated exactly with selscan's rules for cutoffs, gap scaling, maximum
+  extension and chromosome ends. The cost of a core is thus linear in the
+  number of haplotypes and almost independent of how far EHH extends.
+  Cross-population statistics use a single pooled PBWT with per-population
+  prefix counts, iHH12 merges adjacent groups in decreasing order of match
+  length, and unphased statistics use a three-allele PBWT of multilocus
+  genotypes. We implemented the method in tidygensel, an R package that
+  streams genotypes from the memory-mapped files of tidypopgen and splits
+  sweeps across threads with exact PBWT checkpoints. tidygensel reproduces
+  selscan's scores exactly wherever selscan versions agree and, in
+  preliminary single-threaded tests, was 8 to 160 times faster than selscan
+  v3.0.1. [**TODO:** replace the last sentence with the results of
+  the formal benchmark.]{.todo}
+keywords:
+  - positive selection
+  - extended haplotype homozygosity
+  - iHS
+  - XP-EHH
+  - positional Burrows–Wheeler transform
+  - R package
+bibliography: references.bib
+csl: molecular-biology-and-evolution.csl
+link-citations: true
+crossref:
+  fig-prefix: Fig.
+  tbl-prefix: Table
+  eq-prefix: Eq.
+execute:
+  echo: false
+  warning: false
+  message: false
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    embed-resources: true
+    fig-format: png
+    fig-dpi: 200
+    include-in-header:
+      text: |
+        <style>
+        .todo { background: #fff4d6; color: #6b4300; padding: 0 0.2em; border-radius: 3px; }
+        .prelim { background: #fde7e7; color: #8a1f1f; padding: 0 0.2em; border-radius: 3px; }
+        </style>
+  pdf:
+    documentclass: article
+    papersize: a4
+    fontsize: 11pt
+    linestretch: 1.5
+    number-sections: true
+    geometry:
+      - margin=2.5cm
+    pdf-engine: lualatex
+    fig-format: png
+    fig-dpi: 300
+    keep-tex: false
+    include-in-header:
+      text: |
+        \IfFileExists{lineno.sty}{\usepackage{lineno}\linenumbers}{}
+        \usepackage{etoolbox}
+        \AtBeginEnvironment{longtable}{\small\setstretch{1.05}}
+  docx:
+    number-sections: true
+    fig-format: png
+    fig-dpi: 300
+---
+
+```{r}
+#| label: setup
+source("R/fig_schematic.R")
+source("R/fig_placeholders.R")
+```
+
+::: {.content-visible unless-format="html"}
+**Affiliation:** Department of Zoology, University of Cambridge, Downing
+Street, Cambridge CB2 3EJ, United Kingdom. [**TODO:** affiliations of the
+other authors.]{.todo}
+
+**Corresponding author:** Andrea Manica (am315@cam.ac.uk).
+
+**Running head:** PBWT-based EHH selection scans.
+
+**Keywords:** positive selection; extended haplotype homozygosity; iHS;
+XP-EHH; positional Burrows–Wheeler transform; R package.
+:::
+
+<!--
+Notes for the authors
+- Text in [TODO: ...] needs your input or the results of the formal
+  benchmark (paper/benchmark/); text flagged PRELIMINARY uses timings
+  measured during development, to be replaced.
+- Every technical statement about the algorithm was checked against
+  src/ehh_scan.cpp and dev/implementation.md at commit 4c9e40e.
+- Render from the repository root with
+  quarto render paper/tidygensel_mbe.qmd
+  (HTML, PDF and docx; Figure 1 is drawn by paper/R/fig_schematic.R).
+-->
+
+# Introduction
+
+Recent positive selection leaves long haplotypes at high frequency around the
+selected allele, because recombination has had little time to break down the
+haplotype on which the allele arose [@sabeti2002]. Statistics based on
+extended haplotype homozygosity (EHH), the probability that two haplotypes
+are identical over an increasing distance from a core locus, quantify this
+signal. They include the integrated haplotype score iHS [@voight2006], the
+number of segregating sites by length nSL [@ferreradmetlla2014], their
+cross-population counterparts XP-EHH [@sabeti2007] and XP-nSL
+[@szpiech2021], and iHH12 [@torres2018], which pools the two most frequent
+haplotypes, as the H12 statistic of @garud2015, to capture soft sweeps.
+Versions for unphased data replace haplotypes by multilocus genotypes
+[@klassmann2022; @szpiech2024]. These statistics are popular because they
+are easy to compute and to interpret [@vitti2013; @rahman2026], and they are
+common inputs of machine-learning classifiers of sweeps, which require them
+to be computed on many simulated datasets [@rahman2025].
+
+All the implementations we are aware of, selscan [@szpiech2014;
+@szpiech2024; @rahman2025; @rahman2026], rehh [@gautier2012; @gautier2017]
+and hapbin [@maclean2015], compute EHH by extending haplotypes outwards from
+each core locus, one locus at a time, refining the partition of the haplotypes
+into groups of identical sequences until EHH decays below a cutoff or a
+maximum distance is reached. The cost of a core is therefore proportional to
+the number of loci crossed by its extension, $T$, times a cost per locus that
+depends on the number of haplotypes $M$: $O(MT)$ for the dynamic programming
+algorithm of selscan 2.1 [@rahman2025], whose cost per locus is proportional
+to the number of haplotypes that carry the derived allele there. A scan of
+$L$ loci thus costs $O(ML\bar T)$, where $\bar T$ is the mean extension.
+$\bar T$ grows with marker density, with the extent of
+linkage disequilibrium and with the maximum extension (1 Mb by default), and
+it is largest around sweeps, where long haplotypes are the signal. Recent
+work made each step of the extension much cheaper, with bitsets and
+incremental updates [@maclean2015; @rahman2025], but every core still pays
+for its own extension, and neighbouring cores extend repeatedly over the same
+loci.
+
+The positional Burrows–Wheeler transform [PBWT, @durbin2014] removes this
+kind of repeated work from haplotype matching. Sweeping along a chromosome,
+it keeps the haplotypes sorted by their sequences read backwards from the
+current locus, together with a divergence array that records how far back
+each haplotype matches its predecessor in that order. Both are updated in
+time linear in the number of haplotypes per locus, and together they give
+implicit access to all matches between haplotypes that end at the current
+locus. The PBWT underlies fast phasing and imputation [@loh2016;
+@delaneau2019; @rubinacci2021] and the detection of segments identical by
+descent [@naseri2019; @freyman2021; @sanaullah2021]. The information it
+maintains is exactly what EHH needs: EHH at $t$ loci from a core is the
+fraction of pairs of haplotypes whose match, starting at the core, extends
+over at least $t$ loci. [**TODO:** check the literature for earlier uses of
+the PBWT, or of sorted prefixes, to compute EHH; we found none.]{.todo}
+
+Here we show how to compute EHH-based statistics exactly from the PBWT, and
+describe tidygensel, a package for R [@rcore2026] that implements the method.
+Each chromosome is swept once in each direction. At each core, the PBWT gives the match
+lengths of adjacent haplotypes in its sorted order; the match length of any
+pair is the minimum over the adjacent pairs between them, and a monotone
+stack attributes all pairs to adjacent pairs in time linear in the number of
+haplotypes. The resulting EHH curve is an exact step function, which we
+integrate with selscan's rules, at a cost per core that does not depend on
+how far EHH extends. The same machinery gives the cross-population statistics
+from a single pooled PBWT, iHH12 by merging groups of identical haplotypes,
+and the unphased statistics from a three-allele PBWT. tidygensel works on
+genotypes stored in the file-backed matrices of tidypopgen [@carter2026],
+bringing selection scans into a tidy R workflow [@wickham2019], and it
+reproduces selscan's results exactly.
+
+# Materials and Methods
+
+## EHH-based statistics {#sec-stats}
+
+Consider a chromosome with $L$ biallelic loci, ordered by position, and a
+sample of $M$ haplotypes; $x_h(j)\in\{0,1\}$ is the allele of haplotype $h$
+at locus $j$, 1 being the derived (alternate) allele. For a core locus $c$,
+we call *offset* $t\ge 0$ the locus $t$ positions away from $c$ in one
+direction (towards lower positions, "downstream", or higher positions,
+"upstream"), counting only the loci used to build haplotypes. Two haplotypes
+*match to offset $t$* if they carry the same alleles at the core and at
+offsets $1,\dots,t$. For a set $S$ of $m$ haplotypes, let $P_S(t)$ be the
+number of unordered pairs in $S$ that match to offset $t$. The EHH of $S$ is
+$$
+\mathrm{EHH}_S(t) = \frac{P_S(t)}{\binom{m}{2}},
+$$ {#eq-ehh}
+which equals the usual $\sum_h \binom{n_h}{2}/\binom{m}{2}$, where $n_h$ is the
+number of copies of each distinct haplotype $h$ spanning the core and the next
+$t$ loci [@sabeti2002; @rahman2026]. (With selscan's alternative definition,
+$\mathrm{EHH}_S(t) = [m + 2P_S(t)]/m^2$, the sum of squared haplotype
+frequencies.) The observation on which the method rests is that EHH depends on
+the data only through $P_S(t)$, that is, through the distribution of the
+match lengths of pairs of haplotypes.
+
+EHH is integrated with the trapezoid rule over the offsets of each direction,
+$$
+\mathrm{iHH}_S = \sum_{t=1}^{T} \tfrac{1}{2}\left[\mathrm{EHH}_S(t-1) + \mathrm{EHH}_S(t)\right] g_t ,
+$$ {#eq-ihh}
+and the integrals of the two directions are added. The scaled distance between
+the loci at offsets $t-1$ and $t$ is $g_t = \delta_t \min(1, G/\Delta_t)$, where
+$\Delta_t$ is their physical distance, $G$ a gap scale (20 kb by default), and
+$\delta_t$ their genetic distance for iHS, XP-EHH and iHH12, or 1 for nSL and
+XP-nSL [@ferreradmetlla2014; @rahman2026]. The last offset $T$ is set by
+selscan's stopping rules (@sec-rules).
+
+@tbl-stats lists the statistics and the EHH curves each needs. iHS and nSL
+compare the haplotypes carrying each allele at the core, with unstandardised
+score $\log_{10}(\mathrm{iHH}_1/\mathrm{iHH}_0)$; XP-EHH and XP-nSL compare all
+haplotypes of two populations, with score
+$\log_{10}(\mathrm{iHH}_A/\mathrm{iHH}_B)$ [@sabeti2007; @szpiech2021]. iHH12
+integrates
+$$
+\mathrm{EHH12}(t) = \frac{\sum_h \binom{n_h}{2} - \binom{n_{(1)}}{2} - \binom{n_{(2)}}{2} + \binom{n_{(1)}+n_{(2)}}{2}}{\binom{M}{2}},
+$$ {#eq-ehh12}
+where $n_{(1)}\ge n_{(2)}$ are the numbers of copies of the two most frequent
+haplotypes among all $M$ [@garud2015; @torres2018; @rahman2026]. For unphased
+data, each individual's multilocus genotype (0, 1 or 2 at each locus) plays the
+role of a haplotype [@szpiech2024]. For $a\in\{0,2\}$, $\mathrm{iHH}_a$
+integrates the EHH of the individuals with genotype $a$ at the core, and
+$\mathrm{ciHH}_a$ that of the other individuals (whose multilocus genotypes
+match only if they also share the genotype at the core); with
+$\mathrm{iHS}_a = \log_{10}(\mathrm{iHH}_a/\mathrm{ciHH}_a)$, the score is
+$\mathrm{iHS}_2$ if $\mathrm{iHS}_2 > \mathrm{iHS}_0$ and $-\mathrm{iHS}_0$
+otherwise [@rahman2026]. iHS and nSL are standardised within 100 bins of
+allele frequency, and the other statistics genome-wide [@voight2006;
+@rahman2026].
+
+| Statistic | EHH curves at each core | $\delta_t$ | EHH at the core | Curve that stops the extension | Standardisation |
+|:--|:--|:--|:--|:--|:--|
+| iHS | haplotypes with allele 1; with allele 0 | genetic distance | 1 | each allele (separately), until both have decayed | 100 frequency bins |
+| nSL | as iHS | 1 per locus | 1 | none (no cutoff) | 100 frequency bins |
+| XP-EHH | all haplotypes of population A; of B | genetic distance | homozygosity at the core | both populations pooled | genome-wide |
+| XP-nSL | as XP-EHH | 1 per locus | homozygosity at the core | both populations pooled | genome-wide |
+| iHH12 | EHH12 of all haplotypes | genetic distance | EHH12 at the core (1) | EHH of all haplotypes | genome-wide |
+| unphased iHS, nSL | genotype 2; genotype 0; genotypes 0 and 1; genotypes 1 and 2 | as phased | 1 | genotypes 2 and 0 (each separately) | 100 frequency bins |
+| unphased XP-EHH, XP-nSL | all individuals of A; of B | as phased | homozygosity at the core | both populations pooled | genome-wide |
+
+: EHH-based statistics computed by tidygensel, following selscan [@szpiech2014; @szpiech2024; @rahman2026]. Distances are scaled by $\min(1, G/\Delta_t)$ for gaps longer than $G$. Physical distances can replace genetic ones (selscan's `--pmap`). {#tbl-stats tbl-colwidths="[13,25,12,14,22,14]"}
+
+## Stopping rules {#sec-rules}
+
+selscan extends a core one locus at a time; after each step it adds the
+trapezoid of each curve still being integrated, then stops if the EHH of the
+stopping curve is at or below a cutoff (0.05 by default) or if the extension
+has reached a maximum distance (1 Mb, or 100 loci for nSL and XP-nSL). For
+iHS, the curve of each allele stops being integrated once its own EHH has
+reached the cutoff, and the extension goes on until both alleles have; XP
+statistics integrate both populations until the EHH of the pooled sample
+reaches the cutoff, and iHH12 until the EHH of all haplotypes does; nSL has
+no cutoff, so its integration stops when all haplotypes are distinct. A core
+is not scored if its extension would cross an interval between loci longer
+than a maximum gap (200 kb by default), or would run past the end of the
+chromosome, unless truncation is allowed, in which case it is integrated up to
+the end. Some of these rules differ between selscan versions (@sec-res-valid);
+tidygensel follows selscan v2.0 except where noted in @tbl-differences.
+
+## The positional Burrows–Wheeler transform {#sec-pbwt}
+
+In a forward sweep, the loci of a chromosome are added in order of position;
+step $k$ adds the $k$-th locus. After step $k$, the PBWT holds the order
+$a_k$, a permutation of the haplotypes sorted lexicographically by their
+sequences read backwards from step $k$, $(x_h(k), x_h(k-1), \dots, x_h(1))$,
+and the divergence array $d_k$, where $d_k[i]$ is the first step from which
+$a_k[i-1]$ and $a_k[i]$ are identical up to step $k$ ($d_k[i] = k+1$ if they
+differ at step $k$) [@durbin2014]. Adding step $k+1$ is a stable partition of
+$a_k$ by the allele at that step, during which running maxima of the
+divergences give $d_{k+1}$ [algorithm 2 of @durbin2014]: $O(M)$ operations per
+locus, with one bucket per allele. A backward sweep is the same process with
+the loci in reverse order. If the core $c$ is added at step $q$, a forward
+sweep sorts the haplotypes by their sequences read from the core towards lower
+positions, which is the downstream extension, and a backward sweep gives the
+upstream extension (@fig-schematic A). The sweeps never extend from a core:
+they visit each locus once per direction.
+
+At a core added at step $q$, let
+$$
+\ell_u = q - d_q[u], \qquad u = 1, \dots, M-1,
+$$ {#eq-ell}
+be the *adjacent match length* of the haplotypes at positions $u-1$ and $u$ of
+$a_q$ (we call the pair of positions $(u-1, u)$ *edge* $u$): the number of
+loci beyond the core over which they match, or $-1$ if they carry different
+alleles at the core. Two properties make the PBWT the right structure for EHH:
+
+1. **Blocks.** Haplotypes that carry the same allele at the core are
+   contiguous in $a_q$, because the core allele is the first symbol of the
+   sort key; blocks are separated by edges with $\ell_u = -1$.
+2. **Minima.** For positions $i<j$, haplotypes $a_q[i]$ and $a_q[j]$ match to
+   offset $t$ if and only if $\min_{i<u\le j}\ell_u \ge t$. This is the
+   classical property of sorted strings, whose longest common prefix is the
+   shortest of the common prefixes of the consecutive strings between them
+   [@kasai2001]: if two haplotypes share their first $t+1$ symbols, so do all
+   the haplotypes sorted between them.
+
+The $M-1$ adjacent match lengths thus encode the match lengths of all
+$\binom{M}{2}$ pairs (@fig-schematic B).
+
+## From adjacent match lengths to EHH curves {#sec-curves}
+
+**Attribution of pairs to edges.** Consider a block of $m$ haplotypes at
+positions $0,\dots,m-1$ of the order, with adjacent match lengths
+$\ell_1,\dots,\ell_{m-1}$. We attribute each pair $(i,j)$, $i<j$, to the
+rightmost edge $u\in(i,j]$ with the smallest $\ell_u$; by the minima property,
+$\ell_u$ is the match length of the pair. For each edge $u$, let $p_u$ be the
+nearest edge to its left with a strictly smaller length ($p_u = 0$ if there is
+none), and $r_u$ the nearest edge to its right with a smaller or equal length
+($r_u = m$ if there is none). A pair $(i,j)$ is attributed to $u$ if and only
+if $p_u \le i < u \le j < r_u$: no edge between $i$ and $u$ is shorter than
+$\ell_u$, and no edge between $u$ and $j$ is as short. The pairs attributed to
+$u$ thus form a rectangle in the matrix of pairs (@fig-schematic B), of size
+$$
+w_u = (u - p_u)(r_u - u), \qquad \sum_{u=1}^{m-1} w_u = \binom{m}{2}.
+$$ {#eq-w}
+All the $p_u$ and $r_u$ (the "all nearest smaller values" of the sequence
+$\ell$; @berkman1993) are found in a single pass over the edges, keeping a
+stack of edges of strictly increasing length: when edge $k$ pops edge $u$
+from the stack (because $\ell_k\le\ell_u$), $r_u = k$, and $p_u$ is the edge
+below $u$ in the stack. Each edge is pushed and popped once, so the pass costs
+$O(m)$. This is the bottom-up traversal of the lcp-interval tree of an
+enhanced suffix array [@abouelhoda2004]: the interval of positions
+$[p_u, r_u-1]$ is a group of haplotypes identical to offset $\ell_u$, which
+edge $u$ splits at offset $\ell_u+1$ into groups of $u-p_u$ and $r_u-u$
+haplotypes (@fig-schematic C).
+
+**EHH as a step function.** The $w_u$ pairs attributed to edge $u$ match to
+offset $\ell_u$ and no further, so
+$$
+P(t) = \sum_{u:\,\ell_u\ge t} w_u = P(0) - \sum_{u:\,\ell_u+1\le t} w_u ,
+$$ {#eq-steps}
+a non-increasing step function of the offset with at most $m-1$ steps, at
+offsets $\ell_u+1$ (@fig-schematic D). For each edge, the kernel records an
+event $(\ell_u+1, w_u)$. Events are accumulated without sorting: their weights
+are summed as 64-bit integers in a dense array indexed by offset, and the
+offsets used are marked in a bitset, which is then read in increasing order of
+offset with count-trailing-zeros instructions, in $O(m + E/64)$ operations,
+where $E$ is the largest offset with an event. Edges at least as long as the
+largest offset reachable from the core (limited by the end of the chromosome
+and by the maximum extension) never produce a step and are not recorded. All
+pair counts are integers, so the curve is exact.
+
+```{r}
+#| label: fig-schematic
+#| fig-cap: "How tidygensel obtains EHH curves from the PBWT, on a toy example of 10 haplotypes; every quantity shown is computed by the code that draws the figure, which checks it against brute force. (A) Haplotypes in PBWT order after a sweep reaches the core (offset 0), shown as read from the core outwards (for a forward sweep, towards lower positions). Haplotypes carrying each core allele form a block (coloured squares: blue, derived; orange, ancestral). The bar between two adjacent haplotypes spans the loci over which they match, and $\\ell$ is their adjacent match length, in loci beyond the core ($-1$: different alleles at the core). (B) The match length of every pair is the minimum of the adjacent $\\ell$ between them (pairs across blocks, blank, differ at the core). Each pair is attributed to its rightmost minimal edge; the pairs attributed to edge $u$ form the rectangle $[p_u, u-1]\\times[u, r_u-1]$, whose size $w_u = (u-p_u)(r_u-u)$ is shown below its corner. (C) The same quantities along the offset: edge $u$ splits a group of identical haplotypes into $u - p_u$ and $r_u - u$ haplotypes at offset $\\ell_u + 1$, so that $w_u$ pairs stop matching there. (D) EHH of each core allele, a step function that drops by $w_u/\\binom{m}{2}$ at offset $\\ell_u+1$; the shaded areas are the trapezoid integrals (iHH, here with unit distances)."
+#| fig-width: 6.9
+#| fig-height: 6.6
+fig_schematic()
+```
+
+**Integration with the stopping rules.** From the steps of the curves, we
+compute directly the quantities that selscan obtains by stepping through the
+loci:
+
+- *Distances.* Along each sweep, the cumulative scaled distances
+  $C_k = \sum_{s\le k} g_s$ are computed once, so that the scaled distance from
+  a core at step $q$ to offset $t$ is $D(t) = C_q - C_{q-t}$, in $O(1)$.
+- *Cutoff.* EHH is non-increasing and changes only at the steps, so the first
+  offset at which it is at or below the cutoff is either 1 or the offset of a
+  step, found by scanning the steps.
+- *Maximum extension.* The first offset at or beyond the maximum distance is
+  found by binary search in the cumulative physical distances (for nSL and
+  XP-nSL, it is the maximum number of loci).
+- *Gaps and chromosome ends.* For every step of the sweep, we store the last
+  preceding interval longer than the maximum gap, which tells in $O(1)$ whether
+  the extension from a core would cross such an interval before stopping. An
+  extension that would need loci beyond the end of the chromosome is
+  recognised by comparing its last offset with $q$.
+- *Integral.* Over a run of offsets $t_1 < t \le t_2$ in which EHH is constant
+  and equal to $H$, the trapezoids of @eq-ihh sum to $H\,[D(t_2) - D(t_1)]$; at
+  a step, the trapezoid is $\tfrac12[\mathrm{EHH}(t-1)+\mathrm{EHH}(t)]\,g_t$.
+  iHH is therefore a sum over the steps of the curve, computed in $O(m)$
+  operations whatever the number of loci it spans.
+
+These operations take the same decisions as selscan's loop (stop, skip or
+truncate) and give the same sums of trapezoids, up to floating-point rounding
+(relative differences of the order of $10^{-15}$). EHH is computed as a single
+ratio of two exact integers, so that ties between EHH and the cutoff are
+resolved as in exact arithmetic.
+
+## Cross-population statistics {#sec-xp}
+
+XP-EHH and XP-nSL need the EHH of all the haplotypes of each population, and
+the EHH of the two populations pooled, which decides when the extension stops.
+tidygensel runs a single PBWT over the pooled haplotypes of the two
+populations. The minima property holds for any subset of the sorted order: the
+match length of two haplotypes of population A is the minimum of the pooled
+adjacent lengths between them, and the pooled stack attributes the pair to an
+edge of exactly that length. With $c_A[i]$ the number of haplotypes of
+population A among the first $i$ positions of the pooled order, the pairs of
+population A attributed to edge $u$ are those of the rectangle
+$[p_u, u-1]\times[u, r_u-1]$ whose two haplotypes both belong to A:
+$$
+w^{A}_u = \left(c_A[u] - c_A[p_u]\right)\left(c_A[r_u] - c_A[u]\right),
+$$ {#eq-wxp}
+and similarly for population B. One stack pass over the pooled order, with
+prefix counts computed in the same pass that builds the $\ell_u$, therefore
+gives the three step functions (pooled, A and B), whose events share one
+bitset. The EHH of each curve at the core is the homozygosity at the core
+itself (pairs that share the core allele), as in selscan. As in selscan, all
+loci are used to build the haplotypes (there is no filter on allele
+frequency), and the cores are the loci that segregate in the pooled sample.
+
+## Unphased statistics {#sec-unphased}
+
+For unphased data, each individual is one sequence over the alphabet
+$\{0,1,2\}$, and the PBWT is the same with three buckets (one running maximum
+of the divergences per bucket). At a core, the individuals with genotypes 0, 1
+and 2 form three blocks, each processed by its own stack pass. The curves of
+the complementary sets (genotypes 0 and 1, for $\mathrm{ciHH}_2$; 1 and 2, for
+$\mathrm{ciHH}_0$) are obtained by merging the steps of two blocks, since pairs
+from different blocks never match, and normalising by the number of pairs in
+the union. As in selscan, EHH at the core is set to 1 for the four curves, and
+cores where the frequency of heterozygotes exceeds one minus the minimum minor
+allele frequency are not scored. Unphased XP statistics use a pooled
+three-allele PBWT with population prefix counts (@sec-xp).
+
+## iHH12 {#sec-ihh12}
+
+EHH12 (@eq-ehh12) needs, at each offset, the sizes of the two largest groups
+of identical haplotypes, not only the number of matching pairs. By the minima
+property, the groups at offset $t$ are the maximal runs of the order joined by
+edges with $\ell_u\ge t$ (@fig-schematic C). tidygensel builds them from the
+largest offset down to the core: it first joins the edges with $\ell_u\ge T$,
+where $T$ is the last offset to integrate, then adds the remaining edges in
+decreasing order of length (a counting sort of the lengths, or a comparison
+sort when $T$ is much larger than $M$). Joining two adjacent runs is $O(1)$,
+using arrays that map the first and last positions of each run to its other
+end, and adds $a\,b$ matching pairs for runs of $a$ and $b$ haplotypes. The
+number of groups of each size and a bitset of the sizes present give the two
+largest groups after each batch of edges of equal length; since joining only
+creates larger groups, the largest size never decreases. This gives EHH12 as a
+step function, integrated as above, while the extension stops when the EHH of
+all haplotypes, obtained with the stack pass of @sec-curves, decays to the
+cutoff.
+
+## Implementation {#sec-implementation}
+
+**Data.** tidygensel works on `gen_tibble` objects of the R package
+tidypopgen [@carter2026], which store genotypes in a file-backed matrix of
+bigstatsr [@prive2018]: one byte per diploid genotype, stored by locus
+(column-major) in a file that is memory-mapped, with a vector of 256 values
+(`code256`) translating bytes into dosages. Selecting individuals or loci
+never rewrites the file. tidygensel stores phased genotypes in the same
+matrix, as $0|0 = 0$, $0|1 = 1$, $1|1 = 2$, missing $= 3$ and $1|0 = 4$, with a
+`code256` that maps byte 4 to dosage 1: bytes 0 to 3 mean the same as in
+unphased data, so that every tidypopgen function treats phased data as ordinary
+genotypes, and data are recognised as phased from their `code256`.
+[**TODO:** reading phased VCF files into a `gen_tibble` is being added to
+tidypopgen; describe the import route used for the benchmarks.]{.todo}
+
+**R layer.** The functions `loci_ihs()`, `loci_nsl()`, `loci_xpehh()`,
+`loci_xpnsl()` and `loci_ihh12()` take a `gen_tibble`, grouped by population
+with `dplyr::group_by()` for per-population or cross-population scans. They
+check that loci are sorted within chromosomes, without duplicated positions,
+and that a genetic map is available when needed; count alleles in each
+population in one multithreaded pass of tidypopgen, which gives allele
+frequencies and missing genotypes; select the loci used to build haplotypes
+(minor allele frequency above a threshold, 0.05 by default, as in selscan; all
+loci for XP statistics) and the core loci; and build one task per population
+(or pair of populations) and chromosome, with the rows and columns of the
+matrix to read. After the scan, they return a tibble with one row per locus
+(and population), aligned with the loci table, holding the integrals, the
+unstandardised and standardised scores, and a status that explains why a locus
+has no score (not a core, chromosome end, gap, too many heterozygotes, or a
+null integral). `standardise_by_freq()`, `windows_extreme_scores()` (windows
+enriched in extreme scores, as `selscan norm --bp-win`; @rahman2026) and
+`ehh_decay()` (EHH around a focal locus) complete the workflow.
+
+**Kernel.** The scan is a C++ kernel called through Rcpp [@eddelbuettel2011].
+It obtains the address of the memory-mapped file from bigstatsr and reads,
+for each locus of a sweep, the bytes of the individuals of the task from the
+column of that locus, which is contiguous in the file; bytes are decoded with
+look-up tables into two alleles (phased) or one genotype (unphased). The sweep thus
+reads the file sequentially, forwards or backwards, and never copies the
+genotype matrix into memory. The PBWT update for two alleles is written
+without branches on the allele, whose value is unpredictable. Missing
+genotypes stop the scan with an error (the R layer checks for them first).
+
+**Parallelism.** Each task has two independent sweeps, one per direction, run
+as OpenMP tasks [@dagum1998]. When there are fewer than two sweeps per thread,
+for instance for one population on one chromosome, each sweep is also split into
+chunks of consecutive loci (up to $\lceil 4\times\text{threads}/\text{sweeps}\rceil$
+chunks of at least 2,000 loci). The thread that owns a sweep advances a PBWT
+through the loci of each chunk with updates only, without computing anything
+at the cores, and launches the next chunk, with a copy of the PBWT, as soon as
+its starting state is known; the chunks then compute their cores in parallel
+from exact PBWT states. Results are therefore identical for any number of
+threads or chunks. Each locus has its own row in preallocated output
+matrices, so threads never write to the same memory, and no R object is
+touched in the parallel region.
+
+## Complexity {#sec-complexity}
+
+A sweep costs $O(M)$ per locus for decoding the genotypes and updating the
+PBWT. At a core, computing the adjacent match lengths and the stack pass cost
+$O(M)$, reading the events $O(M + E/64)$, and finding the stopping offsets and
+the integrals $O(M)$, since every curve has fewer than $M$ steps. $E$, the
+largest offset with an event, is bounded by the number of loci within the
+maximum extension, and enters only through a bitset scan of $E/64$ words. A
+scan therefore costs $O(L(M + \bar E/64))$ per direction, where $\bar E$ is
+the mean of $E$ over cores, compared with $O(M L \bar T)$ for extension-based
+methods [@rahman2025]. The ratio between the two is of the order of the mean
+number of loci over which EHH is followed, $\bar T$, which can reach hundreds
+or thousands of loci in sequence data with the default maximum extension of
+1 Mb. [**TODO:** report $\bar T$ (mean number of loci crossed per core) for
+each benchmark dataset, to relate speedups to it.]{.todo} For iHH12, the
+counting sort adds $O(T)$ per core, and each read of the two largest groups
+scans the bitset of group sizes downwards from the largest, $O(M/64)$ words
+in the worst case.
+
+Memory is $O(M)$ per sweep for the PBWT (the order, the divergence array and
+two scratch arrays of $M$ integers), plus $O(L)$ for per-locus arrays (the
+cumulative distances, the event accumulator and the outputs). The genotypes
+remain in the memory-mapped file, whose pages are read sequentially by each sweep;
+extension-based tools hold the haplotype matrix in memory, as bitsets in
+selscan 2.1 [@rahman2025].
+
+## Validation {#sec-validation}
+
+We validated tidygensel in three ways. First, the package tests include an
+independent, deliberately simple R implementation of selscan's rules, which
+extends haplotypes from each core one locus at a time, recomputes the groups
+of identical haplotypes and EHH from their counts, and applies the stopping,
+gap, extension and truncation rules within the loop, as selscan does.
+tidygensel agrees with it to a relative tolerance of $10^{-10}$ for all
+statistics, phased and unphased, over a grid of parameter values (EHH cutoff,
+minimum allele frequency, inclusion of low-frequency loci, truncation,
+alternative EHH definition, gap scale, maximum gap and maximum extension), on
+simulated data with several chromosomes and populations, and on 90
+combinations of random small datasets (1–30 loci, 1–25 individuals) and
+parameters chosen to exercise edge cases. Second, we compared tidygensel with
+the binaries of selscan v2.0.0 and v3.0.1 [@selscan_github] on the example
+data distributed with selscan, with default parameters: a single population of
+50 haplotypes and 8,324 loci, and two populations of 124 haplotypes and
+12,920 loci (the first 124 haplotypes of each population of the second
+example); for unphased statistics, consecutive haplotypes were paired into
+diploid genotypes. Third, the tests check that results do not depend on the
+number of threads or of chunks per sweep.
+
+## Benchmarks {#sec-bench-methods}
+
+[**TODO:** this section describes the planned design of the formal benchmark
+(paper/benchmark/); update it with the final design.]{.todo} The benchmark
+replicates the design of @rahman2025 and compares tidygensel with selscan
+v3.0.1: phased iHS on chromosomes 19, 10, 6 and 1 of the 1000 Genomes Project
+[@auton2015; @lowygallego2019; @byrskabishop2022], pooling all samples to
+create large samples as in @rahman2025; XP-EHH and XP-nSL between CEU and
+CHB on chromosome 1, without filtering on allele frequency; neutral and
+sweep simulations with msprime [@kelleher2016; @baumdicker2022]; and the
+scaling of run time and memory with sample size (10,000 to 1,000,000
+haplotypes). Each analysis is run with 1 and 16 threads, recording wall-clock
+time and peak resident memory; selscan reads VCF files, while tidygensel reads
+an existing `gen_tibble`, so the time to import each VCF into tidypopgen is
+reported separately. [**TODO:** hardware, compiler and flags (tidygensel
+built with default optimisation, not a debug build), number of replicates,
+whether hapbin and rehh are included, unphased statistics, nSL and iHH12.]{.todo}
+
+# Results
+
+## tidygensel reproduces selscan {#sec-res-valid}
+
+On selscan's example data, tidygensel scored the same loci as selscan, with
+the same integrals and scores to the precision printed by selscan, wherever
+the two versions of selscan agree with each other (@tbl-validation). Phased
+iHS matched selscan v3.0.1 at all 4,782 scored loci, and v2.0.0 at all but
+56; these 56 loci are exact ties between EHH and the cutoff (EHH equal to
+0.05, for a core allele carried by 40 or 41 of the 50 haplotypes), which
+v2.0.0 resolves differently because it sums floating-point quotients.
+Phased nSL matched v2.0.0 at all 5,374 loci; v3.0.1 scored the same loci but
+with different values, because it stops integrating each allele of phased nSL
+when its EHH falls below the EHH cutoff (`--cutoff`, 0.05), although nSL has no cutoff (v2.0.0
+does not, and v3.0.1 itself exempts unphased nSL). Phased XP-EHH and XP-nSL
+matched both versions at all 12,737 loci; v2.0.0 also scored 35 loci that are
+monomorphic in the pooled sample. iHH12 matched v3.0.1 at all scored loci in
+both samples (5,477 and 4,631 loci); v2.0.0 scored the same loci but reports
+only the upstream half of the integral, a bug fixed in v2.0.3.
+Unphased nSL, XP-EHH and XP-nSL matched v2.0.0 at every locus scored by both
+programs; v2.0.0 scores fewer unphased nSL cores, because it skips cores where
+one homozygous genotype is absent, through a check present in only one of its
+two directions. Unphased iHS could not be compared with v2.0.0, which
+integrates the complementary curves with a unit distance instead of the
+genetic distance (fixed in v2.0.3); tidygensel follows the corrected rules,
+which our reference implementation encodes, but we did not run v2.0.3.
+selscan v3.0.1 differs from v2.0 in several ways for unphased data (for
+instance, it skips most unphased XP cores), and from tidygensel accordingly;
+we did not attempt to reproduce it.
+
+```{r}
+#| label: tbl-validation
+#| tbl-colwidths: [11, 15, 9, 33, 32]
+#| tbl-cap: "Agreement between tidygensel and selscan on selscan's example data (default parameters). Data: number of haplotypes (phased) or individuals (unphased) in each population. Loci are counted as identical when the two integrals and the unstandardised score agree to the precision printed by selscan (relative difference below $10^{-4}$). Computed with tidygensel at commit 4c9e40e."
+validation <- data.frame(
+  Statistic = c("iHS", "nSL", "XP-EHH", "XP-nSL", "iHH12", "iHH12",
+    "iHS", "nSL", "XP-EHH", "XP-nSL"),
+  Data = c("phased, 50", "phased, 50", "phased, 124 + 124", "phased, 124 + 124",
+    "phased, 50", "phased, 124", "unphased, 25", "unphased, 25",
+    "unphased, 62 + 62", "unphased, 62 + 62"),
+  `Scored loci` = c("4,782", "5,374", "12,737", "12,737", "5,477", "4,631",
+    "5,546", "5,445", "12,831", "12,831"),
+  `selscan v2.0.0` = c(
+    "4,726 / 4,782 identical (56 exact ties with the cutoff)",
+    "5,374 / 5,374 identical",
+    "12,737 / 12,737 identical (v2 also scores 35 pooled-monomorphic loci)",
+    "12,737 / 12,737 identical (as XP-EHH)",
+    "same loci; v2.0.0 reports only the upstream half",
+    "same loci; v2.0.0 reports only the upstream half",
+    "not comparable (unit distance for the complementary curves, fixed in v2.0.3)",
+    "3,446 / 3,446 identical (v2 skips cores lacking one homozygous class)",
+    "12,831 / 12,831 identical (+35 as above)",
+    "12,831 / 12,831 identical (+35 as above)"),
+  `selscan v3.0.1` = c(
+    "4,782 / 4,782 identical",
+    "430 / 5,374 identical, same loci (v3 applies the EHH cutoff to nSL); r = 0.997",
+    "12,737 / 12,737 identical, same loci",
+    "12,737 / 12,737 identical, same loci",
+    "5,477 / 5,477 identical, same loci",
+    "4,631 / 4,631 identical, same loci",
+    "2,200 / 5,372 identical; r = 0.88",
+    "3,224 / 5,409 identical; r = 0.97",
+    "1,833 / 5,051 identical; v3 skips most cores",
+    "1,365 / 5,051 identical; v3 skips most cores"),
+  check.names = FALSE
+)
+knitr::kable(validation, align = "llrll")
+```
+
+Comparing the two versions of selscan, and their code, revealed other
+differences that do not appear on these data; @tbl-differences lists them with
+the choice made in tidygensel. Most look like side effects of the rewrite of
+selscan for version 2.1, which was checked against v2.0 by correlation
+[@rahman2025]; where the published definitions [@rahman2026] settle the
+question, tidygensel follows them. [**TODO:** consider reporting these
+differences to the selscan developers before submission.]{.todo}
+
+| Behaviour | selscan v2.0 | selscan v3.0.1 | tidygensel |
+|:--|:--|:--|:--|
+| Ties between EHH and the cutoff | EHH as a sum of floating-point quotients | exact ratio | exact ratio (v3) |
+| EHH cutoff for phased nSL | none | `--cutoff` applied | none (v2; nSL has no cutoff) |
+| `--max-gap` for phased iHS and nSL | applied | not applied | applied (v2) |
+| `--alt` normalisation of iHS | $m^2$ | $\binom{m}{2}+m$ ($m^2$ for XP-EHH) | $m^2$ (v2) |
+| EHH decaying at the last locus of a chromosome | scored | skipped (chromosome end checked before the cutoff) | scored (v2) |
+| Phased cores with minor allele count 1 | scored | skipped | scored (v2) |
+| XP cores monomorphic in the pooled sample | scored | not scored | not scored (v3) |
+| Unphased iHS, complementary curves | unit distance (v2.0.0; fixed in v2.0.3) | genetic distance | genetic distance |
+| Unphased cores lacking one homozygous class | skipped (check present in one direction only) | scored | scored |
+| iHH12 integral | upstream half only (v2.0.0; fixed in v2.0.3) | both directions | both directions |
+
+: Differences between selscan versions found by comparing their outputs and code, and the behaviour of tidygensel. In addition, the selscan documentation states that iHH12 stops when EHH12 decays, that XP-nSL has no cutoff and that nSL extends over 200 loci, whereas both versions' code stops iHH12 on the EHH of all haplotypes, applies the pooled EHH cutoff to XP-nSL and extends nSL over 100 loci by default; tidygensel follows the code. {#tbl-differences tbl-colwidths="[30,22,26,22]"}
+
+## Performance {#sec-res-perf}
+
+[**PRELIMINARY.** The timings in @tbl-prelim were measured during development,
+on a shared workstation, with one thread, and are not the formal benchmark;
+they will be replaced by the results of @sec-bench-methods.]{.prelim} On
+selscan's example data, tidygensel was 30 to 150 times faster than selscan
+v3.0.1 for iHS and nSL, and 8 to 12 times faster for XP-EHH and XP-nSL,
+although its timings predate the optimisations of the kernel described below,
+and selscan's include reading its text input files. On a larger synthetic
+dataset (two populations of 1,000 haplotypes and 100,000 loci on one
+chromosome), the optimised kernel computed iHS in 1.2 s, nSL in 1.1 s, XP-EHH
+in 7.4 s and XP-nSL in about 7.4 s, against 159, 176, 195 and 185 s for
+selscan v3.0.1: 130, 160, 26 and 25 times faster. The optimisations, each of
+which left the results bit-identical, were the single stack pass of
+@sec-curves (an earlier version made separate passes for the two bounds of
+each edge), the accumulation of events in a bitset instead of sorting them at
+each core, the single stack pass for the three curves of a cross-population
+core (@sec-xp), and a branchless PBWT update; together they reduced the time
+of tidygensel on these data from 4.6 to 1.2 s for iHS and from 53 to 7.4 s
+for XP-EHH. XP statistics are slower than iHS in tidygensel because they use
+all loci (no filter on allele frequency), every locus that segregates in the
+pooled sample is a core, and the sample has twice as many haplotypes. [**TODO:** the timings of the optimised kernel on
+the synthetic data come from the commit messages of the optimisations
+(measured on a development machine); re-measure them all in one session,
+including selscan's iHH12.]{.todo}
+
+```{r}
+#| label: tbl-prelim
+#| tbl-colwidths: [12, 34, 14, 14, 13, 13]
+#| tbl-cap: "PRELIMINARY timings (wall-clock seconds, one thread), measured during development. Example data: the selscan example data of @tbl-validation; selscan times include reading its text input, tidygensel times start from an existing `gen_tibble` and were measured before the latest kernel optimisations. Synthetic data: two populations of 1,000 haplotypes and 100,000 loci (one chromosome), built as mosaics of the haplotypes of the selscan example data in a copying model [@li2003] (switch probability $1 - \\exp(-\\Delta/10^5)$ between loci $\\Delta$ bp apart, allele flips with probability 0.001; `benchmarks/make_data.R`); single-population statistics use one population (500 diploid individuals), and unphased statistics the genotypes of the same individuals. Before optimisation: kernel at commit 2dcad68; optimised: after commits 1af877a to 6050519 (^a^measured before the branchless two-allele PBWT update). TODO: missing values to be measured."
+prelim <- data.frame(
+  Data = c(rep("selscan example", 5), rep("synthetic", 7)),
+  Analysis = c("iHS, 50 haplotypes × 8,324 loci", "iHS, 124 haplotypes × 12,920 loci",
+    "nSL, 50 haplotypes × 8,324 loci", "XP-EHH, 124 + 124 haplotypes × 12,920 loci",
+    "XP-nSL, 124 + 124 haplotypes × 12,920 loci",
+    "iHS, 1,000 haplotypes × 100,000 loci", "nSL, 1,000 × 100,000",
+    "iHH12, 1,000 × 100,000", "unphased iHS, 500 individuals × 100,000",
+    "XP-EHH, 1,000 + 1,000 × 100,000", "XP-nSL, 1,000 + 1,000 × 100,000",
+    "unphased XP-EHH, 500 + 500 individuals × 100,000"),
+  `tidygensel (before optimisation)` = c("0.043", "0.074", "0.04", "0.54", "0.33",
+    "4.6", "3.7", "12.1", "3.0", "53", "29", "25"),
+  `tidygensel (optimised)` = c("TODO", "TODO", "TODO", "TODO", "TODO",
+    "1.2", "1.1", "2.4", "0.9", "7.4", "7.4^a^", "4.5"),
+  `selscan v3.0.1` = c("5.5", "10.8", "1.2", "4.1", "4.1",
+    "159", "176", "TODO", "TODO", "195", "185", "TODO"),
+  `selscan v2.0.0` = c("29", "82", "7.3", "96", "87", rep("", 7)),
+  check.names = FALSE
+)
+knitr::kable(prelim, align = "llrrrr")
+```
+
+[**TODO:** formal benchmark. The planned tables and figures follow, with the
+structure of @rahman2025; all values are to be filled from
+paper/benchmark/.]{.todo}
+
+| Dataset | Haplotypes | Sites (MAF $\ge$ 0.05) | Threads | tidygensel time | tidygensel memory | selscan v3.0.1 time | selscan v3.0.1 memory |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 1000 Genomes chr19 | 6,404 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
+| 1000 Genomes chr10 | 5,008 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
+| 1000 Genomes chr6 | 6,404 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
+| 1000 Genomes chr1 | 5,008 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
+| msprime, sweep | TBD | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
+| msprime, neutral | TBD | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
+
+: [PLACEHOLDER] Time and peak memory for phased iHS, with the datasets of @rahman2025 (their Table 1, which lists 6,404 and 5,008 haplotypes for the two releases of the 1000 Genomes data used). Import times into tidypopgen to be reported separately. {#tbl-bench-ihs tbl-colwidths="[18,10,11,8,13,13,13,14]"}
+
+| Analysis | Threads | tidygensel time | tidygensel memory | selscan v3.0.1 time | selscan v3.0.1 memory |
+|:--|--:|--:|--:|--:|--:|
+| XP-EHH, CEU (198) vs CHB (206), chr1, all sites | 1 / 16 | TBD | TBD | TBD | TBD |
+| XP-nSL, CEU vs CHB, chr1, all sites | 1 / 16 | TBD | TBD | TBD | TBD |
+| nSL, chr1 | 1 / 16 | TBD | TBD | TBD | TBD |
+| iHH12, chr1 | 1 / 16 | TBD | TBD | TBD | TBD |
+| unphased iHS, chr1 | 1 / 16 | TBD | TBD | TBD | TBD |
+
+: [PLACEHOLDER] Time and peak memory for the other statistics. {#tbl-bench-other tbl-colwidths="[34,8,14,14,15,15]"}
+
+```{r}
+#| label: fig-scaling
+#| fig-cap: "[PLACEHOLDER] Scaling of run time (A) and peak memory (B) with the number of haplotypes (msprime neutral simulations, 10,000 to 1,000,000 haplotypes, about 12,000 loci after filtering on allele frequency), for tidygensel and selscan v3.0.1 with 1 and 16 threads, as in Fig. 3 of @rahman2025."
+#| fig-width: 6.5
+#| fig-height: 2.6
+placeholder_fig("Figure: scaling with sample size",
+  c("Time and peak memory vs number of haplotypes (log scale),",
+    "tidygensel and selscan v3.0.1, 1 and 16 threads.",
+    "Source: paper/benchmark/ (to be generated)."))
+```
+
+```{r}
+#| label: fig-extension
+#| fig-cap: "[PLACEHOLDER] Run time per core as a function of the mean number of loci crossed by the extension ($\\bar T$), varied through the maximum extension (or marker density) on one dataset. The cost of extension-based scans is expected to grow linearly with $\\bar T$, and that of tidygensel to stay nearly constant (@sec-complexity)."
+#| fig-width: 6.5
+#| fig-height: 2.6
+placeholder_fig("Figure: cost vs extent of EHH",
+  c("Time per core vs mean extension (loci), tidygensel vs selscan v3.0.1.",
+    "This experiment tests the central claim of the paper.",
+    "Source: paper/benchmark/ (to be designed and generated)."))
+```
+
+# Discussion
+
+The cost of EHH-based scans has so far been dominated by the extension of
+haplotypes from each core, a cost that grows with the extent of haplotype
+homozygosity. The PBWT removes this dependence. Because a sweep keeps the
+haplotypes sorted by their sequences read backwards from the current locus,
+the match length of every pair of haplotypes at a core is available
+implicitly, as the minimum of $M-1$ adjacent match lengths, and the monotone
+stack turns these into the exact EHH curve in $O(M)$ operations. The loci over
+which EHH extends are visited once per direction for the whole chromosome,
+rather than once per core, so the cost of a core hardly depends on how far its
+haplotypes extend: a core on a long sweeping haplotype costs about the same as
+a core where EHH decays within a few loci. The statistics are not approximated:
+the curves are exact, and selscan's rules are applied to them exactly, so
+tidygensel reproduces selscan's output to its printed precision.
+
+The advantage of the PBWT is largest when extensions are long in number of
+loci: dense sequence data, populations with extensive linkage disequilibrium
+(bottlenecked or inbred populations, domesticated species, selfing organisms),
+regions of low recombination, strong sweeps, and generous maximum extensions.
+Cross-population statistics are a case in point, since they use all loci
+without filtering on allele frequency and stop only when the pooled EHH
+decays. The advantage is smallest when EHH decays within a few loci, where
+extension-based methods also cost $O(M)$ per core, and for nSL and XP-nSL,
+whose extension is limited to 100 loci by default. It is also reduced at rare
+variants: each step of selscan 2.1 costs time proportional to the number of
+haplotypes that carry the derived allele [@rahman2025], whereas a PBWT update
+always touches all $M$ haplotypes. Cross-population scans, which keep rare
+variants, therefore gain less than single-population scans, by a factor of
+the order of the mean derived allele frequency of the loci crossed, which is
+consistent with the smaller speedups we observed for XP statistics
+(@tbl-prelim). [**TODO:** check this explanation against the formal
+benchmark.]{.todo} Because the cost of a scan
+is predictable, close to $O(ML)$ whatever the haplotype structure of the data,
+the PBWT also suits the repeated computation of statistics on simulated data
+for machine-learning classifiers [@rahman2025], and analyses with large
+maximum extensions or without a cutoff, which are expensive with extension.
+
+The method has limitations. Like selscan, it requires complete data: missing
+genotypes have to be filtered out or imputed beforehand. Phased statistics require
+phased data, and phasing errors shorten haplotypes for all methods; the
+unphased statistics avoid phasing but have less power [@szpiech2024].
+Memory per sweep is linear in the number of haplotypes and loci, but each
+thread holds its own PBWT, and the genotypes must first be stored in a
+tidypopgen file-backed matrix (one byte per diploid genotype). A sweep visits
+every retained locus, so computing a few focal loci is better done with
+`ehh_decay()`, which extends directly. Finally, for iHH12, reading the two
+largest groups from the bitset of group sizes can cost up to $O(M/64)$ per
+step of the curve, which could matter for very large samples.
+
+tidygensel is designed for a tidy R workflow [@wickham2019]: genotypes are
+handled as `gen_tibble` objects of tidypopgen [@carter2026], filtered and
+grouped with dplyr verbs, and scanned in place, without exporting files for
+an external program; scans return tibbles aligned with the loci table, ready
+for standardisation, window analyses and plotting.
+
+```r
+library(tidypopgen)
+library(tidygensel)
+x <- gt_load("phased_genotypes.gt")              # a phased gen_tibble
+x <- dplyr::group_by(x, population)
+ihs <- loci_ihs(x, n_cores = 8)                  # iHS in each population
+xp  <- loci_xpehh(x, pop_a = "CEU", pop_b = "CHB")
+top <- windows_extreme_scores(ihs, window_size = 1e5)
+```
+
+Several extensions follow naturally from the same machinery. Since the minima
+property holds for any subset of haplotypes, a single pooled PBWT with one
+prefix count per population could give the curves of every population, and
+every pairwise XP statistic, in one sweep. Other statistics derived from EHH,
+such as the site-specific EHH used by Rsb [@tang2007], or windowed haplotype
+statistics, could reuse the stack pass. The handling of missing data, of
+haploid samples and of normalisation against neutral simulations, as in
+`selscan norm` [@rahman2026], are planned. [**TODO:** decide which future
+directions to mention.]{.todo}
+
+# Data and code availability {.unnumbered}
+
+tidygensel is free software (GPL-3) available at
+<https://github.com/EvolEcolGroup/tidygensel> [@tidygensel_github].
+[**TODO:** archive the version used in the paper (e.g. Zenodo) and give its
+DOI.]{.todo} The scripts of the benchmark are in the `paper/benchmark`
+directory of the repository, and this manuscript, including the code that
+draws @fig-schematic, in `paper/`. The selscan example data are distributed
+with selscan (<https://github.com/szpiech/selscan>, GPL-3); the scripts that
+prepare them and the selscan outputs used for validation are in
+`data-raw/selscan/` and `tests/testthat/` of the repository. The 1000 Genomes
+Project data are available from <https://www.internationalgenome.org>.
+
+# Acknowledgements {.unnumbered}
+
+The definitions, defaults and conventions of the statistics in tidygensel
+follow selscan, and we are grateful to its authors, Zachary A. Szpiech,
+Ryan D. Hernandez, Amatur Rahman and T. Quinn Smith, for making it, its
+documentation and its example data freely available; the description of
+selscan 3 by @rahman2026 was the reference for the definitions, and the
+selscan example data were used for validation. [**TODO:** funding, computing
+resources, and other acknowledgements.]{.todo}
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

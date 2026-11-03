@@ -1,0 +1,7 @@
+# intermediate files of quarto render
+tidygensel_mbe_files/
+tidygensel_mbe.knit.md
+tidygensel_mbe.tex
+tidygensel_mbe.log
+*.aux
+/.quarto/
