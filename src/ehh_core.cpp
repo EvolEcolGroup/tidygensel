@@ -1109,18 +1109,21 @@ struct BlockSizes {
   std::vector<int> cnt;
   std::vector<uint64_t> bits;
   int max_size;
-  void reset(int M) {
+  // no block at all (for blocks to be added)
+  void clear(int M) {
     cnt.assign(M + 1, 0);
     bits.assign(M / 64 + 1, 0);
     max_size = 0;
-    if (M > 0) {
-      cnt[1] = M;
-      bits[0] = static_cast<uint64_t>(1) << 1;
-      max_size = 1;
-    }
   }
   void add(int s) {
     if (cnt[s]++ == 0) bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
+    if (s > max_size) max_size = s;
+  }
+  // add n blocks of size s
+  void add_n(int s, int n) {
+    if (n <= 0) return;
+    if (cnt[s] == 0) bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
+    cnt[s] += n;
     if (s > max_size) max_size = s;
   }
   void remove(int s) {
@@ -1158,19 +1161,21 @@ inline double ehh12_value(double P, int first, int second, double Z) {
 }
 
 // EHH12 as a step function of the offset, up to offset T, from the match
-// lengths of adjacent haplotypes in the sorted order (len[i], between i - 1
-// and i; -1 if they differ at the core)
-void ehh12_steps(const std::vector<int>& len, int M, int T, StepFunction& sf,
-                 BlockSizes& bs, std::vector<int>& order, std::vector<int>& lo,
+// lengths of adjacent haplotypes in the sorted order at the core (step q):
+// len(i) = q - d[i], between i - 1 and i (-1 if they differ at the core,
+// where d[i] = q + 1)
+void ehh12_steps(const int* d, int q, int M, int T, StepFunction& sf,
+                 BlockSizes& bs, std::vector<int>& order,
+                 std::vector<int>& sorted, std::vector<int>& lo,
                  std::vector<int>& hi, std::vector<int>& lcount,
                  std::vector<std::pair<int, double>>& rev) {
   double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
+  auto len = [d, q](int i) { return q - d[i]; };
   // blocks are intervals of the sorted order: lo[i] is the first item of
   // the block ending at i, hi[i] the last item of the block starting at i
+  // (only the ends of the blocks are set and read)
   lo.resize(M);
   hi.resize(M);
-  for (int i = 0; i < M; i++) lo[i] = hi[i] = i;
-  bs.reset(M);
   double P = 0;
   auto merge = [&](int k) {
     int L = lo[k - 1];
@@ -1184,54 +1189,84 @@ void ehh12_steps(const std::vector<int>& len, int M, int T, StepFunction& sf,
     hi[L] = R;
     lo[R] = L;
   };
-  // values in reverse order of offset: first the blocks at offset T
-  // (edges with len >= T, merged in any order, since the blocks and the
-  // number of pairs do not depend on the order), then adding edges of
-  // decreasing length, ordered by a counting sort of the lengths < T
-  // (or by a comparison sort when T is large compared with M)
+  // values in reverse order of offset: first the blocks at offset T, then
+  // adding edges of decreasing length, ordered by a counting sort of the
+  // lengths < T (or by a comparison sort when T is large compared with M).
+  // The blocks at offset T are the runs of edges with len >= T: they are
+  // set up directly (as merging their edges in any order would, since the
+  // blocks and the number of pairs do not depend on the order), without
+  // updating the counts of sizes edge by edge
   rev.clear();
   int T0 = std::max(T, 0);
+  bs.clear(M);
+  int n_single = 0;
+  auto end_run = [&](int start, int end) {
+    // the block of items start..end - 1
+    int sz = end - start;
+    hi[start] = end - 1;
+    lo[end - 1] = start;
+    if (sz == 1) {
+      n_single++;
+      return;
+    }
+    bs.add(sz);
+    P += static_cast<double>(static_cast<int64_t>(sz) * (sz - 1) / 2);
+  };
   if (T0 <= 8 * M + 64) {
     lcount.assign(T0 + 1, 0);
+    // the edges with 0 <= len < T0, in order (counting sort, below)
+    order.resize(M);
+    int n_order = 0;
+    int start = 0;
     for (int i = 1; i < M; i++) {
-      if (len[i] >= T0) {
-        merge(i);
-      } else if (len[i] >= 0) {
-        lcount[len[i]]++;
+      int l = len(i);
+      if (l < T0) {
+        end_run(start, i);
+        start = i;
+        if (l >= 0) {
+          lcount[l]++;
+          order[n_order++] = i;
+        }
       }
     }
-    int n_order = 0;
-    for (int l = T0 - 1; l >= 0; l--) {
+    if (M > 0) end_run(start, M);
+    for (int l = T0 - 1, pos = 0; l >= 0; l--) {
       int c = lcount[l];
-      lcount[l] = n_order; // first position of length l (decreasing order)
-      n_order += c;
+      lcount[l] = pos; // first position of length l (decreasing order)
+      pos += c;
     }
+    sorted.resize(n_order);
+    for (int j = 0; j < n_order; j++) {
+      int i = order[j];
+      sorted[lcount[len(i)]++] = i;
+    }
+    order.swap(sorted);
     order.resize(n_order);
-    for (int i = 1; i < M; i++) {
-      if (len[i] >= 0 && len[i] < T0) order[lcount[len[i]]++] = i;
-    }
   } else {
     order.clear();
+    int start = 0;
     for (int i = 1; i < M; i++) {
-      if (len[i] >= T0) {
-        merge(i);
-      } else if (len[i] >= 0) {
-        order.push_back(i);
+      if (len(i) < T0) {
+        end_run(start, i);
+        start = i;
+        if (len(i) >= 0) order.push_back(i);
       }
     }
+    if (M > 0) end_run(start, M);
     std::sort(order.begin(), order.end(),
-              [&len](int a, int b) { return len[a] > len[b]; });
+              [&len](int a, int b) { return len(a) > len(b); });
   }
+  bs.add_n(1, n_single);
   size_t e = 0;
   int first, second;
   while (true) {
     // the blocks now hold for offsets in [next_len + 1, current upper end]
-    int next_len = (e < order.size()) ? len[order[e]] : -1;
+    int next_len = (e < order.size()) ? len(order[e]) : -1;
     bs.top2(first, second);
     rev.emplace_back(next_len + 1, ehh12_value(P, first, second, Z));
     if (e >= order.size()) break;
-    int L = len[order[e]];
-    while (e < order.size() && len[order[e]] == L) merge(order[e++]);
+    int L = len(order[e]);
+    while (e < order.size() && len(order[e]) == L) merge(order[e++]);
   }
   // reverse into ascending offsets (the first entry starts at offset 0)
   sf.t.clear();
@@ -1257,9 +1292,8 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
   if (M == 0) return; // no haplotypes: no core can be scored
   int dir = forward ? 0 : 1;
   std::vector<unsigned char> x(M);
-  std::vector<int> len(std::max(M, 1));
   std::vector<Edge> edges(M + 1), stack(M + 1);
-  std::vector<int> order, lo, hi, lcount;
+  std::vector<int> order, sorted, lo, hi, lcount;
   std::vector<std::pair<int, double>> rev;
   EventAccumulator acc;
   DecayCap dcap;
@@ -1317,11 +1351,8 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
       continue;
     }
     status[s] = ST_OK;
-    // match lengths of adjacent haplotypes (in loci beyond the core); -1
-    // between haplotypes that differ at the core
-    for (int i = 1; i < M; i++) len[i] = q - pb.d[i];
-    len[0] = -1;
-    ehh12_steps(len, M, T_fin, sf, bs, order, lo, hi, lcount, rev);
+    ehh12_steps(pb.d.data(), q, M, T_fin, sf, bs, order, sorted, lo, hi,
+                lcount, rev);
     task.out[dir * n + s] = integrate_steps(sf, T_fin, q, g);
   }
 }
