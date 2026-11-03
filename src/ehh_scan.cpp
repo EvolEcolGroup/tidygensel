@@ -543,6 +543,14 @@ static void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     }
     pb.update(r, x);
     if (!task.is_core[s]) continue;
+    {
+      // a core must segregate in the pooled sample: for unphased data, loci
+      // where all individuals share the same genotype (e.g. all
+      // heterozygous) are not cores, although both alleles are present
+      int n_al[3] = {0, 0, 0};
+      for (int h = 0; h < M; h++) n_al[x[h]]++;
+      if (n_al[0] == M || n_al[1] == M || n_al[2] == M) continue;
+    }
 
     int q = r;
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);

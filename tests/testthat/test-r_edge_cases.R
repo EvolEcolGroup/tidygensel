@@ -184,3 +184,18 @@ test_that("allele counts are right with a single locus or group", {
   x1 <- dplyr::group_by(dplyr::filter(x, population == "a"), population)
   expect_equal(loci_ihs(x1, maf = 0)$freq, mean(H[1:8, 1]))
 })
+
+test_that("unphased XP cores must have more than one genotype", {
+  H <- sim_haplotypes(40, 60, seed = 21)
+  # locus 30: every individual is heterozygous
+  H[, 30] <- rep(c(0L, 1L), 20)
+  loci <- sim_loci(60, seed = 22)
+  xg <- dplyr::group_by(
+    sim_phased_gt(H, loci, pops = rep(c("a", "b"), each = 10)),
+    population
+  )
+  res <- loci_xpehh(xg, "a", "b", phased = FALSE)
+  expect_identical(res$status[30], "not_core")
+  # but it is a core for phased data (both alleles in the pooled sample)
+  expect_false(loci_xpehh(xg, "a", "b")$status[30] == "not_core")
+})
