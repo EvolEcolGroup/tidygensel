@@ -39,6 +39,9 @@ standardise_by_freq <- function(score, freq = NULL, n_bins = 100, min_n = 20) {
   if (length(freq) != length(score)) {
     stop("`score` and `freq` should have the same length", call. = FALSE)
   }
+  if (!is.numeric(freq) || any(freq < 0 | freq > 1, na.rm = TRUE)) {
+    stop("`freq` should contain frequencies between 0 and 1", call. = FALSE)
+  }
   # bin b (1-based) is the first with freq < b * (1 / n_bins), computed as in
   # selscan to place frequencies on the boundaries in the same bins
   thresholds <- seq_len(n_bins) * (1 / n_bins)

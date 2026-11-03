@@ -46,3 +46,12 @@ test_that("frequencies are binned as in selscan's norm", {
       expected)
   }
 })
+
+test_that("frequencies outside [0, 1] are an error", {
+  # a negative frequency used to fall into the first bin
+  expect_error(standardise_by_freq(1:3, c(-0.1, 0.2, 0.3)), "between 0 and 1")
+  expect_error(standardise_by_freq(1:3, c(0.1, 1.2, 0.3)), "between 0 and 1")
+  expect_error(standardise_by_freq(1:3, c("a", "b", "c")), "between 0 and 1")
+  # NA and 1 are allowed (loci with frequency 1 are not standardised)
+  expect_length(standardise_by_freq(1:3, c(NA, 1, 0.3)), 3)
+})
