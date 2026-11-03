@@ -45,3 +45,30 @@ test_that("n_cores and n_bins should be whole numbers", {
   expect_error(loci_xpehh(xg, n_cores = 1e10), "n_cores")
   expect_s3_class(loci_ihs(x, n_cores = 2), "tbl_df")
 })
+
+test_that("groups without individuals are handled", {
+  H <- sim_haplotypes(40, 80, seed = 15)
+  loci <- sim_loci(80, seed = 16)
+  pops <- factor(rep(c("b", "a"), c(8, 12)), levels = c("b", "a", "z"))
+  x <- sim_phased_gt(H, loci, pops = pops)
+  xg <- dplyr::group_by(x, population, .drop = FALSE)
+  # XP statistics against an empty group used to return zero_ihh and edges
+  expect_error(loci_xpehh(xg, "a", "z"), "group z has no individuals")
+  expect_error(loci_xpnsl(xg, "z", "b"), "group z has no individuals")
+  expect_identical(
+    loci_xpehh(xg, "a", "b"),
+    loci_xpehh(dplyr::group_by(x, population), "a", "b")
+  )
+  # iHS gives no score in an empty group
+  ihs <- loci_ihs(xg)
+  expect_true(all(ihs$status[ihs$group == "z"] == "not_core"))
+  # ehh_decay used to fail with "subscript out of bounds"
+  d <- ehh_decay(xg, locus = 30, window = 1e4)
+  d_z <- d[d$group == "z", ]
+  expect_identical(d_z$name, loci$name[30])
+  expect_true(all(is.na(d_z[c("ehh1", "ehh0", "ehh")])))
+  expect_identical(
+    d[d$group != "z", ],
+    ehh_decay(dplyr::group_by(x, population), locus = 30, window = 1e4)
+  )
+})

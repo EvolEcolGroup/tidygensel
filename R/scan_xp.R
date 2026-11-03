@@ -126,6 +126,14 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
     stop("`pop_a` and `pop_b` should be different groups", call. = FALSE)
   }
   rows_list <- rows_all[c(pop_a, pop_b)]
+  # (empty groups exist with group_by(.drop = FALSE) and unused levels)
+  empty <- lengths(rows_list) == 0
+  if (any(empty)) {
+    stop("group ", paste(c(pop_a, pop_b)[empty], collapse = " and "),
+      " has no individuals",
+      call. = FALSE
+    )
+  }
   fbm <- .get_fbm(.x)
   loci <- tidypopgen::show_loci(.x)
   .check_loci_order(loci)

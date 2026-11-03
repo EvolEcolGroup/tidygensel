@@ -58,11 +58,11 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
   for (k in seq_along(rows_list)) {
     bytes <- raw_fbm[rows_list[[k]], loci$big_index[in_window], drop = FALSE]
     if (phased) {
-      h1 <- matrix(phased_bytes[bytes + 1, 1], nrow = nrow(bytes))
-      h2 <- matrix(phased_bytes[bytes + 1, 2], nrow = nrow(bytes))
+      h1 <- matrix(phased_bytes[bytes + 1, 1], nrow(bytes), ncol(bytes))
+      h2 <- matrix(phased_bytes[bytes + 1, 2], nrow(bytes), ncol(bytes))
       alleles <- rbind(h1, h2)
     } else {
-      alleles <- matrix(lut_u[bytes + 1], nrow = nrow(bytes))
+      alleles <- matrix(lut_u[bytes + 1], nrow(bytes), ncol(bytes))
     }
     i_focal <- match(focal, in_window)
     if (anyNA(alleles)) {
@@ -72,7 +72,8 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
       )
     }
     freq <- colMeans(alleles) / if (phased) 1 else 2
-    keep <- keep_low_freq | (freq > maf & 1 - freq > maf)
+    # (freq is NaN in a group without individuals)
+    keep <- keep_low_freq | (!is.na(freq) & freq > maf & 1 - freq > maf)
     keep[i_focal] <- TRUE
     used <- which(keep)
     a <- alleles[, i_focal]
@@ -94,6 +95,11 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
         grp <- match(key, unique(key))
         ehh[j, ] <- vapply(sets, function(s) .homozygosity(grp, s, alt), 0)
       }
+    }
+    if (length(a) == 0) {
+      # a group without individuals (e.g. an unused factor level kept by
+      # group_by(.drop = FALSE)): EHH is undefined
+      ehh[] <- NA_real_
     }
     res <- tibble::tibble(
       name = loci$name[in_window],
