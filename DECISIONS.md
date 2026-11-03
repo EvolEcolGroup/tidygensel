@@ -252,10 +252,7 @@ Behaviours decided in the process (tell me if you disagree):
   meaning) rather than refused.
 
 Known issues not fixed (internal, unreachable from the exported functions,
-or minor): data race on the error flag of a task (both directions may set
-it; only reachable with missing data, which R checks first);
-`ehh_scan_cpp()` does not validate `pop`; a `std::bad_alloc` inside the
-OpenMP region would terminate R; `show_haplotypes()` with character
+or minor): `show_haplotypes()` with character
 indices gives NA row names; `standardise_by_freq()` with a huge `n_bins`
 allocates `seq_len(n_bins)`; `ehh_decay()` reports EHH 0 (not 1) at the
 focal locus for a category with a single haplotype; distinct double group
@@ -284,3 +281,22 @@ keys could collide when converted to character.
 - Plotting helpers (`autoplot()` methods for scan results and EHH decay).
 - Phased VCF input/output and phase-aware allele flipping in tidypopgen (see
   1).
+
+## 9. The C++ kernel is shared with gensel
+
+The kernel is now split into `src/ehh_core.{h,cpp}` (pure C++17: standard
+library and OpenMP only) and `src/ehh_scan.cpp` (a thin Rcpp wrapper with
+the same R-callable function as before). The standalone command line
+program `gensel`, which reads VCF files directly, includes tidygensel as a
+git submodule and compiles `ehh_core.cpp` unchanged, so the two programs
+compute the statistics with exactly the same code (and `ehh_core.h` is the
+interface they must agree on: see `src/README.md` and section 3 of
+`dev/implementation.md`). The outputs of the R package are unchanged
+(bit-identical on the benchmark datasets) and so is its speed.
+
+Three of the known issues of section 6 were fixed in the process, since the
+kernel is now called by a program without R's safety net: the tasks are
+validated (lengths, row and column indices, `pop`), the error flag of a task
+is an atomic (both sweeps and all the chunks of a sweep may set it), and
+exceptions raised inside the OpenMP region (e.g. `std::bad_alloc`) are
+caught there and rethrown afterwards instead of terminating the program.

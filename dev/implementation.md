@@ -2,9 +2,12 @@
 
 This document explains how tidygensel computes its statistics: how it reads
 genotypes from the tidypopgen backing file, and the algorithms used by the
-C++ kernel (`src/ehh_scan.cpp`). The definitions of the statistics, and the
-places where they differ from selscan, are in `DECISIONS.md` and in the help
-pages; here we focus on how they are computed.
+C++ kernel (`src/ehh_core.cpp`, called through the thin Rcpp wrapper
+`src/ehh_scan.cpp`; see section 3 for the layout of the C++ code and how the
+standalone program gensel compiles the same kernel). The definitions of the
+statistics, and the places where they differ from selscan, are in
+`DECISIONS.md` and in the help pages; here we focus on how they are
+computed.
 
 ## 1. Data: the tidypopgen backing file
 
@@ -80,16 +83,19 @@ Before calling the kernel, the R wrappers (`R/scan_single.R`,
 
 ### 1.4 How the kernel reads the FBM
 
-The kernel receives the FBM as an R environment and gets the address of the
+The wrapper receives the FBM as an R environment and gets the address of the
 memory-mapped file from it (`XPtr<FBM> xpBM = BM["address"]`; `FBM` is the
-read-only memory map class of bigstatsr). The byte of individual (FBM row)
+read-only memory map class of bigstatsr), which it passes to the kernel as an
+`ehh::GenotypeMatrix` (a pointer, a number of rows and a number of columns).
+The byte of individual (FBM row)
 `i` at locus (FBM column) `j` is at `base + nrow_fbm * j + i`, so a locus is a
 contiguous block of bytes and a sweep over loci reads the file column by
 column, in order (forwards or backwards). Only the rows of the individuals of
-the task are read, and each byte is decoded through look-up tables built once
-from `phased_bytes` (two alleles per byte) or from `code256` (one dosage per
-byte, for unphased statistics). No genotype matrix is ever copied into
-memory: a sweep holds O(number of haplotypes) state.
+the task are read, and each byte is decoded through look-up tables
+(`ehh::ByteCode`) built once from `phased_bytes` (two alleles per byte) or
+from `code256` (one dosage per byte, for unphased statistics). No genotype
+matrix is ever copied into memory: a sweep holds O(number of haplotypes)
+state.
 
 Missing genotypes (bytes decoding to NA) stop the computation with an error;
 the R wrappers check for them first with the counts from
@@ -269,7 +275,66 @@ into preallocated matrices, one row per locus and one column per direction
 and quantity, so threads never write to the same memory; no R object is
 touched inside the parallel region.
 
-## 3. Validation
+The only things shared between the parallel tasks are, per scan task, an
+atomic flag set when a missing genotype is met (written only on that error
+path, by either sweep or by any chunk of a sweep), and the first exception
+raised inside the region: exceptions (e.g. `std::bad_alloc`) are caught
+inside each OpenMP task and rethrown by `ehh::run_scan()` once the region
+has finished, since letting one escape an OpenMP region terminates the
+program.
+
+## 3. Code layout: a kernel shared with gensel
+
+The C++ code is split in two (see `src/README.md`):
+
+- `src/ehh_core.h` and `src/ehh_core.cpp`: **pure C++17** (standard library
+  and OpenMP only), with everything described in section 2: the PBWT
+  sweeps, the EHH curves, the integrals, the parallelism. No Rcpp, no R
+  headers, no bigstatsr, no R `NA` constants.
+- `src/ehh_scan.cpp`: a thin Rcpp wrapper, the only R-callable entry point
+  (`ehh_scan_cpp()`, called by `R/scan_single.R`, `R/scan_xp.R` and
+  `R/scan_ihh12.R`). It reads the parameters and the tasks from R lists,
+  gets the address of the memory-mapped matrix, allocates the output
+  matrices (`NA_REAL` for the values, 0 for the statuses), calls the
+  kernel, and turns its errors into R errors.
+
+The interface of the kernel (`ehh_core.h`) is:
+
+- `ehh::GenotypeMatrix`: the column-major bytes of the genotypes (pointer,
+  rows, columns), read-only and read only at the rows and columns of the
+  tasks;
+- `ehh::ByteCode`: how each of the 256 byte values decodes, as the alleles
+  of the two haplotypes (`hap1`, `hap2`, phased data) or as a dosage
+  (`dosage`, unphased data), with `-1` for missing or invalid bytes; only
+  the table used by the statistic has to be filled;
+- `ehh::ScanParams`: the statistic and its rules (`stat`, `phased`,
+  `cutoff`, `max_extend`, `gap_scale`, `max_gap`, `trunc_ok`, `alt`, `maf`,
+  `xp`), and `min_chunk`, the minimum number of loci of a parallel chunk of
+  a sweep;
+- `ehh::ScanTask`: one chromosome for one population (or for a pair of
+  populations): the rows and columns of the matrix, the positions, the
+  genetic positions, which loci are cores, and the two output arrays,
+  allocated by the caller: `out` (`n_loci` x `2 *
+  ehh::values_per_direction(p)`, column-major) and `status` (`n_loci` x 2,
+  downstream and upstream);
+- `ehh::validate_tasks()`: the cheap checks (lengths, indices within the
+  matrix, populations, allocated outputs), as an error code and a message;
+- `ehh::run_scan()`: runs all the tasks, and returns 0 or the 1-based index
+  of the first task where a missing genotype was found.
+
+**gensel** (a standalone command line program that reads VCF files, in its
+own repository) includes tidygensel as a git submodule and compiles
+`src/ehh_core.cpp` from it, with its own build system and without any R
+dependency; the rest of `src/` (and the R package) is ignored by its build.
+gensel fills a `GenotypeMatrix` with the genotypes it has read (it uses the
+same one byte per genotype layout, and its own `ByteCode`), builds the tasks
+itself, allocates `out` (filled with `NaN`) and `status` (filled with 0),
+and calls `ehh::run_scan()`. Anything the two programs must agree on
+therefore lives in `ehh_core.h`: adding members or helpers to it is fine,
+renaming or removing them breaks gensel. A change to the algorithms should
+touch `ehh_core.*` only, and reach gensel by updating the submodule.
+
+## 4. Validation
 
 - `tests/testthat/helper-reference.R` (and `helper-reference-ihh12.R`): a
   slow, transparent R implementation of the rules of the statistics, which
