@@ -13,6 +13,7 @@
 #include <Rcpp.h>
 #include <bigstatsr/BMAcc.h>
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include "ehh_core.h"
@@ -82,15 +83,11 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     NumericVector gpos = ti["gpos"];
     LogicalVector is_core = ti["is_core"];
     int n = cols.size();
-    if (pos.size() != n || gpos.size() != n || is_core.size() != n) {
-      stop("inconsistent lengths in task %d", i + 1);
-    }
     ehh::ScanTask& t = tk[i];
     t.rows.resize(rows.size());
     for (int j = 0; j < rows.size(); j++) {
-      if (rows[j] < 1 || static_cast<size_t>(rows[j]) > gm.nrow) {
-        stop("row index out of bounds");
-      }
+      // NA and negative indices (the upper bound is checked by the kernel)
+      if (rows[j] == NA_INTEGER || rows[j] < 1) stop("row index out of bounds");
       t.rows[j] = static_cast<size_t>(rows[j]) - 1;
     }
     if (p.xp) {
@@ -99,7 +96,7 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     }
     t.cols.resize(n);
     for (int j = 0; j < n; j++) {
-      if (cols[j] < 1 || static_cast<size_t>(cols[j]) > gm.ncol) {
+      if (cols[j] == NA_INTEGER || cols[j] < 1) {
         stop("column index out of bounds");
       }
       t.cols[j] = static_cast<size_t>(cols[j]) - 1;
@@ -113,6 +110,13 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     t.out = vals.begin();
     t.status = status.begin();
     res[i] = List::create(_["values"] = vals, _["status"] = status);
+  }
+
+  // cheap checks of the tasks (lengths, indices, populations), reported as
+  // R errors before any work is started
+  std::string msg;
+  if (ehh::validate_tasks(gm, tk, p, &msg, nullptr) != ehh::VAL_OK) {
+    stop("%s", msg.c_str());
   }
 
   int bad = ehh::run_scan(gm, tk, p, code, n_cores);

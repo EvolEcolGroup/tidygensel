@@ -43,9 +43,12 @@
 #include "ehh_core.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -515,10 +518,14 @@ struct Decoder {
   int lutg[256];
 
   Decoder(bool phased, const ByteCode& code) : phased(phased) {
+    // values outside the valid range (and the -1 of missing bytes) are
+    // treated as missing, so that a wrong table can never put an allele out
+    // of range in the PBWT
     for (int b = 0; b < 256; b++) {
-      lut1[b] = code.hap1[b];
-      lut2[b] = code.hap2[b];
-      lutg[b] = code.dosage[b];
+      int v1 = code.hap1[b], v2 = code.hap2[b], g = code.dosage[b];
+      lut1[b] = (v1 >= 0 && v1 <= 1) ? v1 : -1;
+      lut2[b] = (v2 >= 0 && v2 <= 1) ? v2 : -1;
+      lutg[b] = (g >= 0 && g <= 2) ? g : -1;
     }
   }
 
@@ -555,11 +562,13 @@ struct Decoder {
 //           ihh_not2 (non hom. derived), ihh_not0 (non hom. ancestral)
 
 // Each sweep function processes steps r_begin to r_end - 1 of a sweep,
-// starting from the PBWT state pb after step r_begin - 1 (see run_scan)
+// starting from the PBWT state pb after step r_begin - 1 (see run_scan).
+// A missing genotype sets *err (one flag per chunk of a sweep, so that
+// concurrent chunks never write to the same flag).
 
 void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
                   const unsigned char* base, size_t nrow_fbm, bool forward,
-                  int r_begin, int r_end, Pbwt& pb) {
+                  int r_begin, int r_end, Pbwt& pb, int* err) {
   int n = static_cast<int>(task.cols.size());
   int n_ind = static_cast<int>(task.rows.size());
   int M = p.phased ? 2 * n_ind : n_ind;
@@ -585,7 +594,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
     if (!dec.decode(col, task.rows, x)) {
-      task.error = 1;
+      *err = 1;
       return;
     }
     pb.update(r, x);
@@ -676,7 +685,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
 
 void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
               const unsigned char* base, size_t nrow_fbm, bool forward,
-              int r_begin, int r_end, Pbwt& pb) {
+              int r_begin, int r_end, Pbwt& pb, int* err) {
   int n = static_cast<int>(task.cols.size());
   int n_ind = static_cast<int>(task.rows.size());
   int M = p.phased ? 2 * n_ind : n_ind;
@@ -718,7 +727,7 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
     if (!dec.decode(col, task.rows, x)) {
-      task.error = 1;
+      *err = 1;
       return;
     }
     pb.update(r, x);
@@ -960,7 +969,7 @@ void ehh12_steps(const std::vector<int>& len, int M, int T, StepFunction& sf,
 // Output columns (per direction): ihh12
 void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
                  const unsigned char* base, size_t nrow_fbm, bool forward,
-                 int r_begin, int r_end, Pbwt& pb) {
+                 int r_begin, int r_end, Pbwt& pb, int* err) {
   int n = static_cast<int>(task.cols.size());
   int n_ind = static_cast<int>(task.rows.size());
   int M = 2 * n_ind;
@@ -983,7 +992,7 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
     if (!dec.decode(col, task.rows, x)) {
-      task.error = 1;
+      *err = 1;
       return;
     }
     pb.update(r, x);
@@ -1024,13 +1033,13 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
 
 void run_sweep(ScanTask& t, const ScanParams& p, const Decoder& dec,
                const unsigned char* base, size_t nrow_fbm, bool forward,
-               int r_begin, int r_end, Pbwt& pb) {
+               int r_begin, int r_end, Pbwt& pb, int* err) {
   if (p.xp) {
-    sweep_xp(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb);
+    sweep_xp(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb, err);
   } else if (p.stat == 2) {
-    sweep_ihh12(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb);
+    sweep_ihh12(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb, err);
   } else {
-    sweep_single(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb);
+    sweep_single(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb, err);
   }
 }
 
@@ -1045,8 +1054,74 @@ int values_per_direction(const ScanParams& p) {
   return p.xp ? 2 : (p.stat == 2 ? 1 : (p.phased ? 2 : 4));
 }
 
+int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
+                   const ScanParams& p, std::string* message,
+                   int* task_index) {
+  for (size_t i = 0; i < tasks.size(); i++) {
+    const ScanTask& t = tasks[i];
+    if (task_index) *task_index = static_cast<int>(i);
+    size_t n = t.cols.size();
+    if (t.pos.size() != n || t.gpos.size() != n || t.is_core.size() != n) {
+      if (message) {
+        *message = "inconsistent lengths in task " + std::to_string(i + 1);
+      }
+      return VAL_LENGTHS;
+    }
+    for (size_t j = 0; j < t.rows.size(); j++) {
+      if (t.rows[j] >= g.nrow) {
+        if (message) *message = "row index out of bounds";
+        return VAL_ROW_RANGE;
+      }
+    }
+    if (p.xp) {
+      if (t.pop.size() != t.rows.size()) {
+        if (message) {
+          *message = "pop should have one value per row in task " +
+            std::to_string(i + 1);
+        }
+        return VAL_POP;
+      }
+      for (size_t j = 0; j < t.pop.size(); j++) {
+        if (t.pop[j] != 0 && t.pop[j] != 1) {
+          if (message) {
+            *message = "pop should be 0 or 1 in task " + std::to_string(i + 1);
+          }
+          return VAL_POP;
+        }
+      }
+    }
+    for (size_t j = 0; j < n; j++) {
+      if (t.cols[j] >= g.ncol) {
+        if (message) *message = "column index out of bounds";
+        return VAL_COL_RANGE;
+      }
+    }
+    if (n > 0 && (t.out == nullptr || t.status == nullptr)) {
+      if (message) {
+        *message = "the outputs of task " + std::to_string(i + 1) +
+          " have not been allocated";
+      }
+      return VAL_OUTPUT;
+    }
+    // the sweeps index the loci with int
+    if (n > static_cast<size_t>(std::numeric_limits<int>::max())) {
+      if (message) {
+        *message = "too many loci in task " + std::to_string(i + 1);
+      }
+      return VAL_LENGTHS;
+    }
+  }
+  if (task_index) *task_index = -1;
+  if (message) message->clear();
+  return VAL_OK;
+}
+
 int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
              const ScanParams& p, const ByteCode& code, int n_cores) {
+  std::string msg;
+  if (validate_tasks(g, tasks, p, &msg, nullptr) != VAL_OK) {
+    throw std::invalid_argument(msg);
+  }
   int n_tasks = static_cast<int>(tasks.size());
   for (int i = 0; i < n_tasks; i++) tasks[i].error = 0;
   if (n_tasks == 0) return 0;
@@ -1056,6 +1131,13 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
   const unsigned char* base = g.base;
   size_t nrow_fbm = g.nrow;
   int min_chunk = std::max(1, p.min_chunk);
+
+  // one flag per task, set (only on the error path) by any of the sweeps
+  // and chunks of that task
+  std::vector<std::atomic<int>> err(n_tasks);
+  for (int i = 0; i < n_tasks; i++) err[i].store(0, std::memory_order_relaxed);
+  // the first exception raised inside the parallel region, rethrown after it
+  std::exception_ptr first_exc;
 
   // Each sweep (task x direction) is split into chunks of steps, processed
   // in parallel, when there are fewer sweeps than threads. The PBWT state at
@@ -1072,6 +1154,8 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
   }
 #endif
   ScanTask* tasks_p = tasks.data();
+  std::atomic<int>* err_p = err.data();
+  std::exception_ptr* exc_p = &first_exc;
 #ifdef _OPENMP
 #pragma omp parallel num_threads(n_cores)
 #pragma omp single
@@ -1082,47 +1166,72 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
 #pragma omp task firstprivate(job)
 #endif
       {
-        ScanTask* tp = tasks_p + job / 2;
-        bool forward = (job % 2) == 0;
-        int n = static_cast<int>(tp->cols.size());
-        int n_ind = static_cast<int>(tp->rows.size());
-        int M = p.phased ? 2 * n_ind : n_ind;
-        int n_chunks = std::max(1, std::min(n_chunks_max, n / min_chunk));
-        Pbwt pb(M, K);
-        std::vector<unsigned char> x(M);
-        for (int c = 0; c < n_chunks; c++) {
-          int r_begin = static_cast<int>(static_cast<long long>(n) * c /
+        try {
+          ScanTask* tp = tasks_p + job / 2;
+          std::atomic<int>* ep = err_p + job / 2;
+          bool forward = (job % 2) == 0;
+          int n = static_cast<int>(tp->cols.size());
+          int n_ind = static_cast<int>(tp->rows.size());
+          int M = p.phased ? 2 * n_ind : n_ind;
+          int n_chunks = std::max(1, std::min(n_chunks_max, n / min_chunk));
+          Pbwt pb(M, K);
+          std::vector<unsigned char> x(M);
+          for (int c = 0; c < n_chunks; c++) {
+            int r_begin = static_cast<int>(static_cast<long long>(n) * c /
+                                           n_chunks);
+            int r_end = static_cast<int>(static_cast<long long>(n) * (c + 1) /
                                          n_chunks);
-          int r_end = static_cast<int>(static_cast<long long>(n) * (c + 1) /
-                                       n_chunks);
-          if (c == n_chunks - 1) {
-            run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
-                      pb);
-            break;
-          }
-          // the chunk works on its own copy of the PBWT state
+            if (c == n_chunks - 1) {
+              int e = 0;
+              run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
+                        pb, &e);
+              if (e) ep->store(1, std::memory_order_relaxed);
+              break;
+            }
+            // the chunk works on its own copy of the PBWT state
 #ifdef _OPENMP
-#pragma omp task firstprivate(tp, forward, r_begin, r_end, pb)
+#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, pb)
 #endif
-          run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end, pb);
-          // advance the PBWT to the start of the next chunk
-          bool ok = true;
-          for (int r = r_begin; r < r_end && ok; r++) {
-            int s = forward ? r : n - 1 - r;
-            ok = dec.decode(base + nrow_fbm * tp->cols[s], tp->rows, x);
-            if (ok) pb.update(r, x);
+            {
+              try {
+                int e = 0;
+                run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
+                          pb, &e);
+                if (e) ep->store(1, std::memory_order_relaxed);
+              } catch (...) {
+#ifdef _OPENMP
+#pragma omp critical(ehh_scan_exception)
+#endif
+                if (!*exc_p) *exc_p = std::current_exception();
+              }
+            }
+            // advance the PBWT to the start of the next chunk
+            bool ok = true;
+            for (int r = r_begin; r < r_end && ok; r++) {
+              int s = forward ? r : n - 1 - r;
+              ok = dec.decode(base + nrow_fbm * tp->cols[s], tp->rows, x);
+              if (ok) pb.update(r, x);
+            }
+            if (!ok) {
+              ep->store(1, std::memory_order_relaxed);
+              break;
+            }
           }
-          if (!ok) {
-            tp->error = 1;
-            break;
-          }
+        } catch (...) {
+#ifdef _OPENMP
+#pragma omp critical(ehh_scan_exception)
+#endif
+          if (!*exc_p) *exc_p = std::current_exception();
         }
       }
     }
   }
 
+  if (first_exc) std::rethrow_exception(first_exc);
+
   int first_error = 0;
   for (int i = 0; i < n_tasks; i++) {
+    tasks[i].error = err[i].load(std::memory_order_relaxed) ? 1 : 0;
     if (tasks[i].error && first_error == 0) first_error = i + 1;
   }
   return first_error;

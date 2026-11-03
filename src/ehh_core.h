@@ -20,6 +20,7 @@
 #define EHH_CORE_H
 
 #include <cstddef>
+#include <string>
 #include <vector>
 
 namespace ehh {
@@ -82,7 +83,8 @@ struct GenotypeMatrix {
 //   byte 0 = 0|0, 1 = 0|1, 2 = 1|1, 3 = missing, 4 = 1|0,
 // i.e. hap1 = {0, 0, 1, -1, 1, -1 ...}, hap2 = {0, 1, 1, -1, 0, -1 ...} and
 // dosage = {0, 1, 2, -1, 1, -1 ...}, but any other byte encoding works, as
-// long as the tables agree with the bytes of the matrix.
+// long as the tables agree with the bytes of the matrix. Values outside
+// 0..1 (haplotypes) or 0..2 (dosages) are treated as missing.
 struct ByteCode {
   int hap1[256], hap2[256]; // phased: allele (0/1) of each haplotype
   int dosage[256];          // unphased: dosage (0/1/2)
@@ -98,13 +100,34 @@ struct ByteCode {
 // population 1; iHH12: ihh12.
 int values_per_direction(const ScanParams& p);
 
+// Result of validate_tasks()
+enum ValidationStatus {
+  VAL_OK = 0,
+  VAL_LENGTHS = 1,   // pos, gpos or is_core do not have one value per locus
+  VAL_ROW_RANGE = 2, // a row index is outside the matrix
+  VAL_COL_RANGE = 3, // a column index is outside the matrix
+  VAL_POP = 4,       // XP: pop is not one value of 0 or 1 per row
+  VAL_OUTPUT = 5     // out or status is null for a task with loci
+};
+
+// Check the tasks against the matrix and the parameters, without touching
+// the genotypes. Returns VAL_OK, or one of the codes above for the first
+// problem found; message (if not null) gets a description of it, and
+// task_index (if not null) the 0-based index of the offending task.
+int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
+                   const ScanParams& p, std::string* message = nullptr,
+                   int* task_index = nullptr);
+
 // Run all the tasks (two sweeps each, in parallel with n_cores threads).
 // Each task writes only into its own out and status arrays, which the
 // caller allocates (values: NaN, status: 0, i.e. ST_NOT_CORE).
 //
 // Returns 0 if all went well, or the 1-based index of the first task where a
 // missing genotype was found (the error of each task is also left in
-// ScanTask::error).
+// ScanTask::error). Throws std::invalid_argument if validate_tasks() fails
+// (before any work is started); any other exception raised inside the
+// parallel region (e.g. std::bad_alloc) is caught there and rethrown from
+// here, once the region has finished.
 int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
              const ScanParams& p, const ByteCode& code, int n_cores);
 

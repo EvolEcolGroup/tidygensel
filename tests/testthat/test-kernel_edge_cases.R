@@ -342,3 +342,107 @@ test_that("random small datasets and parameters match the reference", {
     }
   }
 })
+
+test_that("the kernel refuses invalid tasks with a clean error", {
+  # the R code always builds valid tasks; the kernel validates them anyway
+  # (the standalone program gensel shares the same code), rather than
+  # reading out of bounds
+  H <- sim_haplotypes(4, 5, seed = 93)
+  loci <- sim_loci(5, seed = 94)
+  x <- edge_gt(H, loci)
+  fbm <- .get_fbm(x)
+  good <- list(
+    rows = 1:2, pop = c(0L, 1L), cols = 1:5,
+    pos = as.numeric(loci$position), gpos = loci$genetic_dist,
+    is_core = rep(TRUE, 5)
+  )
+  params <- list(
+    stat = 0L, phased = TRUE, cutoff = 0.05, max_extend = 1e6,
+    gap_scale = 20000, max_gap = 2e5, trunc_ok = TRUE, alt = FALSE,
+    maf = 0.05, xp = FALSE
+  )
+  params_xp <- params
+  params_xp$xp <- TRUE
+  run <- function(tasks, params) {
+    ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm), params,
+      n_cores = 1L
+    )
+  }
+  with_field <- function(name, value) {
+    task <- good
+    task[[name]] <- value
+    list(task)
+  }
+  expect_type(run(list(good), params), "list")
+  expect_type(run(list(good), params_xp), "list")
+  expect_error(
+    run(with_field("pos", good$pos[1:4]), params),
+    "inconsistent lengths in task 1"
+  )
+  expect_error(
+    run(c(list(good), with_field("gpos", good$gpos[1:4])), params),
+    "inconsistent lengths in task 2"
+  )
+  expect_error(
+    run(with_field("is_core", rep(TRUE, 6)), params),
+    "inconsistent lengths in task 1"
+  )
+  for (rows in list(c(1L, 99L), c(1L, 0L), c(1L, NA_integer_))) {
+    expect_error(run(with_field("rows", rows), params),
+      "row index out of bounds"
+    )
+  }
+  for (cols in list(c(1:4, 99L), c(1:4, NA_integer_), c(1:4, 0L))) {
+    expect_error(run(with_field("cols", cols), params),
+      "column index out of bounds"
+    )
+  }
+  # XP statistics need one population (0 or 1) per row
+  for (pop in list(0L, c(0L, 1L, 1L), c(0L, 2L), c(0L, -1L))) {
+    expect_error(run(with_field("pop", pop), params_xp), "pop")
+  }
+})
+
+test_that("a missing genotype is reported for the right task", {
+  # the error flag of a task is set by both of its sweeps and by the
+  # parallel chunks of each sweep, so it must not be a plain shared int
+  n_loci <- 60
+  set.seed(97)
+  H <- matrix(0L, 8, n_loci)
+  # individuals 1 and 2 are never homozygous for the alternate allele
+  # (byte 2), individuals 3 and 4 are
+  H[1, ] <- sample(0:1, n_loci, replace = TRUE)
+  H[3, ] <- sample(0:1, n_loci, replace = TRUE)
+  H[5, ] <- H[6, ] <- sample(0:1, n_loci, replace = TRUE)
+  H[7, ] <- H[8, ] <- sample(0:1, n_loci, replace = TRUE)
+  loci <- sim_loci(n_loci, seed = 98)
+  x <- edge_gt(H, loci)
+  fbm <- .get_fbm(x)
+  task_of <- function(rows) {
+    list(
+      rows = rows, pop = rep(0:1, length.out = length(rows)),
+      cols = seq_len(n_loci), pos = as.numeric(loci$position),
+      gpos = loci$genetic_dist, is_core = rep(TRUE, n_loci)
+    )
+  }
+  params <- list(
+    stat = 0L, phased = TRUE, cutoff = 0.05, max_extend = 1e6,
+    gap_scale = 20000, max_gap = 2e5, trunc_ok = TRUE, alt = FALSE,
+    maf = 0.05, xp = FALSE, min_chunk = 3L
+  )
+  tasks <- list(task_of(1:2), task_of(3:4))
+  lut <- .lut_phased()
+  for (n_cores in c(1L, 4L)) {
+    expect_type(
+      ehh_scan_cpp(fbm, tasks, lut, .lut_unphased(fbm), params, n_cores),
+      "list"
+    )
+    # byte 2 (1|1) now decodes to a missing genotype: only task 2 reads it
+    bad_lut <- lut
+    bad_lut[3, ] <- NA_integer_
+    expect_error(
+      ehh_scan_cpp(fbm, tasks, bad_lut, .lut_unphased(fbm), params, n_cores),
+      "missing genotypes found in task 2"
+    )
+  }
+})
