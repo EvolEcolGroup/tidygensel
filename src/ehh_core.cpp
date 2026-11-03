@@ -273,13 +273,16 @@ inline double n_pairs(int m) {
 // list of the haplotypes of that population alone.
 
 struct EventAccumulator3 {
-  std::vector<int64_t> wsum[3]; // pooled, population 0, population 1
+  // the weights of offset t: wsum[4 t] (pooled), wsum[4 t + 1] (population
+  // 0), wsum[4 t + 2] (population 1), side by side (one cache line per
+  // event, and one pointer in the hot loop)
+  std::vector<int64_t> wsum;
   std::vector<uint64_t> bits;   // offsets with a weight (in any curve)
   size_t lo, hi;                // range of words of bits that can be non-zero
 
   // offsets will be in 0..max_offset
   void init(int max_offset) {
-    for (int c = 0; c < 3; c++) wsum[c].assign(max_offset + 1, 0);
+    wsum.assign(4 * (static_cast<size_t>(max_offset) + 1), 0);
     bits.assign(max_offset / 64 + 1, 0);
     lo = bits.size();
     hi = 0;
@@ -298,12 +301,13 @@ struct EventAccumulator3 {
       while (b) {
         int t = static_cast<int>(k << 6) + __builtin_ctzll(b);
         b &= b - 1;
+        int64_t* ws = wsum.data() + 4 * static_cast<size_t>(t);
         for (int c = 0; c < 3; c++) {
-          int64_t w = wsum[c][t];
+          int64_t w = ws[c];
           if (w != 0) {
             cv[c].tc.push_back(t);
             cv[c].wc.push_back(static_cast<double>(w));
-            wsum[c][t] = 0;
+            ws[c] = 0;
           }
         }
       }
@@ -313,61 +317,115 @@ struct EventAccumulator3 {
   }
 };
 
-// as edge_events(), for the pooled sorted order of m items, with c1 (m + 1
-// values) the cumulative number of haplotypes of population 1; P0 gets the
-// pairs of each curve
-void edge_events_xp(const int* len, const int* c1, int m, int t_cap,
-                    int* st_idx, int* st_len, EventAccumulator3& acc,
-                    double* P0) {
-  int64_t* ws_pool = acc.wsum[0].data();
-  int64_t* ws_0 = acc.wsum[1].data();
-  int64_t* ws_1 = acc.wsum[2].data();
+// An edge of the pooled sorted order of a cross-population core: its
+// position k (between items k - 1 and k), its offset t = q + 1 - d[k] (the
+// pairs attributed to it stop matching at offset t), and the number of
+// haplotypes of population 1 among items 0..k-1. Also the entries of the
+// stack of edge_events_xp().
+struct XpEdge {
+  int k, t, c1;
+};
+
+// The edges of the pooled sorted order of a cross-population core needed by
+// edge_events_xp(). Only the edges with t <= t_cap are kept: the others give
+// no event, and never bound an edge with t <= t_cap (its bounds have a
+// smaller or equal t). The edges between haplotypes that differ at the core
+// (t = 0) are kept: they separate the blocks of the alleles. The kept edges
+// are followed by an end marker (position M, an offset below that of any
+// edge, all the haplotypes of population 1 before it).
+struct XpEdges {
+  std::vector<XpEdge> e;
+  int n;            // number of edges kept (without the end marker)
+  int64_t pairs[3]; // pairs sharing the core allele: pooled, pop 0, pop 1
+
+  explicit XpEdges(int M) : e(M + 1), n(0) {}
+
+  // a, d: the PBWT order and divergences at the core (step q); hpop: the
+  // population (0/1) of each haplotype; cnt: the sizes of the blocks of
+  // each allele (at most 3, in this order); m1: the number of haplotypes of
+  // population 1
+  void build(const int* a, const int* d, const int* hpop, const int* cnt,
+             int M, int m1, int q, int t_cap) {
+    const int q1 = q + 1;
+    XpEdge* ep = e.data();
+    int nk = 0, c = 0, k = 1;
+    // keep the edges k <= k_last (branch free: the slot is always written,
+    // and kept if t <= t_cap)
+    auto run = [&](int k_last) {
+      for (; k <= k_last; k++) {
+        c += hpop[a[k - 1]];
+        int tk = q1 - d[k];
+        ep[nk].k = k;
+        ep[nk].t = tk;
+        ep[nk].c1 = c;
+        nk += (tk <= t_cap);
+      }
+    };
+    // the number of haplotypes of population 1 before each block boundary
+    int bnd[2] = {cnt[0], cnt[0] + cnt[1]};
+    int cb[2];
+    for (int i = 0; i < 2; i++) {
+      run(std::min(bnd[i], M - 1));
+      cb[i] = (bnd[i] >= M) ? m1 : c;
+    }
+    run(M - 1);
+    n = nk;
+    ep[nk].k = M;
+    ep[nk].t = std::numeric_limits<int>::min() + 1;
+    ep[nk].c1 = m1;
+    // pairs of haplotypes in the same block (all pairs sharing the core
+    // allele), pooled and of each population
+    int n1[3] = {cb[0], cb[1] - cb[0], m1 - cb[1]};
+    auto c2 = [](int64_t x) { return x * (x - 1) / 2; };
+    pairs[0] = pairs[1] = pairs[2] = 0;
+    for (int b = 0; b < 3; b++) {
+      pairs[0] += c2(cnt[b]);
+      pairs[1] += c2(cnt[b] - n1[b]);
+      pairs[2] += c2(n1[b]);
+    }
+  }
+};
+
+// as edge_events(), for the pooled sorted order (the edges kept in e), with
+// the prefix counts of population 1 carried in the stack (st: room for
+// e.n + 2 entries)
+void edge_events_xp(const XpEdges& e, XpEdge* st, EventAccumulator3& acc) {
+  int64_t* wsum = acc.wsum.data();
   uint64_t* bits = acc.bits.data();
   size_t lo = acc.lo, hi = acc.hi;
-  int64_t p_pool = 0, p_0 = 0, p_1 = 0;
-  st_idx[0] = 0;
-  st_len[0] = std::numeric_limits<int>::min();
-  int sp = 1;
-  const int l_end = std::numeric_limits<int>::min() + 1;
-  for (int k = 1; k <= m; k++) {
-    int lk = (k < m) ? len[k] : l_end;
-    while (st_len[sp - 1] >= lk) {
+  // the stack, as in edge_events(): its top in top, the entries below it in
+  // st[1..sp]; the sentinel has position 0 and no haplotype before it
+  XpEdge top = {0, std::numeric_limits<int>::min(), 0};
+  int sp = 0;
+  const XpEdge* ep = e.e.data();
+  // the last iteration (the end marker) pops all the edges
+  for (int i = 0; i <= e.n; i++) {
+    const XpEdge cur = ep[i];
+    // pop the edges with offsets >= cur.t, with right bound cur.k
+    while (top.t >= cur.t) {
+      const XpEdge j = top;
+      const XpEdge left = st[sp];
+      top = left;
       --sp;
-      int lj = st_len[sp];
-      if (lj >= 0) {
-        int j = st_idx[sp];
-        int L = st_idx[sp - 1];
-        int n_l = j - L, n_r = k - j;
-        int l1 = c1[j] - c1[L], r1 = c1[k] - c1[j];
-        int64_t w = static_cast<int64_t>(n_l) * n_r;
-        int64_t w0 = static_cast<int64_t>(n_l - l1) * (n_r - r1);
-        int64_t w1 = static_cast<int64_t>(l1) * r1;
-        p_pool += w;
-        p_0 += w0;
-        p_1 += w1;
-        if (lj < t_cap) {
-          int t = lj + 1;
-          ws_pool[t] += w;
-          ws_0[t] += w0;
-          ws_1[t] += w1;
-          size_t kw = static_cast<size_t>(t) >> 6;
-          bits[kw] |= static_cast<uint64_t>(1) << (t & 63);
-          lo = std::min(lo, kw);
-          hi = std::max(hi, kw);
-        }
+      if (j.t >= 1) {
+        // edges between blocks (t = 0) only bound the others
+        int n_l = j.k - left.k, n_r = cur.k - j.k;
+        int l1 = j.c1 - left.c1, r1 = cur.c1 - j.c1;
+        int64_t* ws = wsum + 4 * static_cast<size_t>(j.t);
+        ws[0] += static_cast<int64_t>(n_l) * n_r;
+        ws[1] += static_cast<int64_t>(n_l - l1) * (n_r - r1);
+        ws[2] += static_cast<int64_t>(l1) * r1;
+        size_t kw = static_cast<size_t>(j.t) >> 6;
+        bits[kw] |= static_cast<uint64_t>(1) << (j.t & 63);
+        lo = std::min(lo, kw);
+        hi = std::max(hi, kw);
       }
     }
-    if (k < m) {
-      st_idx[sp] = k;
-      st_len[sp] = lk;
-      sp++;
-    }
+    st[++sp] = top;
+    top = cur;
   }
   acc.lo = lo;
   acc.hi = hi;
-  P0[0] += static_cast<double>(p_pool);
-  P0[1] += static_cast<double>(p_0);
-  P0[2] += static_cast<double>(p_1);
 }
 
 /******************************************************************************/
@@ -733,8 +791,8 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int m_pop[2] = {0, 0};
   for (int h = 0; h < M; h++) m_pop[hap_pop[h]]++;
 
-  std::vector<int> len(M), c1(M + 1);
-  std::vector<int> st_idx(M + 1), st_len(M + 1);
+  XpEdges edges(M);
+  std::vector<XpEdge> stack(M + 2);
   EventAccumulator3 acc;
   acc.init(n);
   // pooled curve and curves of each population
@@ -771,21 +829,15 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
-    // match lengths of adjacent haplotypes in the pooled sorted order, and
-    // cumulative counts of haplotypes of population 1
-    const int* ap = pb.a.data();
-    const int* dp = pb.d.data();
-    c1[0] = 0;
-    for (int i = 0; i < M; i++) {
-      len[i] = q - dp[i];
-      c1[i + 1] = c1[i] + hap_pop[ap[i]];
-    }
-    len[0] = -1;
-    double P0[3] = {0, 0, 0};
-    edge_events_xp(len.data(), c1.data(), M, t_cap, st_idx.data(),
-                   st_len.data(), acc, P0);
+    // the edges of the pooled sorted order that can give an event, and the
+    // three curves
+    edges.build(pb.a.data(), pb.d.data(), hap_pop.data(), pb.cnt, M,
+                m_pop[1], q, t_cap);
+    edge_events_xp(edges, stack.data(), acc);
     acc.extract(cvs);
-    for (int c = 0; c < 3; c++) cvs[c].P0 = P0[c];
+    for (int c = 0; c < 3; c++) {
+      cvs[c].P0 = static_cast<double>(edges.pairs[c]);
+    }
 
     int* status = task.status + dir * n;
     int base_col = dir * n_val;
