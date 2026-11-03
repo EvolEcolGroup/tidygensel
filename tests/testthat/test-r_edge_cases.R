@@ -95,3 +95,19 @@ test_that("ehh_decay only needs complete data at the loci it uses", {
     "missing genotypes"
   )
 })
+
+test_that("ehh_decay finds the focal locus by name or whole index", {
+  H <- sim_haplotypes(40, 60, seed = 9)
+  loci <- sim_loci(60, seed = 10)
+  x <- sim_phased_gt(H, loci)
+  d <- ehh_decay(x, locus = "l20", window = 1e4)
+  expect_identical(ehh_decay(x, locus = 20, window = 1e4), d)
+  expect_identical(ehh_decay(x, locus = 20L, window = 1e4), d)
+  # a factor used to be taken as the index of its level (here l1)
+  expect_identical(ehh_decay(x, locus = factor("l20"), window = 1e4), d)
+  # indices that are not whole numbers used to be truncated
+  expect_error(ehh_decay(x, locus = 20.5, window = 1e4), "not found")
+  expect_error(ehh_decay(x, locus = TRUE, window = 1e4), "not found")
+  expect_error(ehh_decay(x, locus = 1e10, window = 1e4), "not found")
+  expect_error(ehh_decay(x, locus = NA, window = 1e4), "not found")
+})

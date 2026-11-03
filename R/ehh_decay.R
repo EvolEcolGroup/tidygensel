@@ -43,8 +43,15 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
   loci <- tidypopgen::show_loci(.x)
   .check_loci_order(loci)
   if (length(locus) != 1) stop("`locus` should be a single locus", call. = FALSE)
-  focal <- if (is.character(locus)) match(locus, loci$name) else as.integer(locus)
-  if (is.na(focal) || focal < 1 || focal > nrow(loci)) {
+  if (is.factor(locus)) locus <- as.character(locus)
+  focal <- NA_integer_
+  if (is.character(locus)) {
+    focal <- match(locus, loci$name)
+  } else if (is.numeric(locus) && !is.na(locus) && locus == round(locus) &&
+    locus >= 1 && locus <= nrow(loci)) {
+    focal <- as.integer(locus)
+  }
+  if (is.na(focal)) {
     stop("`locus` not found in the loci of `.x`", call. = FALSE)
   }
   chrom <- as.character(loci$chromosome)
