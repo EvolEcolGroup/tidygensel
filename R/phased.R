@@ -134,7 +134,8 @@ stopifnot_phased <- function(.x) {
 #'   create. If `NULL` (the default), a temporary file is used.
 #' @param quiet if `TRUE`, the messages from [tidypopgen::gen_tibble()] are not
 #'   shown.
-#' @param ... further arguments passed to [tidypopgen::gen_tibble()].
+#' @param ... further arguments passed to [tidypopgen::gen_tibble()] (except
+#'   `ploidy`: phased `gen_tibble`s are diploid).
 #' @returns a phased [`tidypopgen::gen_tibble`] (see [phased_encoding]).
 #' @export
 #' @inherit is_phased examples
@@ -148,6 +149,11 @@ gen_tibble_phased <- function(haplotypes, indiv_meta, loci,
   }
   if (any(!haplotypes %in% c(0, 1, NA))) {
     stop("'haplotypes' should only contain 0, 1 or NA", call. = FALSE)
+  }
+  if ("ploidy" %in% names(list(...))) {
+    stop("phased gen_tibbles are diploid: 'ploidy' can not be set",
+      call. = FALSE
+    )
   }
   if (nrow(haplotypes) %% 2 != 0) {
     stop("'haplotypes' should have two rows per individual", call. = FALSE)

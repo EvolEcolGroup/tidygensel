@@ -34,7 +34,8 @@ create. If \code{NULL} (the default), a temporary file is used.}
 \item{quiet}{if \code{TRUE}, the messages from \code{\link[tidypopgen:gen_tibble]{tidypopgen::gen_tibble()}} are not
 shown.}
 
-\item{...}{further arguments passed to \code{\link[tidypopgen:gen_tibble]{tidypopgen::gen_tibble()}}.}
+\item{...}{further arguments passed to \code{\link[tidypopgen:gen_tibble]{tidypopgen::gen_tibble()}} (except
+\code{ploidy}: phased \code{gen_tibble}s are diploid).}
 }
 \value{
 a phased \code{\link[tidypopgen:gen_tibble]{tidypopgen::gen_tibble}} (see \link{phased_encoding}).
