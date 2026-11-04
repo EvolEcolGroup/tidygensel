@@ -83,7 +83,7 @@ decay <- ehh_decay(x_grouped, locus = "Locus1000", window = 50000)
 head(decay)
 ```
 
-```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE)}
+```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("tidyr", quietly = TRUE)}
 library(ggplot2)
 decay_long <- tidyr::pivot_longer(decay, c(ehh1, ehh0),
   names_to = "allele", values_to = "EHH"
@@ -124,6 +124,7 @@ summary(nsl$nsl_std)
 ```
 
 ```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE)}
+library(ggplot2)
 ggplot(ihs[ihs$status == "ok", ], aes(position / 1e6, abs(ihs_std))) +
   geom_point(size = 0.5) +
   facet_wrap(~group, ncol = 1) +
