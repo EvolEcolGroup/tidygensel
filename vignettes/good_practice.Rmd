@@ -170,6 +170,9 @@ count(ihs, group, status)
   near chromosome ends are then based on truncated curves).
 - `gap`: the extension reached a gap longer than `max_gap`.
 - `hets` (unphased data only): too many heterozygotes at the core.
+- `zero_ihh`: the core was scanned, but one of its integrals is zero (e.g.
+  with `cutoff = 1`), so the score, a log ratio, is not defined (iHH12,
+  which is not a ratio, never has this status).
 
 If many loci lack scores, the status helps to decide which parameters to
 adjust (`maf`, `max_gap`, `max_extend`, `cutoff`), or which regions (e.g.
