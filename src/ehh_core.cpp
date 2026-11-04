@@ -60,6 +60,9 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 namespace ehh {
 
@@ -76,6 +79,52 @@ namespace {
 const int T_INF = std::numeric_limits<int>::max();
 // no word of a bitset (an empty range of words starts there)
 const size_t NO_WORD = std::numeric_limits<size_t>::max();
+
+/******************************************************************************/
+// Bit scans of a non-zero 64-bit word (both undefined for x == 0, as the
+// GCC builtins): the number of trailing zeros (index of the lowest set
+// bit) and of leading zeros (63 - index of the highest set bit). The
+// compiler builtins with GCC and Clang (also clang-cl), the intrinsics with
+// MSVC on 64-bit targets, and otherwise (or if EHH_PORTABLE_BITS is defined,
+// to test them) a portable binary search.
+
+#if !defined(EHH_PORTABLE_BITS) && (defined(__GNUC__) || defined(__clang__))
+inline int ctz64(uint64_t x) { return __builtin_ctzll(x); }
+inline int clz64(uint64_t x) { return __builtin_clzll(x); }
+#elif !defined(EHH_PORTABLE_BITS) && defined(_MSC_VER) &&                     \
+  (defined(_M_X64) || defined(_M_ARM64) || defined(_M_ARM64EC))
+inline int ctz64(uint64_t x) {
+  unsigned long i;
+  _BitScanForward64(&i, x);
+  return static_cast<int>(i);
+}
+inline int clz64(uint64_t x) {
+  unsigned long i;
+  _BitScanReverse64(&i, x);
+  return 63 - static_cast<int>(i);
+}
+#else
+inline int ctz64(uint64_t x) {
+  int n = 0;
+  if ((x & 0xFFFFFFFFULL) == 0) { x >>= 32; n += 32; }
+  if ((x & 0xFFFFULL) == 0) { x >>= 16; n += 16; }
+  if ((x & 0xFFULL) == 0) { x >>= 8; n += 8; }
+  if ((x & 0xFULL) == 0) { x >>= 4; n += 4; }
+  if ((x & 0x3ULL) == 0) { x >>= 2; n += 2; }
+  if ((x & 0x1ULL) == 0) n += 1;
+  return n;
+}
+inline int clz64(uint64_t x) {
+  int n = 0;
+  if ((x >> 32) == 0) { x <<= 32; n += 32; }
+  if ((x >> 48) == 0) { x <<= 16; n += 16; }
+  if ((x >> 56) == 0) { x <<= 8; n += 8; }
+  if ((x >> 60) == 0) { x <<= 4; n += 4; }
+  if ((x >> 62) == 0) { x <<= 2; n += 2; }
+  if ((x >> 63) == 0) n += 1;
+  return n;
+}
+#endif
 
 /******************************************************************************/
 // Step function of EHH from a core: P(t) is the number of pairs of
@@ -158,7 +207,7 @@ struct EventAccumulator {
       uint64_t b = bits[k];
       bits[k] = 0;
       while (b) {
-        int t = static_cast<int>(k << 6) + __builtin_ctzll(b);
+        int t = static_cast<int>(k << 6) + ctz64(b);
         b &= b - 1;
         cv.tc.push_back(t);
         cv.wc.push_back(static_cast<double>(wsum[t]));
@@ -377,7 +426,7 @@ struct EventAccumulator3 {
       uint64_t b = bits[k];
       bits[k] = 0;
       while (b) {
-        int t = static_cast<int>(k << 6) + __builtin_ctzll(b);
+        int t = static_cast<int>(k << 6) + ctz64(b);
         b &= b - 1;
         int64_t* ws = wsum.data() + 4 * static_cast<size_t>(t);
         for (int c = 0; c < 3; c++) {
@@ -1139,7 +1188,7 @@ struct BlockSizes {
     uint64_t w = bits[k];
     if (r < 63) w &= (static_cast<uint64_t>(1) << (r + 1)) - 1;
     while (true) {
-      if (w) return (k << 6) + 63 - __builtin_clzll(w);
+      if (w) return (k << 6) + 63 - clz64(w);
       if (k == 0) return 0;
       w = bits[--k];
     }

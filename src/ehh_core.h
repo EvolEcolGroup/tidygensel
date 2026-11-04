@@ -5,7 +5,9 @@
 //
 // THIS HEADER AND ehh_core.cpp MUST STAY FREE OF R DEPENDENCIES.
 // They use only the C++17 standard library and (optionally) OpenMP: no
-// Rcpp, no R headers, no bigstatsr, no R NA constants. They are shared,
+// Rcpp, no R headers, no bigstatsr, no R NA constants (ehh_core.cpp also
+// uses the bit-scan builtins of GCC and Clang, or the intrinsics of MSVC,
+// with a portable fallback for other compilers). They are shared,
 // unchanged, with the standalone command line program gensel, which reads
 // VCF files and calls the same functions. All R specific code (conversion
 // of R objects, allocation of the outputs, R errors) lives in the thin
