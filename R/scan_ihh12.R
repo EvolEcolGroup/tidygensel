@@ -98,32 +98,20 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   )
   # (as in .scan_single(), only the loci of the tasks are needed from now
   # on, and group_output() frees the results of the tasks of each group, and
-  # its frequencies, once they are copied)
+  # its frequencies, once its output is computed)
   task_loci <- lapply(tasks, `[[`, "loci_index")
   rm(tasks)
   group_output <- function(k) {
-    vals <- matrix(NA_real_, nrow(loci), 2)
-    status <- matrix(0L, nrow(loci), 2)
-    for (i in which(task_group == k)) {
-      li <- task_loci[[i]]
-      vals[li, ] <- res[[i]]$values
-      status[li, ] <- res[[i]]$status
-      res[i] <<- list(NULL)
-    }
+    idx <- which(task_group == k)
     freq <- freqs[[k]]
     freqs[k] <<- list(NULL)
-    ok <- status[, 1] == 1L & status[, 2] == 1L
-    ihh12 <- vals[, 1] + vals[, 2]
-    ihh12[!ok] <- NA_real_
-    tibble::tibble(
-      name = loci$name,
-      chromosome = loci$chromosome,
-      position = loci$position,
-      freq = freq,
-      ihh12 = ihh12,
-      ihh12_std = standardise_by_freq(ihh12, n_bins = 1),
-      status = .combine_status(status, ok_values = rep(TRUE, nrow(loci)))
+    # scores, statuses and standardisation (genome-wide)
+    out <- .scan_output(loci, res[idx], task_loci[idx],
+      stat = "ihh12",
+      phased = TRUE, freqs = list(freq)
     )
+    res[idx] <<- list(NULL)
+    out
   }
   .collect_groups(group_output, names(rows_list), dplyr::is_grouped_df(.x),
     loci

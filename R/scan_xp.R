@@ -213,34 +213,12 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   )
   task_loci <- lapply(tasks, `[[`, "loci_index")
   rm(tasks)
-  vals <- matrix(NA_real_, nrow(loci), 4)
-  status <- matrix(0L, nrow(loci), 2)
-  for (i in seq_along(task_loci)) {
-    li <- task_loci[[i]]
-    vals[li, ] <- res[[i]]$values
-    status[li, ] <- res[[i]]$status
-    res[i] <- list(NULL)
-  }
-  ok <- status[, 1] == 1L & status[, 2] == 1L
-  ihh_a <- vals[, 1] + vals[, 3]
-  ihh_b <- vals[, 2] + vals[, 4]
-  ihh_a[!ok] <- NA_real_
-  ihh_b[!ok] <- NA_real_
-  nonzero <- ok & ihh_a > 0 & ihh_b > 0
-  score <- .log_ratio(ihh_a, ihh_b, nonzero)
-  prefix <- if (stat == "xpehh") "ihh" else "sl"
-  out <- tibble::tibble(
-    name = loci$name,
-    chromosome = loci$chromosome,
-    position = loci$position,
-    freq_a = freq[[1]],
-    freq_b = freq[[2]]
+  # scores, statuses and standardisation (genome-wide)
+  out <- .scan_output(loci, res, task_loci,
+    stat = stat, phased = phased,
+    freqs = freq
   )
-  out[[paste0(prefix, "_a")]] <- ihh_a
-  out[[paste0(prefix, "_b")]] <- ihh_b
-  out[[stat]] <- score
-  out[[paste0(stat, "_std")]] <- standardise_by_freq(score, n_bins = 1)
-  out$status <- .combine_status(status, ok_values = nonzero | !ok)
+  rm(res)
   attr(out, "pop_a") <- pop_a
   attr(out, "pop_b") <- pop_b
   out

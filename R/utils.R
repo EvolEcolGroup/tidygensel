@@ -169,10 +169,39 @@
   ehh_status_labels_cpp()[code + 1L]
 }
 
-# combine the status of the two directions into a single label
-# (ehh::combine_status())
-.combine_status <- function(status, ok_values) {
-  .status_label(ehh_combine_status_cpp(status, ok_values))
+# The output tibble of a scan, for one group (or for the pair of groups of
+# an XP scan): the kernel's results of its tasks (`res`, elements of the
+# value of ehh_scan_cpp(), with the indices of the loci of each task in
+# `task_loci`) become the scores and statuses of every locus of `loci`
+# (ehh_results_cpp(), i.e. ehh::locus_result() in src/ehh_results.cpp,
+# which also gives the names and order of the columns); `freqs` is the list
+# of the frequency columns (freq, or freq_a and freq_b)
+.scan_output <- function(loci, res, task_loci, stat, phased, freqs,
+                         n_bins = 1, detailed = FALSE) {
+  cols <- ehh_results_cpp(res, task_loci, nrow(loci), stat, phased, freqs,
+    detailed
+  )
+  cols$status <- .status_label(cols$status)
+  # the standardised score goes before the status
+  std <- if (stat %in% c("ihs", "nsl")) {
+    standardise_by_freq(cols[[stat]], freqs[[1]], n_bins = n_bins)
+  } else {
+    standardise_by_freq(cols[[stat]], n_bins = 1)
+  }
+  std <- list(std)
+  names(std) <- paste0(stat, "_std")
+  i <- match("status", names(cols))
+  cols <- c(cols[seq_len(i - 1)], std, cols[i:length(cols)])
+  tibble::new_tibble(
+    c(
+      list(
+        name = loci$name, chromosome = loci$chromosome,
+        position = loci$position
+      ),
+      cols
+    ),
+    nrow = nrow(loci)
+  )
 }
 
 # split the retained loci by chromosome into tasks for the C++ code
@@ -257,13 +286,6 @@
     ),
     nrow = n_loci * n_groups
   )
-}
-
-# log10(a / b) where `keep` is TRUE, NA elsewhere
-.log_ratio <- function(a, b, keep) {
-  out <- rep(NA_real_, length(a))
-  out[keep] <- log10(a[keep] / b[keep])
-  out
 }
 
 # minimum number of loci in each chunk when the sweeps of a chromosome are

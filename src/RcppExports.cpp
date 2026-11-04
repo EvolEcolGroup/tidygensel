@@ -10,6 +10,23 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// ehh_results_cpp
+List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat, bool phased, List freqs, bool detailed);
+RcppExport SEXP _tidygensel_ehh_results_cpp(SEXP resSEXP, SEXP task_lociSEXP, SEXP n_lociSEXP, SEXP statSEXP, SEXP phasedSEXP, SEXP freqsSEXP, SEXP detailedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type res(resSEXP);
+    Rcpp::traits::input_parameter< List >::type task_loci(task_lociSEXP);
+    Rcpp::traits::input_parameter< double >::type n_loci(n_lociSEXP);
+    Rcpp::traits::input_parameter< std::string >::type stat(statSEXP);
+    Rcpp::traits::input_parameter< bool >::type phased(phasedSEXP);
+    Rcpp::traits::input_parameter< List >::type freqs(freqsSEXP);
+    Rcpp::traits::input_parameter< bool >::type detailed(detailedSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_results_cpp(res, task_loci, n_loci, stat, phased, freqs, detailed));
+    return rcpp_result_gen;
+END_RCPP
+}
 // ehh_status_labels_cpp
 CharacterVector ehh_status_labels_cpp();
 RcppExport SEXP _tidygensel_ehh_status_labels_cpp() {
@@ -17,18 +34,6 @@ BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     rcpp_result_gen = Rcpp::wrap(ehh_status_labels_cpp());
-    return rcpp_result_gen;
-END_RCPP
-}
-// ehh_combine_status_cpp
-IntegerVector ehh_combine_status_cpp(IntegerMatrix status, LogicalVector values_ok);
-RcppExport SEXP _tidygensel_ehh_combine_status_cpp(SEXP statusSEXP, SEXP values_okSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< IntegerMatrix >::type status(statusSEXP);
-    Rcpp::traits::input_parameter< LogicalVector >::type values_ok(values_okSEXP);
-    rcpp_result_gen = Rcpp::wrap(ehh_combine_status_cpp(status, values_ok));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -50,8 +55,8 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_tidygensel_ehh_results_cpp", (DL_FUNC) &_tidygensel_ehh_results_cpp, 7},
     {"_tidygensel_ehh_status_labels_cpp", (DL_FUNC) &_tidygensel_ehh_status_labels_cpp, 0},
-    {"_tidygensel_ehh_combine_status_cpp", (DL_FUNC) &_tidygensel_ehh_combine_status_cpp, 2},
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 6},
     {NULL, NULL, 0}
 };

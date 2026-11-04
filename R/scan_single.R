@@ -217,82 +217,24 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   task_loci <- lapply(tasks, `[[`, "loci_index")
   rm(tasks)
 
-  # the output of each group, which frees (in this frame, with <<-) the
-  # results of its tasks and its frequencies once they are copied
-  n_val <- if (phased) 2L else 4L
+  # the output of each group (scores, statuses and standardisation:
+  # .scan_output()), which then frees (in this frame, with <<-) the results
+  # of its tasks and its frequencies
   group_output <- function(k) {
-    vals <- matrix(NA_real_, nrow(loci), 2 * n_val)
-    status <- matrix(0L, nrow(loci), 2)
-    for (i in which(task_group == k)) {
-      li <- task_loci[[i]]
-      vals[li, ] <- res[[i]]$values
-      status[li, ] <- res[[i]]$status
-      res[i] <<- list(NULL)
-    }
+    idx <- which(task_group == k)
     freq <- freqs[[k]]
     freqs[k] <<- list(NULL)
-    .single_output(loci, freq, vals, status,
+    out <- .scan_output(loci, res[idx], task_loci[idx],
       stat = stat,
-      phased = phased, n_bins = n_bins, detailed = detailed
+      phased = phased, freqs = list(freq), n_bins = n_bins,
+      detailed = detailed
     )
+    res[idx] <<- list(NULL)
+    out
   }
   .collect_groups(group_output, names(rows_list), dplyr::is_grouped_df(.x),
     loci
   )
-}
-
-# build the output tibble of a single population scan
-.single_output <- function(loci, freq, vals, status, stat, phased, n_bins,
-                           detailed) {
-  ok <- status[, 1] == 1L & status[, 2] == 1L
-  n_val <- ncol(vals) / 2
-  down <- vals[, seq_len(n_val), drop = FALSE]
-  up <- vals[, n_val + seq_len(n_val), drop = FALSE]
-  tot <- down + up
-  tot[!ok, ] <- NA
-  prefix <- if (stat == "ihs") "ihh" else "sl"
-  out <- tibble::tibble(
-    name = loci$name,
-    chromosome = loci$chromosome,
-    position = loci$position,
-    freq = freq
-  )
-  if (phased) {
-    nonzero <- ok & tot[, 1] > 0 & tot[, 2] > 0
-    score <- .log_ratio(tot[, 1], tot[, 2], nonzero)
-    out[[paste0(prefix, "1")]] <- tot[, 1]
-    out[[paste0(prefix, "0")]] <- tot[, 2]
-    comp_names <- paste0(prefix, c("1", "0"))
-  } else {
-    nonzero <- ok & tot[, 1] > 0 & tot[, 2] > 0 & tot[, 3] > 0 & tot[, 4] > 0
-    lr2 <- .log_ratio(tot[, 1], tot[, 3], nonzero)
-    lr0 <- .log_ratio(tot[, 2], tot[, 4], nonzero)
-    # lr2 if lr2 > lr0, -lr0 otherwise (NA if either is NA)
-    score <- -lr0
-    gt <- which(lr2 > lr0)
-    score[gt] <- lr2[gt]
-    out[[paste0(prefix, "2")]] <- tot[, 1]
-    out[[paste0(prefix, "0")]] <- tot[, 2]
-    out[[paste0(prefix, "_not2")]] <- tot[, 3]
-    out[[paste0(prefix, "_not0")]] <- tot[, 4]
-    out$lr2 <- lr2
-    out$lr0 <- lr0
-    comp_names <- paste0(prefix, c("2", "0", "_not2", "_not0"))
-  }
-  out[[stat]] <- score
-  out[[paste0(stat, "_std")]] <- standardise_by_freq(score, freq,
-    n_bins = n_bins
-  )
-  out$status <- .combine_status(status, ok_values = nonzero | !ok)
-  if (detailed) {
-    down[!ok, ] <- NA
-    up[!ok, ] <- NA
-    for (j in seq_len(n_val)) {
-      out[[paste0(comp_names[j], "_down")]] <- down[, j]
-      out[[paste0(comp_names[j], "_up")]] <- up[, j]
-    }
-  }
-  out
 }
 
 # bind the results of each group (adding a group column if grouped; see
