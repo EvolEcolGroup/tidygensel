@@ -7,6 +7,7 @@
 /******************************************************************************/
 
 #include <Rcpp.h>
+#include <climits>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,16 @@ ehh::Statistic get_statistic(const std::string& name) {
     stop("unknown statistic \"%s\"", name.c_str());
   }
   return s;
+}
+
+// n_bins as an int (R's checks allow any whole number >= 1, so that a
+// value too large for an int is refused here; the R code used before
+// failed on it too, when allocating or in tabulate())
+int get_n_bins(double n_bins) {
+  if (!(n_bins >= 1 && n_bins <= INT_MAX)) {
+    stop("`n_bins` should be at most %d", INT_MAX);
+  }
+  return static_cast<int>(n_bins);
 }
 
 } // namespace
@@ -40,16 +51,21 @@ ehh::Statistic get_statistic(const std::string& name) {
 //' @param stat the name of the statistic (ehh::statistic_name())
 //' @param phased whether the statistic is phased
 //' @param freqs list of the frequency columns (one per name of
-//'   ehh::freq_columns()), returned unchanged
+//'   ehh::freq_columns()), returned unchanged; the first is used to
+//'   standardise the scores of iHS and nSL
+//' @param n_bins,min_n the number of frequency bins (iHS and nSL) and the
+//'   minimum number of scores in a bin, to standardise the scores
+//'   (ehh::standardise_by_freq())
 //' @param detailed whether to add the detailed columns
 //' @returns a named list of the columns of the output after name,
-//'   chromosome and position (ehh_results.h), except the standardised
-//'   score, with the status as integer codes (ehh::LocusStatus)
+//'   chromosome and position (ehh_results.h), with the status as integer
+//'   codes (ehh::LocusStatus)
 //' @keywords internal
 //' @noRd
 // [[Rcpp::export]]
 List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
-                     bool phased, List freqs, bool detailed) {
+                     bool phased, List freqs, double n_bins, double min_n,
+                     bool detailed) {
   const ehh::Statistic s = get_statistic(stat);
   const int ni = ehh::n_integrals(s, phased);
   const int nv = ehh::n_value_columns(s, phased);
@@ -119,9 +135,22 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
     }
   }
 
+  // the standardised score (the score is the last value column)
+  NumericVector std_score(no_init(n));
+  const double* fp = nullptr;
+  int nb = 1;
+  if (ehh::standardised_in_bins(s)) {
+    NumericVector f = freqs[0];
+    if (f.size() != n) stop("ehh_results_cpp: freq has the wrong length");
+    fp = f.begin();
+    nb = get_n_bins(n_bins);
+  }
+  ehh::standardise_by_freq(vp[nv - 1], fp, n, nb, min_n, NA_REAL,
+                           std_score.begin());
+
   // the columns, in order
   const R_xlen_t nf = freqs.size();
-  List out(nf + nv + 1 + nd);
+  List out(nf + nv + 2 + nd);
   CharacterVector names(out.size());
   R_xlen_t k = 0;
   for (R_xlen_t c = 0; c < nf; c++, k++) {
@@ -132,6 +161,8 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
     out[k] = vcol[c];
     names[k] = vnames[c];
   }
+  out[k] = std_score;
+  names[k++] = ehh::std_column(s);
   out[k] = status;
   names[k++] = "status";
   for (int c = 0; c < nd; c++, k++) {
@@ -152,6 +183,63 @@ CharacterVector ehh_status_labels_cpp() {
   CharacterVector out(ehh::n_locus_status);
   for (int i = 0; i < ehh::n_locus_status; i++) {
     out[i] = ehh::locus_status_label(i);
+  }
+  return out;
+}
+
+//' Standardise scores within frequency bins (internal)
+//'
+//' ehh::standardise_by_freq(), for standardise_by_freq(), which checks the
+//' arguments.
+//'
+//' @param score numeric (double or integer) scores
+//' @param freq numeric frequencies, or NULL to standardise genome-wide
+//' @param n_bins the number of frequency bins (ignored if freq is NULL)
+//' @param min_n the minimum number of scores in a bin
+//' @returns the standardised scores
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+NumericVector ehh_standardise_cpp(SEXP score, SEXP freq, double n_bins,
+                                  double min_n) {
+  const bool binned = !Rf_isNull(freq);
+  const int nb = binned ? get_n_bins(n_bins) : 1;
+  NumericVector x = as<NumericVector>(score);
+  NumericVector f;
+  if (binned) f = as<NumericVector>(freq);
+  const R_xlen_t n = x.size();
+  if (binned && f.size() != n) {
+    stop("`score` and `freq` should have the same length");
+  }
+  const double* fp = binned ? f.begin() : nullptr;
+  NumericVector out(no_init(n));
+  ehh::standardise_by_freq(x.begin(), fp, n, nb, min_n, NA_REAL, out.begin());
+  if (TYPEOF(score) == INTSXP) {
+    // The sums of integer scores were integer sums in R (rowsum()), which
+    // become NA, silently, as soon as a partial sum leaves the range of an
+    // int: all the scores of that bin were then NA. Keep it so.
+    const int* xi = INTEGER(score);
+    std::vector<long long> sum(nb, 0);
+    std::vector<char> over(nb, 0);
+    bool any_over = false;
+    for (R_xlen_t i = 0; i < n; i++) {
+      if (xi[i] == NA_INTEGER) continue;
+      const int b = binned ? ehh::frequency_bin(fp[i], nb) : 0;
+      if (b < 0 || over[b]) continue;
+      const long long t = sum[b] + xi[i];
+      if (t <= INT_MIN || t > INT_MAX) {
+        over[b] = 1;
+        any_over = true;
+      } else {
+        sum[b] = t;
+      }
+    }
+    if (any_over) {
+      for (R_xlen_t i = 0; i < n; i++) {
+        const int b = binned ? ehh::frequency_bin(fp[i], nb) : 0;
+        if (b >= 0 && over[b]) out[i] = NA_REAL;
+      }
+    }
   }
   return out;
 }

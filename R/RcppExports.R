@@ -15,15 +15,19 @@
 #' @param stat the name of the statistic (ehh::statistic_name())
 #' @param phased whether the statistic is phased
 #' @param freqs list of the frequency columns (one per name of
-#'   ehh::freq_columns()), returned unchanged
+#'   ehh::freq_columns()), returned unchanged; the first is used to
+#'   standardise the scores of iHS and nSL
+#' @param n_bins,min_n the number of frequency bins (iHS and nSL) and the
+#'   minimum number of scores in a bin, to standardise the scores
+#'   (ehh::standardise_by_freq())
 #' @param detailed whether to add the detailed columns
 #' @returns a named list of the columns of the output after name,
-#'   chromosome and position (ehh_results.h), except the standardised
-#'   score, with the status as integer codes (ehh::LocusStatus)
+#'   chromosome and position (ehh_results.h), with the status as integer
+#'   codes (ehh::LocusStatus)
 #' @keywords internal
 #' @noRd
-ehh_results_cpp <- function(res, task_loci, n_loci, stat, phased, freqs, detailed) {
-    .Call(`_tidygensel_ehh_results_cpp`, res, task_loci, n_loci, stat, phased, freqs, detailed)
+ehh_results_cpp <- function(res, task_loci, n_loci, stat, phased, freqs, n_bins, min_n, detailed) {
+    .Call(`_tidygensel_ehh_results_cpp`, res, task_loci, n_loci, stat, phased, freqs, n_bins, min_n, detailed)
 }
 
 #' Labels of the locus statuses (internal)
@@ -33,6 +37,22 @@ ehh_results_cpp <- function(res, task_loci, n_loci, stat, phased, freqs, detaile
 #' @noRd
 ehh_status_labels_cpp <- function() {
     .Call(`_tidygensel_ehh_status_labels_cpp`)
+}
+
+#' Standardise scores within frequency bins (internal)
+#'
+#' ehh::standardise_by_freq(), for standardise_by_freq(), which checks the
+#' arguments.
+#'
+#' @param score numeric (double or integer) scores
+#' @param freq numeric frequencies, or NULL to standardise genome-wide
+#' @param n_bins the number of frequency bins (ignored if freq is NULL)
+#' @param min_n the minimum number of scores in a bin
+#' @returns the standardised scores
+#' @keywords internal
+#' @noRd
+ehh_standardise_cpp <- function(score, freq, n_bins, min_n) {
+    .Call(`_tidygensel_ehh_standardise_cpp`, score, freq, n_bins, min_n)
 }
 
 #' Scan for EHH-based statistics (internal)

@@ -11,8 +11,8 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // ehh_results_cpp
-List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat, bool phased, List freqs, bool detailed);
-RcppExport SEXP _tidygensel_ehh_results_cpp(SEXP resSEXP, SEXP task_lociSEXP, SEXP n_lociSEXP, SEXP statSEXP, SEXP phasedSEXP, SEXP freqsSEXP, SEXP detailedSEXP) {
+List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat, bool phased, List freqs, double n_bins, double min_n, bool detailed);
+RcppExport SEXP _tidygensel_ehh_results_cpp(SEXP resSEXP, SEXP task_lociSEXP, SEXP n_lociSEXP, SEXP statSEXP, SEXP phasedSEXP, SEXP freqsSEXP, SEXP n_binsSEXP, SEXP min_nSEXP, SEXP detailedSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -22,8 +22,10 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< std::string >::type stat(statSEXP);
     Rcpp::traits::input_parameter< bool >::type phased(phasedSEXP);
     Rcpp::traits::input_parameter< List >::type freqs(freqsSEXP);
+    Rcpp::traits::input_parameter< double >::type n_bins(n_binsSEXP);
+    Rcpp::traits::input_parameter< double >::type min_n(min_nSEXP);
     Rcpp::traits::input_parameter< bool >::type detailed(detailedSEXP);
-    rcpp_result_gen = Rcpp::wrap(ehh_results_cpp(res, task_loci, n_loci, stat, phased, freqs, detailed));
+    rcpp_result_gen = Rcpp::wrap(ehh_results_cpp(res, task_loci, n_loci, stat, phased, freqs, n_bins, min_n, detailed));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -34,6 +36,20 @@ BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     rcpp_result_gen = Rcpp::wrap(ehh_status_labels_cpp());
+    return rcpp_result_gen;
+END_RCPP
+}
+// ehh_standardise_cpp
+NumericVector ehh_standardise_cpp(SEXP score, SEXP freq, double n_bins, double min_n);
+RcppExport SEXP _tidygensel_ehh_standardise_cpp(SEXP scoreSEXP, SEXP freqSEXP, SEXP n_binsSEXP, SEXP min_nSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type score(scoreSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type freq(freqSEXP);
+    Rcpp::traits::input_parameter< double >::type n_bins(n_binsSEXP);
+    Rcpp::traits::input_parameter< double >::type min_n(min_nSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_standardise_cpp(score, freq, n_bins, min_n));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -55,8 +71,9 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_tidygensel_ehh_results_cpp", (DL_FUNC) &_tidygensel_ehh_results_cpp, 7},
+    {"_tidygensel_ehh_results_cpp", (DL_FUNC) &_tidygensel_ehh_results_cpp, 9},
     {"_tidygensel_ehh_status_labels_cpp", (DL_FUNC) &_tidygensel_ehh_status_labels_cpp, 0},
+    {"_tidygensel_ehh_standardise_cpp", (DL_FUNC) &_tidygensel_ehh_standardise_cpp, 4},
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 6},
     {NULL, NULL, 0}
 };

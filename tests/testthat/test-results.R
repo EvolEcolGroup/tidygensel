@@ -18,9 +18,47 @@ combine_ref <- function(status, ok_values) {
   out
 }
 
-# the columns of the output (after the frequencies, without the
-# standardised score) from the kernel's values and statuses of every locus
-results_ref <- function(vals, status, stat, phased, detailed) {
+# standardise_by_freq() as it was in R (without the checks of its
+# arguments)
+standardise_ref <- function(score, freq = NULL, n_bins = 100, min_n = 20) {
+  if (is.null(freq)) {
+    freq <- rep(0, length(score))
+    n_bins <- 1
+  }
+  thresholds <- seq_len(n_bins) * (1 / n_bins)
+  bin <- findInterval(freq, thresholds) + 1
+  bin[is.na(freq) | bin > n_bins] <- NA
+  valid <- !is.na(score) & is.finite(score) & !is.na(bin)
+  out <- rep(NA_real_, length(score))
+  if (!any(valid)) {
+    return(out)
+  }
+  n <- tabulate(bin[valid], nbins = n_bins)
+  valid <- valid & n[bin] >= min_n
+  if (!any(valid)) {
+    return(out)
+  }
+  b <- bin[valid]
+  x <- score[valid]
+  n <- tabulate(b, nbins = n_bins)
+  used <- n > 0
+  mean_b <- rep(NA_real_, n_bins)
+  mean_b[used] <- rowsum(x, b)[, 1] / n[used]
+  dev <- x - mean_b[b]
+  var_b <- rep(NA_real_, n_bins)
+  var_b[used] <- rowsum(dev^2, b)[, 1] / (n[used] - 1)
+  sd_b <- sqrt(var_b)
+  o <- order(b, x, method = "radix")
+  last <- cumsum(n[used])
+  first <- last - n[used] + 1L
+  sd_b[used][x[o][first] == x[o][last]] <- NA
+  out[valid] <- dev / sd_b[b]
+  out
+}
+
+# the columns of the output (after the frequencies) from the kernel's values and statuses of every locus
+results_ref <- function(vals, status, stat, phased, freq, n_bins,
+                        detailed) {
   log_ratio <- function(a, b, keep) {
     out <- rep(NA_real_, length(a))
     out[keep] <- log10(a[keep] / b[keep])
@@ -65,6 +103,11 @@ results_ref <- function(vals, status, stat, phased, detailed) {
     out$lr0 <- lr0
     out[[stat]] <- score
     comp_names <- paste0(prefix, c("2", "0", "_not2", "_not0"))
+  }
+  out[[paste0(stat, "_std")]] <- if (stat %in% c("ihs", "nsl")) {
+    standardise_ref(out[[stat]], freq, n_bins = n_bins)
+  } else {
+    standardise_ref(out[[stat]])
   }
   out$status <- combine_ref(status, ok_values = nonzero | !ok)
   if (detailed) {
@@ -128,14 +171,24 @@ test_that("results of the loci are computed as in selscan", {
     } else {
       list(freq = runif(n))
     }
+    # some frequencies on the boundaries of the bins, 0, 1 and NaN
+    freqs[[1]][1:40] <- c(0:10 / 10, 0:20 / 20, 0, 0, 1, 1, NaN, NaN, NA, 1)
+    n_bins <- if (i %% 2 == 0) 10 else 20
     for (detailed in c(FALSE, TRUE)) {
       cols <- ehh_results_cpp(fk$res, fk$task_loci, n, stat, phased,
-        unname(freqs), detailed
+        unname(freqs),
+        n_bins = n_bins, min_n = 5, detailed = detailed
       )
       cols$status <- .status_label(cols$status)
       expected <- c(freqs, results_ref(fk$vals, fk$status, stat, phased,
-        detailed
+        freq = freqs[[1]], n_bins = n_bins, detailed = detailed
       ))
+      # (min_n = 5 above, so that bins are standardised)
+      expected[[paste0(stat, "_std")]] <- if (stat %in% c("ihs", "nsl")) {
+        standardise_ref(expected[[stat]], freqs[[1]], n_bins, min_n = 5)
+      } else {
+        standardise_ref(expected[[stat]], min_n = 5)
+      }
       expect_identical(names(cols), names(expected))
       expect_identical(cols, expected)
     }
@@ -162,7 +215,8 @@ test_that("statuses of the two directions are combined as in selscan", {
   values[status[, 2] != 1, 3:4] <- NA
   res <- list(list(values = values, status = status))
   cols <- ehh_results_cpp(res, list(seq_len(n)), n, "ihs", TRUE,
-    list(rep(0.5, n)), FALSE
+    list(rep(0.5, n)),
+    n_bins = 10, min_n = 20, detailed = FALSE
   )
   ok <- g$down == 1 & g$up == 1
   expect_identical(
@@ -175,4 +229,86 @@ test_that("statuses of the two directions are combined as in selscan", {
   expect_identical(st[g$down == 1 & g$up == 4 & !g$zero], "hets")
   expect_identical(st[g$down == 1 & g$up == 1 & g$zero], "zero_ihh")
   expect_identical(st[g$down == 0 & g$up == 0 & g$zero], "not_core")
+})
+
+test_that("standardisation gives the same results as the R code did", {
+  same <- function(score, freq = NULL, n_bins = 100, min_n = 20) {
+    expect_identical(
+      standardise_by_freq(score, freq, n_bins = n_bins, min_n = min_n),
+      standardise_ref(score, freq, n_bins = n_bins, min_n = min_n)
+    )
+  }
+  set.seed(11)
+  n <- 3000
+  score <- rnorm(n, sd = 2)
+  # missing, not a number, infinite
+  score[sample(n, 100)] <- NA
+  score[sample(n, 100)] <- NaN
+  score[sample(n, 30)] <- Inf
+  score[sample(n, 30)] <- -Inf
+  freq <- runif(n)
+  # frequencies on the boundaries of bins (for several numbers of bins), 0,
+  # 1 and missing
+  k <- sample(n, 1500)
+  freq[k] <- sample(c(0:100 / 100, 0:49 / 49, 0:7 / 7, 0:3 / 3, 0.1, 0.3,
+    0.7, 1 - 1e-17, 1e-300, 0, 1), 1500, replace = TRUE)
+  freq[sample(n, 50)] <- NA
+  freq[sample(n, 50)] <- NaN
+  for (n_bins in c(1, 3, 7, 10, 20, 49, 100, 1000)) {
+    for (min_n in c(2, 2.5, 20, 300)) same(score, freq, n_bins, min_n)
+  }
+  same(score)
+  same(score, min_n = 2999)
+  same(score, min_n = Inf)
+  # empty inputs, no valid score, all in bins below min_n
+  same(numeric(0), numeric(0))
+  same(numeric(0))
+  same(rep(NA_real_, 10), runif(10))
+  same(c(NaN, Inf, -Inf, NA), rep(0.5, 4), min_n = 2)
+  same(rnorm(30), runif(30), n_bins = 100)
+  # constant bins, bins with -0 and 0, bins whose variance underflows
+  # (sd 0: infinite and NaN results) or overflows
+  f <- rep(c(0.05, 0.15, 0.25, 0.35, 0.45, 0.55), each = 25)
+  x <- c(
+    rep(0.7, 25), rep(c(-0, 0), length.out = 25), 1 + c(0, 1e-16, 0),
+    rep(1e-170, 22), c(-1e-200, 1e-200, rep(0, 23)), rep(c(1e200, -1e200,
+      1.5e200, 7e199, -3e200), 5), 1e6 + rnorm(25) * 1e-9
+  )
+  x <- x[seq_along(f)]
+  same(x, f, n_bins = 10, min_n = 2)
+  same(x, f, n_bins = 10, min_n = 25)
+  same(x, f, n_bins = 10, min_n = 26)
+  same(x, min_n = 2)
+  # integer scores and frequencies, including sums that overflow an int
+  # (which R's rowsum() turns into NA) in some bins only
+  xi <- sample(-5:5, 200, replace = TRUE)
+  fi <- sample(0:1, 200, replace = TRUE)
+  same(xi, fi, n_bins = 2, min_n = 2)
+  same(xi, fi / 4, n_bins = 2, min_n = 2)
+  big <- .Machine$integer.max
+  xo <- c(rep(c(big %/% 3L, 5L), 10), rep(c(-3L, big, -big), 7))
+  fo <- c(rep(0.2, 20), rep(0.7, 21))
+  same(xo, fo, n_bins = 2, min_n = 2)
+  # (the first bin overflows, the second does not)
+  so <- standardise_by_freq(xo, fo, n_bins = 2, min_n = 2)
+  expect_true(all(is.na(so[1:20])) && !anyNA(so[21:41]))
+  same(xo, min_n = 2)
+  same(c(-big, -1L, 4L, 2L), c(0.1, 0.1, 0.1, 0.1), n_bins = 2, min_n = 2)
+  same(c(-big, 0L, 1L, NA, 7L), min_n = 2)
+  same(c(big, 0L, 1L, NA, -7L), min_n = 2)
+  same(c(big - 1L, 1L, -3L, 6L), min_n = 2)
+})
+
+test_that("standardise_by_freq() checks its arguments as before", {
+  expect_error(standardise_by_freq("a"), "`score` should be numeric")
+  expect_error(standardise_by_freq(1:3, n_bins = 0), "n_bins")
+  expect_error(standardise_by_freq(1:3, min_n = 1), "min_n")
+  expect_error(standardise_by_freq(1:3, 1:2 / 2), "same length")
+  # freq is checked only if given
+  expect_identical(
+    standardise_by_freq(1:3, n_bins = Inf, min_n = 2),
+    c(-1, 0, 1)
+  )
+  # a number of bins too large for the C++ code (the R code failed too)
+  expect_error(standardise_by_freq(1:3, (1:3) / 3, n_bins = 3e9), "n_bins")
 })

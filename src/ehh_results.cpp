@@ -7,6 +7,8 @@
 #include "ehh_results.h"
 
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 
 namespace ehh {
 
@@ -158,6 +160,125 @@ int locus_result(Statistic s, bool phased, const double* down,
     values[6] = nonzero ? ((lr2 > lr0) ? lr2 : -lr0) : na;
   }
   return combine_status(st_down, st_up, values_ok);
+}
+
+/******************************************************************************/
+// Standardisation
+/******************************************************************************/
+
+bool standardised_in_bins(Statistic s) {
+  return s == Statistic::IHS || s == Statistic::NSL;
+}
+
+int frequency_bin(double freq, int n_bins) {
+  if (n_bins < 1 || !(freq >= 0 && freq <= 1)) return -1;
+  const double h = 1.0 / n_bins;
+  // the number g of thresholds t_k = k * h (k = 1..n_bins) at or below
+  // freq: the thresholds do not decrease with k, so it is the g such that
+  // t_g <= freq (or g = 0) and t_(g+1) > freq (or g = n_bins). The guess
+  // floor(freq * n_bins) is at most one or two away from it.
+  long long g = static_cast<long long>(freq * n_bins);
+  if (g > n_bins) g = n_bins;
+  while (g < n_bins && static_cast<double>(g + 1) * h <= freq) g++;
+  while (g > 0 && static_cast<double>(g) * h > freq) g--;
+  return (g < n_bins) ? static_cast<int>(g) : -1;
+}
+
+std::size_t standardise_by_freq(const double* score, const double* freq,
+                                std::size_t n, int n_bins, double min_n,
+                                double na, double* out) {
+  if (freq == nullptr) {
+    n_bins = 1;
+  } else if (n_bins < 1) {
+    throw std::invalid_argument("standardise_by_freq: n_bins should be at "
+                                "least 1");
+  }
+  if (n == 0) return 0;
+  const std::size_t nb = static_cast<std::size_t>(n_bins);
+  // the bin of each locus with a finite score (-1: none), and the number of
+  // finite scores in each bin
+  std::vector<int> bin(n);
+  std::vector<double> count(nb, 0.0);
+  for (std::size_t i = 0; i < n; i++) {
+    int b = -1;
+    if (std::isfinite(score[i])) {
+      b = (freq == nullptr) ? 0 : frequency_bin(freq[i], n_bins);
+    }
+    bin[i] = b;
+    if (b >= 0) count[b] += 1;
+  }
+  // only the bins with at least min_n scores are standardised: in those,
+  // the sum of the scores (in the order of the loci) and their smallest and
+  // largest values
+  std::vector<char> used(nb);
+  for (std::size_t b = 0; b < nb; b++) used[b] = count[b] >= min_n;
+  std::vector<double> mean(nb, 0.0);
+  std::vector<double> lo(nb, std::numeric_limits<double>::infinity());
+  std::vector<double> hi(nb, -std::numeric_limits<double>::infinity());
+  for (std::size_t i = 0; i < n; i++) {
+    int b = bin[i];
+    if (b < 0) continue;
+    if (!used[b]) {
+      bin[i] = -1;
+      continue;
+    }
+    const double x = score[i];
+    mean[b] += x;
+    if (x < lo[b]) lo[b] = x;
+    if (x > hi[b]) hi[b] = x;
+  }
+  for (std::size_t b = 0; b < nb; b++) {
+    if (used[b]) mean[b] /= count[b];
+  }
+  // the sum of the squared deviations from the mean. The squares are
+  // written to out first and summed in a second loop, so that each is
+  // rounded before it is added (as in R, which computes them as a vector):
+  // a compiler could otherwise fuse the product and the sum into one fma.
+  for (std::size_t i = 0; i < n; i++) {
+    int b = bin[i];
+    if (b < 0) continue;
+    const double d = score[i] - mean[b];
+    out[i] = d * d;
+  }
+  std::vector<double> sd(nb, 0.0);
+  for (std::size_t i = 0; i < n; i++) {
+    int b = bin[i];
+    if (b >= 0) sd[b] += out[i];
+  }
+  // a bin whose scores are all equal is not standardised (its computed
+  // variance need not be exactly 0)
+  for (std::size_t b = 0; b < nb; b++) {
+    if (!used[b]) continue;
+    if (lo[b] == hi[b]) {
+      used[b] = 0;
+    } else {
+      sd[b] = std::sqrt(sd[b] / (count[b] - 1));
+    }
+  }
+  std::size_t n_std = 0;
+  for (std::size_t i = 0; i < n; i++) {
+    int b = bin[i];
+    if (b < 0 || !used[b]) {
+      out[i] = na;
+    } else {
+      out[i] = (score[i] - mean[b]) / sd[b];
+      n_std++;
+    }
+  }
+  return n_std;
+}
+
+std::vector<double> standardise_by_freq(const std::vector<double>& score,
+                                        const std::vector<double>* freq,
+                                        int n_bins, double min_n, double na) {
+  if (freq != nullptr && freq->size() != score.size()) {
+    throw std::invalid_argument("standardise_by_freq: score and freq should "
+                                "have the same length");
+  }
+  std::vector<double> out(score.size());
+  standardise_by_freq(score.data(), (freq == nullptr) ? nullptr : freq->data(),
+                      score.size(), n_bins, min_n, na, out.data());
+  return out;
 }
 
 } // namespace ehh

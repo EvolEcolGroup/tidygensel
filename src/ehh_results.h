@@ -16,7 +16,9 @@
 //     two directions are combined;
 //   - the output columns of each statistic, and the result of a locus (its
 //     integrals, log ratios, score and status) from the kernel's values of
-//     its two directions.
+//     its two directions;
+//   - the standardisation of the scores (within frequency bins, or
+//     genome-wide).
 //
 // None of these functions uses global or static state (beyond constant
 // tables), so they can be called concurrently from several threads. None of
@@ -32,6 +34,7 @@
 #ifndef EHH_RESULTS_H
 #define EHH_RESULTS_H
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -198,6 +201,60 @@ std::vector<std::string> detailed_columns(Statistic s, bool phased);
 int locus_result(Statistic s, bool phased, const double* down,
                  const double* up, int st_down, int st_up, double na,
                  double* values, double* detailed = nullptr);
+
+/******************************************************************************/
+// Standardisation
+/******************************************************************************/
+
+// Whether the scores of a statistic are standardised within bins of the
+// alternate allele frequency (iHS and nSL, with freq_columns()[0]), or
+// genome-wide (XP-EHH, XP-nSL and iHH12: freq = nullptr below; for XP, as
+// Rahman et al. 2026, Eq. 15). The standardisation should use all the loci
+// of the genome (of a population): all the chromosomes of a scan.
+bool standardised_in_bins(Statistic s);
+
+// The frequency bin of a locus (0 to n_bins - 1), or -1 if it has none.
+// [0, 1) is split into n_bins bins of equal width, with the thresholds
+// t_k = k * (1.0 / n_bins), k = 1..n_bins, computed in double as selscan's
+// norm does, so that frequencies on the boundaries fall in the same bins:
+// the bin of freq is the number of thresholds at or below it (R's
+// findInterval()). -1 if n_bins < 1, if freq is NaN or outside [0, 1], or
+// if freq >= t_n (in particular freq = 1, usually: loci where the
+// alternate allele is fixed are not standardised).
+int frequency_bin(double freq, int n_bins);
+
+// Standardise n scores within frequency bins, as tidygensel's
+// standardise_by_freq() and selscan's norm: out[i] = (score[i] - mean) /
+// sd, where mean and sd (the sample standard deviation) are those of the
+// scores of the bin of locus i (frequency_bin(freq[i], n_bins)).
+//   - freq == nullptr: genome-wide, all the loci in a single bin (n_bins is
+//     then ignored; note that this is not the same as n_bins = 1 with
+//     frequencies, which leaves out the loci with freq >= 1 or NaN);
+//   - only finite scores are used; a locus whose score is not finite (NaN
+//     or infinite) or whose frequency has no bin gets `na`;
+//   - the loci of a bin with fewer than min_n finite scores, or whose
+//     scores are all equal, get `na` (min_n need not be a whole number:
+//     tidygensel's R function allows any min_n >= 2);
+//   - the arithmetic is that of the R function, so the results are the
+//     same to the last bit: the sums of a bin are accumulated in double, in
+//     the order of the loci; the mean and variance are computed in two
+//     passes (sum of the scores / count, then sum of the squared deviations
+//     / (count - 1)); the squares are rounded before they are summed (no
+//     fused multiply-add).
+// out must hold n values and must not overlap score or freq (it is also
+// used as scratch space). Returns the number of loci whose output was
+// computed (a finite score in a bin that is standardised), i.e. that did
+// not get `na`. Throws std::invalid_argument if n_bins < 1 and freq is not
+// null. Memory: one int per locus, and a few doubles per bin.
+std::size_t standardise_by_freq(const double* score, const double* freq,
+                                std::size_t n, int n_bins, double min_n,
+                                double na, double* out);
+
+// The same on vectors (freq: nullptr, or one frequency per score; throws
+// std::invalid_argument if the lengths differ)
+std::vector<double> standardise_by_freq(const std::vector<double>& score,
+                                        const std::vector<double>* freq,
+                                        int n_bins, double min_n, double na);
 
 } // namespace ehh
 

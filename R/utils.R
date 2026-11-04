@@ -174,24 +174,18 @@
 # value of ehh_scan_cpp(), with the indices of the loci of each task in
 # `task_loci`) become the scores and statuses of every locus of `loci`
 # (ehh_results_cpp(), i.e. ehh::locus_result() in src/ehh_results.cpp,
-# which also gives the names and order of the columns); `freqs` is the list
-# of the frequency columns (freq, or freq_a and freq_b)
+# which also gives the names and order of the columns) and the scores are
+# standardised (ehh::standardise_by_freq(): within the `n_bins` frequency
+# bins of the first frequency column for iHS and nSL, genome-wide
+# otherwise); `freqs` is the list of the frequency columns (freq, or freq_a
+# and freq_b)
 .scan_output <- function(loci, res, task_loci, stat, phased, freqs,
                          n_bins = 1, detailed = FALSE) {
+  # (min_n = 20: the default of standardise_by_freq())
   cols <- ehh_results_cpp(res, task_loci, nrow(loci), stat, phased, freqs,
-    detailed
+    n_bins = n_bins, min_n = 20, detailed = detailed
   )
   cols$status <- .status_label(cols$status)
-  # the standardised score goes before the status
-  std <- if (stat %in% c("ihs", "nsl")) {
-    standardise_by_freq(cols[[stat]], freqs[[1]], n_bins = n_bins)
-  } else {
-    standardise_by_freq(cols[[stat]], n_bins = 1)
-  }
-  std <- list(std)
-  names(std) <- paste0(stat, "_std")
-  i <- match("status", names(cols))
-  cols <- c(cols[seq_len(i - 1)], std, cols[i:length(cols)])
   tibble::new_tibble(
     c(
       list(
