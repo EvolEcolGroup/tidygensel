@@ -139,8 +139,8 @@ If ancestral states are known, recode the alleles so that the alternate
 allele is the derived one; otherwise, interpret the sign of iHS and nSL with
 care and focus on absolute values (which is common practice anyway, as
 ancestral alleles linked to an adaptive allele are also informative; Rahman
-et al. 2026). Loci with a minor allele frequency of 5% or less are excluded
-by default (`maf`), as in selscan: rare alleles are young and carry long
+et al. 2026). Loci with a minor allele frequency below 5% are excluded by
+default (`maf`), as in selscan: rare alleles are young and carry long
 haplotypes even under neutrality.
 
 ## 3. Running the scans

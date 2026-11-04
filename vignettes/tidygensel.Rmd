@@ -106,7 +106,7 @@ ihs
 table(ihs$group, ihs$status)
 ```
 
-Loci with a minor allele frequency of 5% or less are not used (`maf`), and
+Loci with a minor allele frequency below 5% are not used (`maf`), and
 the extension of a core stops when EHH decays below `cutoff` for both
 alleles, or after `max_extend` bp. A core is skipped if its extension reaches
 the end of the chromosome before stopping (unless `trunc_ok = TRUE`), or a gap

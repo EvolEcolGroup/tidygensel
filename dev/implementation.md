@@ -66,11 +66,13 @@ Before calling the kernel, the R wrappers (`R/scan_single.R`,
    multithreaded in tidypopgen), giving allele frequencies and the number
    of missing genotypes;
 3. choose, for each group, the **retained loci** (used to build haplotypes:
-   minor allele frequency above `maf`, unless `keep_low_freq = TRUE`; all
+   minor allele frequency at least `maf`, unless `keep_low_freq = TRUE`; all
    loci for XP statistics) and the **core loci** (where a score is computed:
    minor allele frequency at least `maf` and polymorphic; for XP, loci that
    segregate in the pooled sample), and stop if a retained locus has a
-   missing genotype;
+   missing genotype. The minor allele frequency is computed from the allele
+   counts (`.minor_allele_freq()`), so that a locus whose frequency equals
+   `maf` is kept, as in selscan v3;
 4. build one **task** per group (or pair of groups) and chromosome: the FBM
    rows of the individuals, the FBM columns, physical and genetic positions
    of the retained loci, and which of them are cores;
