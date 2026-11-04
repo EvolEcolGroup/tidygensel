@@ -16,7 +16,9 @@ since `R CMD check` warns about non-source files in `src/`.)
 package and by the standalone command line program
 [gensel](https://github.com/EvolEcolGroup/gensel), which reads VCF files and
 includes tidygensel as a git submodule. They must therefore use **only the
-C++17 standard library and (optionally) OpenMP**:
+C++17 standard library and (optionally) OpenMP** (plus, in `ehh_core.cpp`,
+the bit-scan builtins of GCC and Clang or the intrinsics of MSVC, with a
+portable fallback):
 
 - no `Rcpp.h`, no `R.h`/`Rinternals.h`, no bigstatsr headers;
 - no `Rcpp::stop()`, `Rf_error()`, `REprintf()` or any other way of

@@ -410,6 +410,13 @@ OpenMP task of the sweep, and shared read-only by its chunks through a
 per locus and one column per direction and quantity, so threads never write
 to the same memory; no R object is touched inside the parallel region.
 
+This scheme needs OpenMP tasks (OpenMP 3.0, `_OPENMP >= 200805`). With an
+older OpenMP, such as the default `/openmp` of MSVC (version 2.0), the
+sweeps run instead in a parallel loop over the sweeps (`schedule(dynamic,
+1)`), without chunks: the same results, with at most `n_sweeps` threads
+busy. Defining `EHH_NO_OMP_TASKS` forces this path (to test it); outputs
+are bit-identical. Without OpenMP, everything runs in one thread.
+
 The only things shared between the parallel tasks are, per scan task, an
 atomic flag set when a missing genotype is met (written only on that error
 path, by either sweep or by any chunk of a sweep), and the first exception
@@ -428,7 +435,9 @@ terminates the program.
 The C++ code is split in two (see `src/README.md`):
 
 - `src/ehh_core.h` and `src/ehh_core.cpp`: **pure C++17** (standard library
-  and OpenMP only), with everything described in section 2: the PBWT
+  and OpenMP only, plus the bit-scan builtins of GCC and Clang or the
+  intrinsics of MSVC, with a portable fallback), with everything described
+  in section 2: the PBWT
   sweeps, the EHH curves, the integrals, the parallelism. No Rcpp, no R
   headers, no bigstatsr, no R `NA` constants.
 - `src/ehh_scan.cpp`: a thin Rcpp wrapper, the only R-callable entry point
