@@ -88,6 +88,25 @@ test_that("iHH12 matches the reference with few haplotypes and long extensions",
   ))
 })
 
+test_that("iHH12 matches the reference with blocks of more than 64 haplotypes", {
+  # The two largest blocks of identical haplotypes are read from a bitset of
+  # the block sizes present, one 64-bit word per 64 sizes. Here 135 of the
+  # 160 haplotypes are identical (except at the 8 loci at each end): while
+  # they form one block, its size is in the third word, and the search for
+  # the second largest block goes down to the first word. The ends then
+  # split it into blocks of 128 and 7 (a search from 127, a whole word),
+  # then of 64 or fewer
+  H <- sim_haplotypes(160, 100,
+    n_founders = 4, switch_rate = 0.02,
+    mut_rate = 0.01, seed = 77
+  )
+  H[2:135, ] <- matrix(H[1, ], 134, ncol(H), byrow = TRUE)
+  H <- distinct_ends(H, 8)
+  expect_ihh12_matches_ref(H, list(
+    list(), list(cutoff = 0.2, maf = 0.02, trunc_ok = TRUE)
+  ))
+})
+
 test_that("iHH12 requires phased data", {
   G <- matrix(c(0, 1, 2, 1, 0, 2), nrow = 2)
   xu <- tidypopgen::gen_tibble(G,
