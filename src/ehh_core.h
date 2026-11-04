@@ -27,13 +27,17 @@
 
 namespace ehh {
 
-// status of a core locus in one direction
+// status of a core locus in one direction (the kernel writes it only at the
+// cores that segregate, see "Core loci" below; the other loci keep the
+// caller's value, 0)
 enum ScanStatus {
-  ST_NOT_CORE = 0,
-  ST_OK = 1,
-  ST_EDGE = 2, // reached the end of the chromosome before EHH decayed
+  ST_NOT_CORE = 0, // not a core, or a core that does not segregate
+  ST_OK = 1,       // scored: the values of this direction are written
+  ST_EDGE = 2, // reached the end of the chromosome before EHH decayed (and
+               // trunc_ok is false)
   ST_GAP = 3,  // reached a gap larger than max_gap before EHH decayed
-  ST_HETS = 4  // unphased only: too many heterozygotes at the core
+  ST_HETS = 4  // unphased iHS and nSL only: too many heterozygotes at the
+               // core (a fraction above 1 - maf)
 };
 
 // Parameters shared by all tasks of a scan. validate_tasks() refuses
@@ -45,13 +49,27 @@ enum ScanStatus {
 struct ScanParams {
   int stat;          // 0 = iHS / XP-EHH, 1 = nSL / XP-nSL, 2 = iHH12
   bool phased;       // phased haplotypes, or unphased multilocus genotypes
-  double cutoff;     // EHH cutoff (selscan uses 0 for nSL)
-  double max_extend; // in bp (stat 0, 2) or in loci (stat 1); <= 0 for none
-  double gap_scale;  // in bp
-  double max_gap;    // in bp
-  bool trunc_ok;     // integrate up to the end of the chromosome
+                     // (iHH12: phased only)
+  double cutoff;     // EHH cutoff, used as given by every statistic: it is
+                     // the caller who sets it to 0 for nSL, as selscan does
+                     // (not for XP-nSL, which stops when the pooled EHH
+                     // reaches the cutoff)
+  double max_extend; // maximum extension from the core, in bp (stat 0, 2)
+                     // or in loci (stat 1). <= 0 means the whole chromosome:
+                     // in bp, as selscan, a limit equal to its span (no
+                     // limit, except that a core at one end whose extension
+                     // reaches the other end gets ST_OK, not ST_EDGE); in
+                     // loci, no limit
+  double gap_scale;  // in bp: the distance between consecutive loci g bp
+                     // apart is multiplied by min(1, gap_scale / g)
+  double max_gap;    // in bp: a core whose extension reaches a gap larger
+                     // than max_gap is skipped (ST_GAP)
+  bool trunc_ok;     // integrate up to the end of the chromosome, rather
+                     // than skip the core (ST_EDGE)
   bool alt;          // homozygosity as the sum of squared frequencies
-  double maf;        // used for the "too many hets" rule of unphased data
+                     // (ignored for iHH12)
+  double maf;        // unphased iHS and nSL only: the "too many hets" rule
+                     // (ST_HETS); ignored otherwise
   bool xp;           // cross-population statistic
   int min_chunk = 2000; // minimum loci per parallel chunk of a sweep
 };
@@ -62,22 +80,32 @@ struct ScanParams {
 // for nSL and XP-nSL (stat 1), which do not use it.
 struct ScanTask {
   std::vector<size_t> rows;   // 0-based rows (individuals) of the genotype matrix
-  std::vector<int> pop;       // XP only: population (0 or 1) of each row
+  std::vector<int> pop;       // XP only: population (0 or 1) of each row.
+                              // Population 0 is the numerator of the score
+                              // (as pop_a in tidygensel): its ihh is the
+                              // first value (see values_per_direction())
   std::vector<size_t> cols;   // 0-based columns (loci) of one chromosome, in order
-  std::vector<double> pos;    // physical position of each locus
-  std::vector<double> gpos;   // genetic position (or physical, or index for nSL)
+  std::vector<double> pos;    // physical position of each locus, in bp (for
+                              // gaps, gap scaling and max_extend)
+  std::vector<double> gpos;   // position for the distances of iHS, XP-EHH and
+                              // iHH12: genetic, or physical (e.g. in Mb, as
+                              // selscan's --pmap). Ignored by nSL and XP-nSL
+                              // (stat 1), whose distance is 1 per locus
   std::vector<int> is_core;   // whether each locus is a core (non-zero: yes;
                               // see "Core loci" below)
   double* out = nullptr;      // n_loci x (2 * values_per_direction) column-major,
-                              // preallocated by the caller (filled with NaN)
+                              // preallocated by the caller (filled with NaN);
+                              // written only where the status is ST_OK
   int* status = nullptr;      // n_loci x 2 column-major (downstream, upstream),
-                              // preallocated by the caller (filled with 0)
-  int error = 0;              // set to 1 if a missing genotype is met
+                              // preallocated by the caller (filled with 0);
+                              // written only at the cores that segregate
+  int error = 0;              // set by run_scan(): 1 if a missing genotype was
+                              // met, 0 otherwise
 };
 
 // Core loci. The caller chooses the cores (tidygensel and gensel: loci with
 // a minor allele frequency > 0 and >= maf in the sample of the task; for XP,
-// loci that segregate in the pooled sample). The kernel scores only the
+// loci that segregate in the pooled sample). The kernel processes only the
 // cores that segregate, and skips the others, leaving their status at 0
 // (ST_NOT_CORE) in both directions:
 // - iHS, nSL, iHH12: the core must carry both alleles in the sample of the
@@ -101,7 +129,8 @@ struct GenotypeMatrix {
 };
 
 // Decoding of each byte value. Bytes whose entry is -1 are missing (or
-// invalid) and stop the scan with an error.
+// invalid) and stop the sweeps of their task with an error (see
+// run_scan()).
 //
 // hap1/hap2 are used for phased data (ScanParams::phased, always the case
 // for iHH12), dosage for unphased data; the kernel reads only the tables
@@ -120,11 +149,16 @@ struct ByteCode {
 // Number of values written per locus and per direction: 2 for XP (one per
 // population), 1 for iHH12, 2 for phased and 4 for unphased iHS/nSL. The
 // values of a task are out[(dir * values_per_direction + k) * n_loci + s]
-// for locus s, direction dir (0 = downstream, 1 = upstream).
+// for locus s, direction dir (0 = downstream, towards lower positions;
+// 1 = upstream, towards higher positions).
 // Single population, phased: ihh of the derived and of the ancestral allele;
 // unphased: ihh of the homozygous derived, homozygous ancestral,
-// non derived and non ancestral genotypes; XP: ihh of population 0 and of
-// population 1; iHH12: ihh12.
+// non derived and non ancestral genotypes; XP: ihh of population 0 (the
+// numerator: XP-EHH and XP-nSL are log10(ihh_0 / ihh_1), each ihh summed
+// over both directions) and of population 1; iHH12: ihh12. The values of a
+// locus in a direction are written only if its status there is ST_OK; the
+// others keep the caller's value (NaN). The scores themselves (and how the
+// two directions are combined) are left to the caller.
 int values_per_direction(const ScanParams& p);
 
 // Result of validate_tasks()
@@ -168,11 +202,23 @@ int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
 // cases.
 //
 // Returns 0 if all went well, or the 1-based index of the first task where a
-// missing genotype was found (the error of each task is also left in
-// ScanTask::error). Throws std::invalid_argument if validate_tasks() fails
-// (before any work is started); any other exception raised inside the
-// parallel region (e.g. std::bad_alloc) is caught there and rethrown from
-// here, once the region has finished.
+// missing genotype was found. ScanTask::error is reset to 0 for every task
+// when the work starts, and set to 1 for each task where a missing genotype
+// was found (the sweeps of that task stop there, so its outputs are
+// incomplete; the other tasks are not affected). Throws
+// std::invalid_argument if validate_tasks() fails (before any work is
+// started, and before error is reset); any other exception raised inside
+// the parallel region (e.g. std::bad_alloc) is caught there and rethrown
+// from here, once the region has finished (the outputs are then incomplete,
+// and every error is 0).
+//
+// Reentrancy: the kernel has no global or static state (beyond constants,
+// and an OpenMP critical section taken only when an exception is caught),
+// so run_scan() and validate_tasks() can run concurrently in several
+// threads, as long as they do not share tasks or outputs (the matrix and
+// the byte code are only read). Called from inside an OpenMP parallel
+// region, run_scan() opens a nested region, which runs on a single thread
+// unless nested parallelism is enabled.
 int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
              const ScanParams& p, const ByteCode& code, int n_cores);
 
