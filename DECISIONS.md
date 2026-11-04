@@ -312,14 +312,18 @@ library and OpenMP only) and `src/ehh_scan.cpp` (a thin Rcpp wrapper with
 the same R-callable function as before). The standalone command line
 program `gensel`, which reads VCF files directly, includes tidygensel as a
 git submodule and compiles `ehh_core.cpp` unchanged, so the two programs
-compute the statistics with exactly the same code (and `ehh_core.h` is the
-interface they must agree on: see `src/README.md` and section 3 of
-`dev/implementation.md`). The outputs of the R package are unchanged
-(bit-identical on the benchmark datasets), and so is its speed overall
-(total kernel time over all statistics, 1 and 4 threads, -1.6%; same
-instruction counts within 1.6%; XP-EHH about 3% slower and XP-nSL about
-7% faster, from GCC inlining a helper of the XP sweep now that it has
-internal linkage). On the development laptop the speed of the kernel turned
+compute the integrals with exactly the same code (`ehh_core.h` is its
+interface: see `src/README.md` and section 3 of `dev/implementation.md`).
+What each program does around the kernel (which loci are retained and
+which are cores, the parameters fixed per statistic, the scores, the
+statuses and the standardisation) is written separately in R and in
+gensel, kept in agreement by hand and checked by gensel's tests (section 3
+of `dev/implementation.md` lists it). The outputs of the R package are
+unchanged (bit-identical on the benchmark datasets), and so is its speed
+overall (total kernel time over all statistics, 1 and 4 threads, -1.6%;
+same instruction counts within 1.6%; XP-EHH about 3% slower and XP-nSL
+about 7% faster, from GCC inlining a helper of the XP sweep now that it
+has internal linkage). On the development laptop the speed of the kernel turned
 out to depend on code alignment (up to 8% on iHS, in either direction,
 after unrelated edits): see section 3.1 of `dev/implementation.md` before
 comparing builds.

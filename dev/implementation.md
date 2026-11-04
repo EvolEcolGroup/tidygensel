@@ -471,10 +471,49 @@ dependency; the rest of `src/` (and the R package) is ignored by its build.
 gensel fills a `GenotypeMatrix` with the genotypes it has read (it uses the
 same one byte per genotype layout, and its own `ByteCode`), builds the tasks
 itself, allocates `out` (filled with `NaN`) and `status` (filled with 0),
-and calls `ehh::run_scan()`. Anything the two programs must agree on
-therefore lives in `ehh_core.h`: adding members or helpers to it is fine,
-renaming or removing them breaks gensel. A change to the algorithms should
-touch `ehh_core.*` only, and reach gensel by updating the submodule.
+and calls `ehh::run_scan()`. gensel is written against `ehh_core.h`:
+adding members or helpers to it is fine, renaming or removing them breaks
+gensel. A change inside the kernel (sections 2.2 to 2.8: the sweeps, the
+curves, the integrals and selscan's rules) reaches gensel when its
+submodule is updated.
+
+The kernel only returns, for each core and direction, the integrals and a
+status code. What the two programs do around it is written twice, in R in
+tidygensel and in C++ in gensel (`src/reader.cpp`, `src/scan.cpp`,
+`src/scores.cpp`, `src/options.cpp`), so a change to any of the following
+must be made on both sides:
+
+- the retained loci and the cores (section 1.3): `R/scan_single.R`,
+  `R/scan_xp.R`, `R/scan_ihh12.R` and `.minor_allele_freq()` in
+  `R/utils.R`; gensel's `reader.cpp` (retained loci, with
+  `ChromData::minor_allele_freq()`) and `scan.cpp` (cores);
+- the parameters fixed per statistic before calling the kernel: a cutoff of
+  0 for nSL (`loci_nsl()`; gensel's `options.cpp`), `maf = 0` for XP-EHH
+  and XP-nSL (`R/scan_xp.R`; `scan.cpp`), and phased data without `alt`
+  for iHH12 (`R/scan_ihh12.R`; `scan.cpp` and `options.cpp`);
+- the scores computed from the integrals of the two directions (the log
+  ratios, `lr2` or `-lr0` for unphased data, `pop_a` as population 0 and
+  numerator for XP) and the status `zero_ihh` of a scanned locus with an
+  integral of zero (no such check for iHH12): `.single_output()` in
+  `R/scan_single.R`, `R/scan_xp.R` and `R/scan_ihh12.R`; gensel's
+  `locus_result()` in `scores.cpp`;
+- the combination of the statuses of the two directions
+  (`.combine_status()` in `R/utils.R`; gensel's `combine_status()`), where
+  the status codes of the kernel are mapped to labels by position
+  (`.status_labels`; gensel's `LocusStatus`): a new status code in the
+  kernel needs a label on both sides, and gensel already uses code 5 for
+  `zero_ihh`;
+- the standardisation: `standardise_by_freq()` in `R/standardise.R`, and
+  gensel's function of the same name in `scores.cpp`.
+
+gensel's tests are what checks that the two agree: its regression tests
+compare its outputs with tidygensel's results, saved in its
+`tests/data/expected/` by `tests/data/make_expected.R` (run by hand),
+`tests/test_scores.cpp` compares its standardisation with values computed
+in R, and `tests/e2e/compare_tidygensel.R` (off by default:
+`-DGENSEL_E2E_TESTS=ON`) runs both programs and compares every locus.
+Whether these parts should move into the shared C++ code has not been
+decided.
 
 ### 3.1 Benchmarking the kernel: code alignment
 
