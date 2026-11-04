@@ -37,11 +37,14 @@ loci_xpnsl(
 \arguments{
 \item{.x}{a \code{\link[tidypopgen:gen_tibble]{tidypopgen::gen_tibble}} grouped by population.}
 
-\item{pop_a}{the name of the group of interest.}
+\item{pop_a}{the name of the group of interest: its value in the grouping
+column, compared as a character string, as in the \code{group} column of
+\code{\link[=loci_ihs]{loci_ihs()}}. \code{NA} is the group of the individuals whose value is \code{NA}
+(which \code{dplyr::group_by()} keeps as a group of its own).}
 
-\item{pop_b}{the name of the reference group. If \code{pop_a} and \code{pop_b} are
-both \code{NULL} and \code{.x} has exactly two groups, the first is used as
-\code{pop_a} and the second as \code{pop_b}.}
+\item{pop_b}{the name of the reference group (as for \code{pop_a}). If \code{pop_a}
+and \code{pop_b} are both \code{NULL} and \code{.x} has exactly two groups, the first
+is used as \code{pop_a} and the second as \code{pop_b}.}
 
 \item{cutoff}{value of the EHH of the two populations pooled together at
 which the extension stops (for both XP-EHH and XP-nSL).}

@@ -224,3 +224,38 @@ test_that("map = \"physical\" uses positions in Mb, as selscan's --pmap", {
   # the integrals used to be in bp (1e6 times selscan's)
   expect_equal(loci_ihs(x, map = "physical")$ihh1, loci_ihs(x_mb)$ihh1)
 })
+
+test_that("XP populations can be groups whose key is NA or \"\"", {
+  H <- sim_haplotypes(60, 80, seed = 29)
+  loci <- sim_loci(80, seed = 30)
+  xp_groups <- function(pops, H) {
+    dplyr::group_by(sim_phased_gt(H, loci, pops = pops), population)
+  }
+  # the same individuals, with ordinary keys
+  xg_z <- xp_groups(rep(c("a", "z", "b"), each = 10), H)
+  # two populations can be selected when another group is NA
+  xg_na <- xp_groups(rep(c("a", NA, "b"), each = 10), H)
+  expect_identical(loci_xpehh(xg_na, "a", "b"), loci_xpehh(xg_z, "a", "b"))
+  # NA selects the group whose key is NA (this used to fail with "missing
+  # value where TRUE/FALSE needed")
+  res <- loci_xpnsl(xg_na, NA, "b")
+  expect_identical(attr(res, "pop_a"), NA_character_)
+  ref <- loci_xpnsl(xg_z, "z", "b")
+  attr(ref, "pop_a") <- NA_character_
+  expect_identical(res, ref)
+  # and is used by default if one of two groups is NA (sorted last)
+  res <- loci_xpehh(xp_groups(rep(c(NA, "b"), each = 10), H[21:60, ]))
+  expect_identical(attr(res, "pop_b"), NA_character_)
+  ref <- loci_xpehh(xg_z, "b", "z")
+  attr(ref, "pop_b") <- NA_character_
+  expect_identical(res, ref)
+  # a group whose key is "" could not be selected ("has no individuals")
+  xg_e <- xp_groups(rep(c("a", "", "b"), each = 10), H)
+  res <- loci_xpehh(xg_e, "b", "")
+  ref <- loci_xpehh(xg_z, "b", "z")
+  attr(ref, "pop_b") <- ""
+  expect_identical(res, ref)
+  expect_error(loci_xpehh(xg_na, NA, NA), "should be different groups")
+  expect_error(loci_xpehh(xg_z, NA, "b"), "should be groups of `.x`")
+  expect_error(loci_xpehh(xg_z, "", "b"), "should be groups of `.x`")
+})

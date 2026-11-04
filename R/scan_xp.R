@@ -23,10 +23,13 @@
 #' genotypes.
 #'
 #' @param .x a [`tidypopgen::gen_tibble`] grouped by population.
-#' @param pop_a the name of the group of interest.
-#' @param pop_b the name of the reference group. If `pop_a` and `pop_b` are
-#'   both `NULL` and `.x` has exactly two groups, the first is used as
-#'   `pop_a` and the second as `pop_b`.
+#' @param pop_a the name of the group of interest: its value in the grouping
+#'   column, compared as a character string, as in the `group` column of
+#'   [loci_ihs()]. `NA` is the group of the individuals whose value is `NA`
+#'   (which `dplyr::group_by()` keeps as a group of its own).
+#' @param pop_b the name of the reference group (as for `pop_a`). If `pop_a`
+#'   and `pop_b` are both `NULL` and `.x` has exactly two groups, the first
+#'   is used as `pop_a` and the second as `pop_b`.
 #' @param cutoff value of the EHH of the two populations pooled together at
 #'   which the extension stops (for both XP-EHH and XP-nSL).
 #' @param max_extend maximum extension from the core, in bp for XP-EHH
@@ -125,16 +128,19 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   }
   pop_a <- as.character(pop_a)
   pop_b <- as.character(pop_b)
-  if (!all(c(pop_a, pop_b) %in% names(rows_all))) {
+  # groups are found with match(), as their keys can be NA (a grouping
+  # column with NAs) or "", which can not be used to index by name
+  ab <- match(c(pop_a, pop_b), names(rows_all))
+  if (anyNA(ab)) {
     stop("`pop_a` and `pop_b` should be groups of `.x` (",
       paste(names(rows_all), collapse = ", "), ")",
       call. = FALSE
     )
   }
-  if (pop_a == pop_b) {
+  if (ab[1] == ab[2]) {
     stop("`pop_a` and `pop_b` should be different groups", call. = FALSE)
   }
-  rows_list <- rows_all[c(pop_a, pop_b)]
+  rows_list <- rows_all[ab]
   # (empty groups exist with group_by(.drop = FALSE) and unused levels)
   empty <- lengths(rows_list) == 0
   if (any(empty)) {
@@ -149,7 +155,6 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   gpos <- if (stat == "xpehh") .map_positions(loci, map) else loci$position
 
   counts <- .allele_counts(.x, n_cores)
-  ab <- match(c(pop_a, pop_b), names(rows_all))
   n_alt <- counts$n_alt[, ab, drop = FALSE]
   n_valid <- counts$n_valid[, ab, drop = FALSE]
   freq <- list(n_alt[, 1] / n_valid[, 1], n_alt[, 2] / n_valid[, 2])
