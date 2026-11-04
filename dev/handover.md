@@ -128,7 +128,7 @@ The numbering is that of the summary given to Andrea on 4 November.
 | 7 | The kernel did not build with MSVC (GCC builtins, OpenMP tasks) | fixed, f28b599, a46d615. Fallbacks tested here with forcing macros; never built with MSVC |
 | 8 | Header contract: monomorphic cores, ByteCode tables, numeric parameters, undocumented conventions | fixed, 3498835, 844b1ff, 65b5996, f5f4d75 (plus 36ce05b, an unused variable) |
 | 9 | gensel's placeholder header was out of date | fixed on gensel `kernel-update`, d898900 |
-| 10 | XP standardisation includes `freq_a == 1`; selscan `norm` leaves it out | **open, decision**. Text unchanged |
+| 10 | XP standardisation includes `freq_a == 1`; selscan `norm` leaves it out | decided: follow the paper (Rahman et al. 2026, Eq. 15, genome-wide over all scored loci), which is what tidygensel does; documented in the help and `DECISIONS.md` |
 | 11 | `ehh_decay(alt = TRUE)` normalises by n², selscan by C(n,2) + n | documented, d7663a3 |
 | 12 | Stale docs (`DECISIONS.md`, implementation notes, vignettes, README, DESCRIPTION, `src/README.md`) | fixed, eebf39c to d7663a3, 3d4d871, 9fe6d0f, 897ed54, d89f8cd, e06682a; gensel README on `kernel-update`, 08881e1 |
 | 13 | Kernel paths never executed by the tests | fixed, 905059f, d37a5cb, b648fb9, c53782e, a3b4cf1 (see below for what remains) |
@@ -229,15 +229,13 @@ Smaller items from the review, not yet done:
    core rules move into a shared pure C++ file (e.g.
    `src/ehh_results.{h,cpp}`) used by both R and gensel? At minimum, a
    `static_assert` in gensel could tie `LS_*` to `ehh::ST_*`.
-4. **XP standardisation at `freq_a == 1` (finding 10).** Follow selscan
-   `norm`, or keep the current behaviour and document the difference?
-5. **Output types.** Options to reduce R memory further:
+4. **Output types.** Options to reduce R memory further:
    - `status` as a factor saves 4 B per row (75 to 71 B phased), with a heap
      peak 0-3% lower;
    - `group` as a factor saves another 4 B per row;
    - an option to return core loci only would probably save the most (not
      measured).
-6. **All-heterozygous cores.** Should all-heterozygous unphased cores at
+5. **All-heterozygous cores.** Should all-heterozygous unphased cores at
    `maf = 0` be skipped, as in selscan 3?
 
 ## 5. How to resume
