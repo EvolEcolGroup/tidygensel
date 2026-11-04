@@ -31,9 +31,9 @@ Andrea asked for the following, in order:
 
 | where | state |
 |---|---|
-| tidygensel `standalone` | All the work below, **pushed** to `origin/standalone`. A pull request into `main` was opened at the end of the session. |
+| tidygensel `standalone` | All the work below, **pushed** to `origin/standalone`. Pull request into `main`: https://github.com/EvolEcolGroup/tidygensel/pull/1 |
 | tidygensel `main` | Unchanged (71f0b7f). Its last commit (`HANDOVER.md`) is merged into `standalone` (a23957d). |
-| gensel `kernel-update` | From gensel `main` (377e0c4), **pushed**, with a pull request into gensel `main`. It moves gensel onto tidygensel's shared results layer (`ehh_results`) and removes gensel's own copies of those rules (net -237 lines in `src/`). It removes the obsolete placeholder core (`GENSEL_PLACEHOLDER_CORE`), updates the README, and points the submodule `external/tidygensel` at the pushed `standalone` (it was f49241a), with `tests/data/expected` regenerated for the `too_few` rule. |
+| gensel `kernel-update` | From gensel `main` (377e0c4), **pushed**, with a pull request into gensel `main`. It moves gensel onto tidygensel's shared results layer (`ehh_results`) and removes gensel's own copies of those rules (net -237 lines in `src/`). It removes the obsolete placeholder core (`GENSEL_PLACEHOLDER_CORE`), updates the README, and points the submodule `external/tidygensel` at e39ae17 on the pushed `standalone` (it was f49241a; the only later tidygensel commit adds the pull request links to this file), with `tests/data/expected` regenerated for the `too_few` rule. Pull request into `main`: https://github.com/EvolEcolGroup/gensel/pull/1 |
 | tidypopgen | Reinstalled on 4 November into the default library (`~/R/x86_64-pc-linux-gnu-library`) from `origin/dev` (d53025b3, "Code review fixes and performance work (#216)", 0.4.4.9010), at -O2. It replaces an old -O0 build (0.4.4.9008) that made `loci_alt_freq()` dominate total scan times. |
 
 Local branches fully merged into `standalone` that can be deleted, with
