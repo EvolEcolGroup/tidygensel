@@ -1,8 +1,10 @@
-# When there are fewer sweeps (chromosomes x groups x 2 directions) than
-# threads, each sweep is split into chunks of loci processed in parallel,
-# starting from the exact PBWT state at the start of each chunk: the results
-# must not depend on the number of threads (the option tidygensel.min_chunk
-# lowers the minimum chunk size, so that small chromosomes are split)
+# The sweeps (2 directions x chromosomes x groups, or pairs of groups for
+# XP) run in parallel. When there are fewer sweeps than twice the number of
+# threads, each sweep is also split into chunks of loci processed in
+# parallel, each starting from the exact PBWT state at its first locus: the
+# results must not depend on the number of threads or chunks (the option
+# tidygensel.min_chunk lowers the minimum chunk size, so that small
+# chromosomes are split)
 
 test_that("results do not depend on the number of threads and chunks", {
   # n_cores may not exceed getOption("bigstatsr.ncores.max") (by default the
