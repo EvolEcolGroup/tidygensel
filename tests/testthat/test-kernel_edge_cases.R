@@ -84,6 +84,28 @@ edge_ref_xp <- function(Ha, Hb, loci, phased, stat, args) {
   out
 }
 
+# reference iHH12 over several chromosomes
+edge_ref_ihh12 <- function(H, loci, args) {
+  gpos <- if (identical(args$map, "physical")) {
+    loci$position / 1e6
+  } else {
+    loci$genetic_dist
+  }
+  args$map <- NULL
+  out <- list(
+    ihh12 = rep(NA_real_, nrow(loci)),
+    status = rep("not_core", nrow(loci))
+  )
+  for (ch in unique(loci$chromosome)) {
+    i <- which(loci$chromosome == ch)
+    r <- do.call(ref_ihh12, c(list(H[, i, drop = FALSE], loci$position[i],
+      gpos[i]), args))
+    out$ihh12[i] <- r$ihh12
+    out$status[i] <- r$status
+  }
+  out
+}
+
 # compare loci_ihs()/loci_nsl() on haplotypes H with the reference
 expect_single_matches_ref <- function(H, loci, phased, stat, args = list(),
                                       pops = NULL, group = NULL, x = NULL) {
@@ -142,6 +164,24 @@ expect_xp_matches_ref <- function(H, loci, n_a, phased, stat, args = list(),
   expect_equal(res[[paste0(prefix, "_b")]][ok], ref$vals[ok, 2],
     tolerance = 1e-10
   )
+  invisible(res)
+}
+
+# compare loci_ihh12() with the reference (on the haplotypes of `group`)
+expect_ihh12_matches_edge_ref <- function(H, loci, args = list(), pops = NULL,
+                                          group = NULL, x = NULL) {
+  if (is.null(x)) x <- edge_gt(H, loci, pops = pops)
+  rows <- seq_len(nrow(H))
+  if (!is.null(group)) {
+    x <- dplyr::group_by(x, population)
+    rows <- which(rep(pops, each = 2) == group)
+  }
+  res <- do.call(loci_ihh12, c(list(x), args))
+  if (!is.null(group)) res <- res[res$group == group, ]
+  ref <- edge_ref_ihh12(H[rows, , drop = FALSE], loci, args)
+  expect_identical(res$status, ref$status)
+  ok <- res$status == "ok"
+  expect_equal(res$ihh12[ok], ref$ihh12[ok], tolerance = 1e-10)
   invisible(res)
 }
 
@@ -313,11 +353,14 @@ rand_edge_args <- function(stat) {
       sample(c(-1, 0, 0.5, 1000, 1500.5, 20000, 1e6, 1e12), 1)
     }
   )
+  # (alt is drawn for iHH12 too, so that the draws of the other statistics
+  # do not depend on the statistics sampled before them)
+  if (stat == "ihh12") args$alt <- NULL
   if (stat != "nsl") args$cutoff <- sample(c(0, 0.05, 0.2, 0.5, 0.9, 1), 1)
-  if (stat %in% c("ihs", "xpehh")) {
+  if (stat %in% c("ihs", "xpehh", "ihh12")) {
     args$map <- sample(c("genetic", "physical"), 1)
   }
-  if (stat %in% c("ihs", "nsl")) {
+  if (stat %in% c("ihs", "nsl", "ihh12")) {
     args$maf <- sample(c(0, 0.05, 0.1, 0.2, 0.3, 0.45), 1)
     args$keep_low_freq <- stats::runif(1) < 0.3
   }
@@ -356,6 +399,29 @@ test_that("random small datasets and parameters match the reference", {
           x = x
         )
       }
+    }
+  }
+})
+
+test_that("random small datasets and parameters match the reference for iHH12", {
+  # (a separate stream of random numbers, so that adding iHH12 does not
+  # change the datasets of the test above; fewer datasets, each with more
+  # parameter sets, as building the gen_tibbles takes most of the time)
+  set.seed(2027)
+  for (it in 1:10) {
+    n_loci <- sample(c(1, 2, 3, 5, 10, 20, 30), 1)
+    loci <- rand_edge_loci(n_loci)
+    # sometimes grouped, with a second group of 1 to 3 individuals
+    n_ind <- sample(c(1, 2, 3, 5, 10, 25), 1)
+    n_other <- if (stats::runif(1) < 0.3) sample(1:3, 1) else 0
+    H <- rand_edge_haps(2 * (n_ind + n_other), n_loci)
+    pops <- rep(c("g1", "g2"), c(n_ind, n_other))
+    x <- edge_gt(H, loci, pops = pops)
+    group <- if (n_other > 0) "g1" else NULL
+    for (k in 1:6) {
+      expect_ihh12_matches_edge_ref(H, loci, rand_edge_args("ihh12"),
+        pops = pops, group = group, x = x
+      )
     }
   }
 })
