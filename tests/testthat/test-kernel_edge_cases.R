@@ -207,6 +207,22 @@ test_that("nothing is integrated when the cutoff is at least the EHH at the core
   }
 })
 
+test_that("unphased cores with too many heterozygotes are skipped", {
+  # As in selscan, an unphased core is skipped (status "hets") when its
+  # frequency of heterozygotes is above 1 - maf. At locus 15, 8 of the 10
+  # individuals are heterozygous and the minor allele frequency is 0.5: it
+  # is skipped with maf = 0.3 (0.8 > 0.7), and scored with maf = 0.1
+  H <- sim_haplotypes(20, 30, n_founders = 3, seed = 83)
+  H[, 15] <- c(rep(c(0L, 1L), 8), 1L, 1L, 0L, 0L)
+  loci <- sim_loci(30, seed = 84)
+  for (stat in c("ihs", "nsl")) {
+    res <- expect_single_matches_ref(H, loci, FALSE, stat, list(maf = 0.3))
+    expect_identical(res$status[15], "hets")
+    res <- expect_single_matches_ref(H, loci, FALSE, stat, list(maf = 0.1))
+    expect_false(res$status[15] %in% c("hets", "not_core"))
+  }
+})
+
 test_that("the kernel accepts tasks without individuals", {
   # not reachable from the exported functions (an empty sample has no core
   # loci), but the kernel must not write out of bounds (it used to write
