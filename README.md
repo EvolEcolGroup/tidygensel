@@ -71,21 +71,24 @@ decay <- ehh_decay(x, locus = "Locus1000", window = 50000)
 ## Validation
 
 On selscan's example data, with default parameters, `tidygensel` gives the
-same set of scored loci and the same values (to the 6 digits printed by
-selscan) as:
+same values as these versions of selscan (to the 6 digits printed by
+selscan) at the loci that both score; each cell also says whether they
+score the same loci:
 
 | statistic | phased | unphased |
 |-----------|--------|----------|
-| iHS | selscan v3.0.1 (and v2.0.0 except for exact ties with the EHH cutoff) | selscan v2.0.3 rules (v2.0.0 had a bug, fixed in v2.0.3) |
-| nSL | selscan v2.0.0 | selscan v2.0.0 |
-| XP-EHH | selscan v2.0.0 and v3.0.1 | selscan v2.0.0 |
-| XP-nSL | selscan v2.0.0 and v3.0.1 | selscan v2.0.0 |
-| iHH12 | selscan v3.0.1 (v2.0.0 reports only one direction, fixed in v2.0.3) | (not defined) |
+| iHS | selscan v3.0.1, same loci; v2.0.0, same loci, except for the values at exact ties between EHH and the cutoff (56 of 4782 loci) | the rules of selscan v2.0.3, checked against the R implementation below rather than a selscan binary (v2.0.0 had a bug, fixed in v2.0.3) |
+| nSL | selscan v2.0.0, same loci | selscan v2.0.0, which skips about 2000 more cores (those without individuals homozygous for one of the alleles) |
+| XP-EHH | selscan v3.0.1, same loci; v2.0.0, which also scores 35 cores that are monomorphic in the pooled sample | selscan v2.0.0, which also scores these 35 cores |
+| XP-nSL | as XP-EHH | as XP-EHH |
+| iHH12 | selscan v3.0.1, same loci (v2.0.0 scores the same loci, but its values cover only one direction, a bug fixed in v2.0.3) | (not defined) |
 
-The few places where selscan versions disagree are discussed in
-`DECISIONS.md`. In addition, a slow but transparent, independent R
-implementation of selscan's rules (in the tests) agrees with `tidygensel` to 1e-10 over a range of
-parameters.
+selscan v3.0.1 gives different results for phased nSL (it stops
+integrating at the EHH cutoff, which nSL does not have) and for unphased
+data. These differences between selscan versions, and the choices made,
+are discussed in `DECISIONS.md`. In addition, a slow but transparent,
+independent R implementation of selscan's rules (in the tests) agrees with
+`tidygensel` to 1e-10 over a range of parameters.
 
 ## Acknowledgements
 
