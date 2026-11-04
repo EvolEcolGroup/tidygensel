@@ -210,7 +210,13 @@ phased and unphased iHS/nSL and XP-EHH/XP-nSL, over a grid of parameters
 (cutoff, maf, keep_low_freq, trunc_ok, alt, gap_scale, max_gap,
 max_extend), multiple chromosomes and groups. iHH12 is compared in the same
 way with its own reference (`helper-reference-ihh12.R`), over a smaller
-grid.
+grid, and (since 4 November 2026) on 10 random small datasets with 6 random
+sets of parameters each, besides the random comparison of the other
+statistics (section 6). Tests added on that date also reach the paths of
+the kernel that no test executed before: the comparison sort of the iHH12
+steps, block sizes spanning several 64-bit words, missing genotypes in
+every kind of sweep and in the pre-pass of chunked sweeps, and the `hets`
+status.
 
 ## 4. API
 
