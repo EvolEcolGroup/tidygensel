@@ -824,7 +824,6 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int n = static_cast<int>(task.cols.size());
   int n_ind = static_cast<int>(task.rows.size());
   int M = p.phased ? 2 * n_ind : n_ind;
-  int K = p.phased ? 2 : 3;
   int n_val = p.phased ? 2 : 4;
   int dir = forward ? 0 : 1; // forward sweep = downstream extension
   if (M == 0) return; // no haplotypes: no core can be scored
