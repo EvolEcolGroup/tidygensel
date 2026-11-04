@@ -17,37 +17,52 @@ Andrea asked for the following, in order:
 4. implementing the approved review fixes on `standalone`, with several
    agents and one commit per fix;
 5. reinstalling tidypopgen from its `dev` branch before running any more
-   tests.
+   tests;
+6. moving the rules around the kernel into shared C++ used by both R and
+   gensel (finding 6, "option A");
+7. skipping iHS/nSL cores where EHH is undefined under the paper's
+   definition (`too_few`, see section 4);
+8. making the `status` column a factor;
+9. pushing both repositories and opening pull requests. Andrea was away from
+   the computer for the end of the session, so the open items are recorded
+   here.
 
 ## 1. State of the repositories
 
 | where | state |
 |---|---|
-| tidygensel `standalone` | All the work below. **Local only, not pushed**: `origin/standalone` is still f49241a. |
+| tidygensel `standalone` | All the work below, **pushed** to `origin/standalone`. A pull request into `main` was opened at the end of the session. |
 | tidygensel `main` | Unchanged (71f0b7f). Its last commit (`HANDOVER.md`) is merged into `standalone` (a23957d). |
-| gensel `kernel-update` | Local branch, not pushed, in a worktree in the session's scratch directory, from gensel `main` (377e0c4). Two commits: d898900 brings `placeholder/ehh_core.h` in step with the new header, and 08881e1 corrects the README's "cannot drift apart". The submodule `external/tidygensel` is **still pinned to f49241a**: it can only be bumped once `standalone` is pushed, since it points to GitHub. |
+| gensel `kernel-update` | From gensel `main` (377e0c4), **pushed**, with a pull request into gensel `main`. It moves gensel onto tidygensel's shared results layer (`ehh_results`) and removes gensel's own copies of those rules (net -237 lines in `src/`). It removes the obsolete placeholder core (`GENSEL_PLACEHOLDER_CORE`), updates the README, and points the submodule `external/tidygensel` at the pushed `standalone` (it was f49241a), with `tests/data/expected` regenerated for the `too_few` rule. |
 | tidypopgen | Reinstalled on 4 November into the default library (`~/R/x86_64-pc-linux-gnu-library`) from `origin/dev` (d53025b3, "Code review fixes and performance work (#216)", 0.4.4.9010), at -O2. It replaces an old -O0 build (0.4.4.9008) that made `loci_alt_freq()` dominate total scan times. |
 
-Branches that are fully merged into `standalone` and can be deleted, with
+Local branches fully merged into `standalone` that can be deleted, with
 their worktrees, which are in the session's scratch directory under
-`/tmp/claude-1000/` and vanish on reboot (then run `git worktree prune`):
+`/tmp/claude-1000/` and vanish on reboot (then run `git worktree prune` in
+both repositories):
 
 - `perf-review`;
-- `fix/kernel`, `fix/tests`, `fix/r` and `fix/docs`.
+- `fix/kernel`, `fix/tests`, `fix/r` and `fix/docs`;
+- `feat/shared-results`.
+
+In gensel's main checkout, `build-placeholder/` is an ignored build
+directory of the removed placeholder mode, which can be deleted.
 
 The old `worktree-agent-*` branches predate this session (see `HANDOVER.md`).
 
-Checks on the final `standalone`:
+Checks on the final `standalone` (7bafe6d, before this file was updated):
 
-- the full test suite at -O2 (`Rscript benchmarks/run_tests.R . 1`): 1641
-  expectations pass, with 0 failures, 0 warnings and 0 skips, in 1.5 min;
+- the full test suite at -O2 (`Rscript benchmarks/run_tests.R . 1`): 1897
+  expectations pass, with 0 failures, 0 warnings and 0 skips, in 1.6 min;
   the suite had 1216 expectations before the fixes;
-- `R CMD check --no-manual` of the built tarball: Status OK, including the
-  tests and the rebuilt vignettes;
-- gensel, built in a scratch copy against the new kernel: it compiles with
-  `-Wall -Wextra` without warnings and passes its 11 CTest tests (unit, CLI
-  and regression against tidygensel outputs);
-- the placeholder build of gensel passes its 5 tests.
+- `R CMD check --no-manual` of the built tarball: Status OK,
+  with no notes, including the tests and the rebuilt vignettes;
+- gensel `kernel-update`, built against tidygensel 7bafe6d (the same code
+  as the pushed `standalone`): no warnings with `-Wall -Wextra`, and `ctest`
+  passes 12/12, including the end-to-end comparison with tidygensel
+  installed in a private library (`GENSEL_E2E_TESTS=ON`). Its regenerated
+  expected outputs differ only in the unphased nSL files: 357 and 292 cores
+  are now `too_few`, and 7 standardised scores changed with their bins.
 
 ## 2. Performance of the kernel (merged from `perf-review`)
 
@@ -124,10 +139,10 @@ The numbering is that of the summary given to Andrea on 4 November.
 | 3 | `test-parallel.R` needed 4 cores; its grouped case never chunked; its comments were wrong; it passed trivially without OpenMP | fixed, 8a1f642, 6286d1a, 1c49d7a, 75f90af; three other tests with 2 threads, a717eb9 |
 | 4 | R peak memory with many groups (about 215 B per locus per group) | fixed, 655fa1c: R heap peak per locus per extra group 198 to 82 B (phased), 286 to 125 B (unphased); outputs `identical()` in 207 cases; see below |
 | 5 | NA group keys broke `windows_extreme_scores()` and XP scans; a `""` key could not be selected | fixed, 1553728, eb54544: `pop_a`/`pop_b = NA` now selects the NA group, and `""` is selectable |
-| 6 | Score formulas, statuses, standardisation and core rules are written twice (R and gensel) | fixed (Andrea's decision), 4e99547, bee2e06, ba8f28f, 538f8c0: shared `src/ehh_results.{h,cpp}`, used by R through `src/ehh_results_rcpp.cpp`; outputs `identical()`; gensel to be ported to it. See `dev/implementation.md` section 3 |
+| 6 | Score formulas, statuses, standardisation and core rules are written twice (R and gensel) | fixed (Andrea's decision, "option A"), 4e99547, bee2e06, ba8f28f, 538f8c0, 659aed4, e330256: shared `src/ehh_results.{h,cpp}`, used by R through `src/ehh_results_rcpp.cpp`; outputs `identical()`; gensel ported on `kernel-update`. See section 4 and `dev/implementation.md` section 3 |
 | 7 | The kernel did not build with MSVC (GCC builtins, OpenMP tasks) | fixed, f28b599, a46d615. Fallbacks tested here with forcing macros; never built with MSVC |
 | 8 | Header contract: monomorphic cores, ByteCode tables, numeric parameters, undocumented conventions | fixed, 3498835, 844b1ff, 65b5996, f5f4d75 (plus 36ce05b, an unused variable) |
-| 9 | gensel's placeholder header was out of date | fixed on gensel `kernel-update`, d898900 |
+| 9 | gensel's placeholder header was out of date | fixed on gensel `kernel-update` (d898900), then the placeholder core was removed altogether (5f8579a) |
 | 10 | XP standardisation includes `freq_a == 1`; selscan `norm` leaves it out | decided: follow the paper (Rahman et al. 2026, Eq. 15, genome-wide over all scored loci), which is what tidygensel does; documented in the help and `DECISIONS.md` |
 | 11 | `ehh_decay(alt = TRUE)` normalises by n², selscan by C(n,2) + n | documented, d7663a3 |
 | 12 | Stale docs (`DECISIONS.md`, implementation notes, vignettes, README, DESCRIPTION, `src/README.md`) | fixed, eebf39c to d7663a3, 3d4d871, 9fe6d0f, 897ed54, d89f8cd, e06682a; gensel README on `kernel-update`, 08881e1 |
@@ -141,9 +156,8 @@ Choices made in the fixes that Andrea may want to confirm:
   two alleles, as XP already did. R never passes such cores, so R outputs
   are unchanged (5,385 scans identical); only gensel or direct callers could
   see it.
-- **All-heterozygous unphased cores at `maf = 0`.** These are still scored,
-  as in selscan 2.0 and the R reference. selscan 3 skips them, and R passes
-  them, so changing this would change outputs.
+- **All-heterozygous unphased cores at `maf = 0`.** Superseded by the
+  `too_few` rule (section 4): they are now skipped.
 - **Validation ranges.** `validate_tasks()` checks only what the kernel
   needs: `cutoff` in [0, 1], `gap_scale` > 0, no NaN, `maf` in [0, 0.5] where
   it is used, and finite, non-decreasing positions (the new `VAL_POSITIONS`).
@@ -219,31 +233,113 @@ Smaller items from the review, not yet done:
   at 4c9e40e (a "branch-free" partition, memory O(haplotypes)). Update them
   when the paper is revised.
 
-## 4. Decisions needed from Andrea
+## 4. Decisions taken at the end of the session, and what they changed
 
-1. **Push `standalone`.** Then bump gensel's submodule to it, on the
-   `kernel-update` branch, and push gensel.
-2. **Merge into `main`.** Merge `standalone` into `main` now that the review
-   is done (`HANDOVER.md`, section 4).
-3. **Shared C++ (finding 6).** Decided: the score, status,
-   standardisation and core rules are now in `src/ehh_results.{h,cpp}`,
-   used by R; gensel still has to be ported to it (its `scores.cpp`, and
-   the rules in `scan.cpp`, `reader.cpp` and `options.cpp`).
-4. **Output types.** Options to reduce R memory further:
-   - `status` as a factor saves 4 B per row (75 to 71 B phased), with a heap
-     peak 0-3% lower;
-   - `group` as a factor saves another 4 B per row;
-   - an option to return core loci only would probably save the most (not
-     measured).
-5. **All-heterozygous cores.** Should all-heterozygous unphased cores at
-   `maf = 0` be skipped, as in selscan 3?
+**Shared results layer ("option A", finding 6).** `src/ehh_results.{h,cpp}`
+(pure C++17, namespace `ehh`, documented in the header) now holds what both
+programs do around the kernel:
 
-## 5. How to resume
+- the statistics and their fixed kernel parameters (`scan_params()`: nSL
+  cutoff 0, XP maf 0, iHH12 phased without `alt`);
+- the retained and core loci (`locus_role()`);
+- the locus statuses, tied to the kernel's codes by `static_assert`, with
+  their labels and combination;
+- the scores of a locus (`locus_result()`);
+- standardisation (`standardise_by_freq()`).
+
+R calls it through `src/ehh_results_rcpp.cpp`, and `standardise_by_freq()`
+is still an R function with the same checks. Verification and side effects:
+
+- R outputs were `identical()` before and after: 207 outputs across
+  groupings and keys, plus all scans of `benchmarks/save_outputs.R` on tiny
+  and M at 1 and 4 threads.
+- A 4000-case fuzz of `standardise_by_freq()` against the old R code found
+  no difference.
+- R post-processing got faster: phased iHS with 20 groups on 300,000 loci
+  went from 6.1 to 4.3 s, and its RSS peak from 1096 to 870 MB.
+- The kernel's code is unchanged. Unphased iHS shows about +3% kernel
+  cycles, an alignment effect (the shared library's layout moved
+  `Pbwt::update_3()`): instructions are equal, and the gap disappears with
+  the JCC assembler mitigation.
+- `ehh_scan_cpp()` now takes the statistic's name. A new internal
+  `ehh_kernel_params_cpp()` gives the kernel parameters, used by
+  `benchmarks/kernel/capture_args.R` (a150569).
+
+gensel (`kernel-update`) uses the same functions. Points its port found
+awkward, which could be smoothed in a later version of the API:
+
+- with `using Stat = ehh::Statistic`, any gensel function named like an
+  `ehh` function and taking a `Stat` becomes ambiguous (argument-dependent
+  lookup);
+- `locus_result()` takes contiguous per-direction arrays, but the kernel's
+  output is strided, so gensel copies each locus's values first;
+- `maf` is in `ScanOptions` but `keep_low_freq` is passed to `locus_role()`
+  separately;
+- the vector form of `standardise_by_freq()` does not return the number of
+  values standardised;
+- `n_integrals()` rebuilds a `ScanParams` on every call (not timed).
+
+**`too_few` (e1265d2).** Under the paper's definitions (Rahman, Smith &
+Szpiech 2026, Eq. 1 and 3: EHH divides by C(n_c, 2); Eq. 9: unphased iHS
+needs both homozygous classes), EHH is undefined for a class with fewer than
+2 members. Andrea decided to follow the paper, so the kernel now gives the
+new status `too_few` (code 5, so `zero_ihh` is now 6) to:
+
+- **phased iHS/nSL cores** with fewer than 2 derived or ancestral
+  haplotypes;
+- **unphased iHS/nSL cores** with fewer than 2 homozygous individuals of
+  either allele, which includes all-heterozygous cores at `maf = 0` (at
+  `maf > 0` these are still `hets`, the first rule);
+- **XP scans** with a population of fewer than 2 haplotypes, where every
+  core is `too_few`.
+
+With `alt = TRUE` the threshold is 1, since the sum of squared frequencies
+is defined for a single member. This was a judgement call, recorded in
+`DECISIONS.md` section 10; changing it is one line. Its effect:
+
+- on unphased scans of small samples it is large: 51% of the scored cores
+  of dataset tiny (50 individuals) at the default maf, 19% on M (250
+  individuals). The full table is in `DECISIONS.md` section 10;
+- phased scans at the default maf are unchanged;
+- on selscan's example data, unphased iHS now scores 2200 cores instead of
+  5546. selscan v2 scores 1309 cores that tidygensel skips, and v3 3172;
+- values are unchanged wherever both score;
+- the kernel's differences from before are only at `too_few` cores: checked
+  with `check.sh` and 440,000 fuzzer cases, 20,000 of them under the
+  sanitizers.
+
+**`status` is a factor (7bafe6d).** Its levels are the shared C++ labels in
+code order: `not_core`, `ok`, `edge`, `gap`, `hets`, `too_few`,
+`zero_ihh`. It saves 4 B per row. `==`, `%in%`, `filter()` and `count()`
+work as before. `table()` now lists every level, and `bind_rows()` with an
+old character result gives a character column.
+
+## 5. Still open for Andrea
+
+1. **Merge the pull requests.** First tidygensel `standalone` into `main`,
+   then gensel `kernel-update` into `main`. gensel's submodule follows the
+   `standalone` branch (`.gitmodules`): after the tidygensel PR is merged,
+   either keep `branch = standalone` or point it at `main`.
+2. **`ehh_decay()` and classes with fewer than 2 members.** It still
+   reports EHH 0 for such a class; under the `too_few` decision NA would be
+   consistent (`DECISIONS.md` section 6).
+3. **Further output slimming.** `group` as a factor (another 4 B per row),
+   or an option to return core loci only.
+4. **Sabeti et al. 2007.** Its standardisation of XP-EHH was not checked:
+   PubMed Central refused automated access. The selscan paper (Eq. 15) and
+   selscan's code were checked (`DECISIONS.md`, section 2).
+5. **Finding 14 and the smaller items** in section 3: weak selscan checks,
+   `skip_on_cran()` before CRAN, and the R messages.
+6. **The paper draft** describes the kernel as it was at 4c9e40e (section 3,
+   last item), and now also needs the `too_few` rule and the shared results
+   layer.
+
+## 6. How to resume
 
 - **Build rules.** Build and time only at -O2. To test a checkout, run
   `Rscript benchmarks/run_tests.R <path> 1`; it cleans, compiles with
   `debug = FALSE`, loads with `compile = FALSE`, and runs all the tests
-  (about 2.5 min). Never time a plain `load_all()`.
+  (about 2-3 min). Never time a plain `load_all()`.
 - **Kernel tools.** `benchmarks/kernel/` (see its README) holds:
   - `capture_args.R`, which saves the exact kernel arguments of each scan;
   - a C++ driver for `perf stat` on the kernel alone;
@@ -261,7 +357,10 @@ Smaller items from the review, not yet done:
   run all the scans with several parameter sets and compare the results.
 - **The machine is shared.** Other agents may be running: check `uptime`,
   use `nice`, and give the load with any timing.
-- **gensel check.** Copy gensel (`git archive`), put `standalone`'s `src/`
-  in `external/tidygensel/src`, then build with CMake and run `ctest`. This
-  checks that a kernel change still builds and gives the same results
-  there.
+- **gensel check.** Configure gensel with `-DGENSEL_CORE_DIR=<a copy of
+  tidygensel's src/>`, build, and run `ctest`. This checks that a change to
+  `ehh_core.*` or `ehh_results.*` still builds there and gives the same
+  results. When tidygensel's outputs change on purpose, regenerate gensel's
+  `tests/data/expected`: install that tidygensel into a private library, run
+  `R_LIBS=<lib> Rscript make_expected.R` from `tests/data`, then move the
+  submodule to the pushed commit.
