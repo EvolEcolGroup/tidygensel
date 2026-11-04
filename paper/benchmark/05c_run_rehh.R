@@ -11,8 +11,10 @@
 # scan_hh(phased = FALSE), for unphased data (its own definition: EHH among
 # the individuals homozygous for the core allele, which is not selscan 2.0's
 # multilocus genotype statistic). No nSL, no iHH12. It runs the cells of
-# GRID_rehh (default "paper": Tables 2, 4 and 5 of the paper, where rehh
-# finished within 48 hours), REPS_rehh times (1), capped at TIME_LIMIT_S.
+# GRID_rehh (default "small": the small datasets of the all-tools
+# comparison; "paper": Tables 2, 4 and 5 of the paper, where rehh finished
+# within 48 hours), REPS_rehh times (1), each run capped at TIME_LIMIT_rehh
+# (4 hours by default; plan.md section 7.3).
 #
 # Each run is the whole of what a rehh user does, as in the paper (section
 # S5): data2haplohh() reads the VCF (timed as `load_s`), scan_hh() integrates
@@ -132,6 +134,8 @@ worker <- function(cfg, stat, phased, threads, trunc, out_rds, vcf_a,
 
 # ---------------------------------------------------------------- the driver
 driver <- function(cfg, names = NULL) {
+  # every run is capped at rehh's own limit (read by lib/run_timed.sh)
+  if (nzchar(cfg$TIME_LIMIT_rehh)) Sys.setenv(TIME_LIMIT_S = cfg$TIME_LIMIT_rehh)
   ds_all <- utils::read.delim(file.path(bench_dir, "datasets.tsv"),
     comment.char = "#", stringsAsFactors = FALSE)
   cells <- grid_cells("rehh", names)

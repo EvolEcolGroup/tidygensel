@@ -1,30 +1,59 @@
-# Benchmark plan: tidygensel against selscan, rehh and hapbin
+# Benchmark plan: tidygensel and gensel against selscan, rehh and hapbin
 
 A replication of the benchmark of the selscan 2.1 paper (Rahman, Smith &
-Szpiech 2025, *Mol Biol Evol* 42(11): msaf275), with tidygensel added to the
-tools compared there. Same datasets, same filters, same parameters, same
-metrics, so that our numbers can be read next to their Tables 2-6, S1 and
-Figure 3. The tools timed, side by side in every table:
+Szpiech 2025, *Mol Biol Evol* 42(11): msaf275), with tidygensel and gensel
+added to the tools compared there. Same datasets, same filters, same
+parameters, same metrics, so that our numbers can be read next to their
+Tables 2-6, S1 and Figure 3. The tools timed:
 
 | tool | version | why |
 |---|---|---|
 | selscan | **v2.1.1** (git tag `v2.1.1`, built from source; the version named in the paper's Data Availability statement) | the version of the paper: our numbers for it calibrate our hardware against theirs |
 | selscan | **v3.0.1** (release binary) | the latest release, what a user would run today; also the accuracy reference |
 | tidygensel | the commit under test (installed, -O2) | |
+| gensel | the commit under test (CMake Release, -O2), with its tidygensel submodule, or `GENSEL_CORE_DIR` pointing at the same C++ code tidygensel was installed from | the command-line front end of the same library: it reads the **same VCF files as selscan**, so its total times compare with selscan's directly, with no `gen_tibble` to build |
 | rehh | 3.x from CRAN (3.2.3 at the time of writing) | the paper's "rehh2"; the natural comparison for an R audience |
 | hapbin | v1.3.0 | the paper's other competitor |
 
+**Two tiers (the one decision that is not the paper's).** rehh and hapbin are
+one to several orders of magnitude slower than the other tools: in the paper
+they needed up to 20 hours for a single run, and several of their cells did
+not finish in 48 hours. Spending days of node time to establish that gap
+again on whole chromosomes is not worth it, since a small dataset shows it in
+minutes. So:
+
+* **all six tools** run on the **small datasets** (`SMALL_DATASETS`:
+  `chr19_small` and `xp_chr1_small`, 5 Mb windows of the real data with all
+  the individuals, section 2.5). This is where rehh and hapbin are placed
+  relative to the others, in `table_alltools`, `table_alltools_fold` (time
+  relative to gensel) and `figure_alltools`;
+* **the fast tools** (selscan v2.1, selscan v3.0.1, tidygensel, gensel) run
+  the paper's full-size cells: whole chromosomes, the simulations and the
+  scaling series, which is where the comparison that matters to the paper is
+  made (Tables 2, 4, 5, 6 and S1).
+
+`GRID_rehh=paper GRID_hapbin=paper` restores the paper's own cells for the
+two slow tools, and `REHH_ALL_CELLS=1` adds the ones the paper reports as
+unfinished. Each run of rehh or hapbin is stopped after 4 hours
+(`TIME_LIMIT_rehh`, `TIME_LIMIT_hapbin`) instead of 48.
+
 selscan v3.0.1 (and, optionally, v2.0.3, whose rules tidygensel implements)
-is also the reference of the accuracy comparison (section 6).
+is also the reference of the accuracy comparison (section 6), which further
+checks that gensel's outputs are identical to tidygensel's, locus by locus.
 
 Everything is in `paper/benchmark/` (excluded from the R package build by
 `^paper$` in `.Rbuildignore`). Nothing has been run at scale: this directory
 holds the design and the scripts, tested end to end on small data (section 9).
 
-**One piece is missing.** tidypopgen cannot yet read a phased VCF into a
-phased `gen_tibble`, so `lib/phased_vcf.R::read_phased_vcf_stub()` stops with
-an explicit message. Everything else is written and tested. When the importer
-lands, replacing the body of that one function is the only change needed.
+**One piece is missing, and it now blocks only tidygensel.** tidypopgen
+cannot yet read a phased VCF into a phased `gen_tibble`, so
+`lib/phased_vcf.R::read_phased_vcf_stub()` stops with an explicit message:
+tidygensel cannot be timed on the real data until the importer lands, and
+replacing the body of that one function is the only change needed. **gensel
+reads the VCFs directly**, so every other tool, and the whole comparison with
+selscan, can be run on the real data now — and gensel's outputs are
+tidygensel's (section 6.3), so the accuracy comparison with selscan is
+available before the importer is.
 
 ---
 
@@ -33,22 +62,26 @@ lands, replacing the body of that one function is the only change needed.
 For each tool, dataset, statistic and number of threads, two times, two
 memories and the number of loci scored:
 
-| | selscan v2.1 / v3.0.1 | tidygensel | rehh | hapbin |
-|---|---|---|---|---|
-| **time, total** | `/usr/bin/time -v`, whole process | the same, whole `Rscript` | the same, whole `Rscript` | the same |
-| **time, scan only** | its log: `Program took` − `Input file loaded in` | the `loci_*()` call, without `gt_load()` | `scan_hh()` + `ihh2ihs()`/`ies2xpehh()`, without `data2haplohh()` | its own `Calculations took` |
-| **one-off input preparation** (own row) | none: it parses the VCF on every run | building the `gen_tibble` (`stat = "build"`) | none: it reads the VCF on every run | writing the hap files (`stat = "prepare"`) |
-| **allocated memory** (headline) | peak `RssAnon` of the process tree (sampled) | the same | the same | the same |
-| **peak RSS** (beside it) | `/usr/bin/time -v` maximum resident set size | the same | the same | the same |
-| loci scored | lines of the `.out` | rows with `status == "ok"` | rows with a score | lines of the output |
+| | selscan v2.1 / v3.0.1 | tidygensel | gensel | rehh | hapbin |
+|---|---|---|---|---|---|
+| **time, total** | `/usr/bin/time -v`, whole process | the same, whole `Rscript` | the same | the same, whole `Rscript` | the same |
+| **time, scan only** | its log: `Program took` − `Input file loaded in` | the `loci_*()` call, without `gt_load()` | the sum of the per-chromosome scan times it prints | `scan_hh()` + `ihh2ihs()`/`ies2xpehh()`, without `data2haplohh()` | its own `Calculations took` |
+| **one-off input preparation** (own row) | none: it parses the VCF on every run | building the `gen_tibble` (`stat = "build"`) | none: it parses the VCF on every run | none: it reads the VCF on every run | writing the hap files (`stat = "prepare"`) |
+| **allocated memory** (headline) | peak `RssAnon` of the process tree (sampled) | the same | the same | the same | the same |
+| **peak RSS** (beside it) | `/usr/bin/time -v` maximum resident set size | the same | the same | the same | the same |
+| loci scored | lines of the `.out` | rows with `status == "ok"` | rows of the `.tsv` (it writes the scored loci) | rows with a score | lines of the output |
 
 **Times (Q9, decided): both, for every tool.** The tools differ in kind:
-selscan and rehh parse a text VCF on every run (over half the time, for some
-of these datasets, by the paper's own account), while tidygensel works on the
-file-backed matrix of a `gen_tibble` built once, and hapbin on hap files
-written once. Every table therefore gives *total* and *scan only* for every
-tool, and the one-off preparations (the `gen_tibble` build, the hapbin hap
-files) on rows of their own (`table_preparation`), added to neither.
+selscan, gensel and rehh parse a text VCF on every run (over half the time,
+for some of these datasets, by the paper's own account), while tidygensel
+works on the file-backed matrix of a `gen_tibble` built once, and hapbin on
+hap files written once. Every table therefore gives *total* and *scan only*
+for every tool, and the one-off preparations (the `gen_tibble` build, the
+hapbin hap files) on rows of their own (`table_preparation`), added to
+neither. gensel is the fair end-to-end comparison with selscan — same input,
+same work on every run — and tidygensel's scan time is the fair comparison of
+the kernels; the pair measures what the `gen_tibble` buys when several
+statistics are computed from one import.
 
 **Memory (Q10, decided): allocated memory first, peak RSS beside it, with a
 footnote.** tidygensel reads the genotypes through a memory map: the pages of
@@ -64,10 +97,13 @@ read their input into allocated memory, and the two numbers agree.
 `timeout 48h` (`TIME_LIMIT_S`); a run that hits it is recorded with status
 `timeout` and shown as `*` in the tables, as the paper does; a run that fails
 (for example killed for lack of memory, which is what rehh risks) is
-recorded with its status and shown as `x`.
+recorded with its status and shown as `x`. rehh and hapbin run on the small
+datasets only, where they should finish in minutes: their cap is 4 hours
+(`TIME_LIMIT_rehh`, `TIME_LIMIT_hapbin`), so that a surprise costs an
+afternoon, not two days.
 
-**Repeats**: `REPS` per cell (default 3; 2 for both selscans; 1 for rehh and
-hapbin, whose single runs take hours). With three or more, the first is a
+**Repeats**: `REPS` per cell (default 3; 2 for both selscans and for gensel,
+which like them parses the VCF on every run; 1 for rehh and hapbin). With three or more, the first is a
 warm-up and is dropped; the tables give the minimum of the rest (the CSVs
 also the median).
 
@@ -207,16 +243,40 @@ and the raw copy deleted, with one uncompressed 100 Mb piece (about 8 GB) on
 disk at a time. The sweep simulation is about 0.2 M sites × 20,000
 haplotypes.
 
-### 2.5 Summary of the datasets
+### 2.5 The small datasets (the all-tools comparison)
 
-`datasets.tsv` is the registry (name, kind, release, chromosome, samples,
-statistics, profile). `profile` marks which datasets the 4-core workstation
-can take (`ws`, section 7.4), which need a node (`full`, which also includes
-the `ws` ones), and two tiny `test` datasets made by `00_example_data.R` from
-selscan's own example data, on which `make test-pipeline` runs every runner,
-the accuracy comparisons and the tables in about 15 minutes (section 9).
-`paper_grid.tsv` lists the cells (dataset, statistic, phasing, threads) that
-the paper reports, and which tools it ran in each.
+Two windows of the real data, cut by `02_filter.sh` from the filtered VCF of
+their parent dataset (kind `region` in `datasets.tsv`), so that they pass
+through exactly the same filters, individuals and genetic map:
+
+| dataset | parent | window | what it is |
+|---|---|---|---|
+| `chr19_small` | `chr19` | chr19:10,000,001-15,000,000 | 5 Mb, all 3,202 individuals (6,404 haplotypes); iHS, nSL, iHH12, phased and unphased |
+| `xp_chr1_small` | `xp_chr1` | chr1:10,000,001-15,000,000 | 5 Mb, CEU (99) against CHB (103); XP-EHH and XP-nSL |
+
+Every tool runs every cell of these two (12 cells for rehh, 6 for hapbin, all
+of them for the others), at every thread count. 5 Mb of chr19 holds roughly
+130,000 sites, about 17,000 of them with MAF ≥ 0.05 — about a tenth of the
+whole chromosome. From the paper's chr19 numbers that is of the order of
+minutes for rehh at 16 threads and less for hapbin, but the extrapolation is
+rough: **run one pilot cell of rehh before launching the rest**
+(`make rehh DATASETS=chr19_small STATS=ihs THREADS=16`) and shrink the window
+if it is slower than expected. The window is one number in `datasets.tsv`.
+
+The windows are also where the cross-tool accuracy comparison (section 6.2)
+has all five tools at once.
+
+### 2.6 Summary of the datasets
+
+`datasets.tsv` is the registry (name, kind, release/parent, chromosome or
+window, samples, statistics, profile). `profile` marks which datasets the
+4-core workstation can take (`ws`, section 7.4), which need a node (`full`,
+which also includes the `ws` ones), and two tiny `test` datasets made by
+`00_example_data.R` from selscan's own example data, on which
+`make test-pipeline` runs every runner, the accuracy comparisons and the
+tables in about 15 minutes (section 9). `paper_grid.tsv` lists the cells
+(dataset, statistic, phasing, threads) that the paper reports, and which
+tools it ran in each.
 
 
 ---
@@ -260,6 +320,7 @@ reports 1 and 16; which cells run at which thread count is in section 7.3.
 |---|---|---|---|---|---|---|---|---|---|
 | selscan v2.1, v3.0.1 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | tidygensel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| gensel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | rehh 3.x | ✓ | ✓ (¹) | – | – | – | ✓ | ✓ (¹) | – | – |
 | hapbin 1.3.0 | ✓ | – | – | – | – | ✓ | – | – | – |
 
@@ -281,6 +342,7 @@ cell it does not implement.
 | hapbin v1.3.0 | bioconda (`environment.yml`); otherwise `01b_build_tools.sh hapbin` builds the source tarball of the tag with CMake (OpenMP, MPI off, its default `-march=native`) | **yes**: builds in 17 s, `ihsbin` and `xpehhbin` run on selscan's example data |
 | rehh | CRAN, `install.packages("rehh")` (3.2.3); `01b_build_tools.sh rehh` checks it, and installs it with `INSTALL_REHH=1` | **yes**: 3.2.3 installed in a scratch library, every rehh run of the test pipeline |
 | tidygensel | `R CMD INSTALL --library=$TG_LIB`; the runner refuses a `pkgload::load_all()` build (-O0, 2-3x slower) | yes |
+| gensel | `01b_build_tools.sh gensel`: a clone of `GENSEL_REPO` at `GENSEL_REF` with its tidygensel submodule (or the checkout `GENSEL_SRC`), CMake `Release` (-O2, its defaults, including the JCC erratum mitigation on x86-64); smoke test on the example VCF of its own tests | **yes**: builds in 8 s and scores 164 loci of its example VCF |
 
 ### 4.3 selscan v2.1 and v3.0.1
 
@@ -296,6 +358,34 @@ distance from map files instead of defaulting to physical distance", i.e. in
 v2.1 XP-EHH ignores `--map`. We therefore build the tag `v2.1.1` by default
 (the paper's version); `SELSCAN21_TAG=v2.1` builds the original v2.1 release
 (Q16, resolved).
+
+### 4.3b gensel (`05d_run_gensel.sh`)
+
+gensel takes the same parameters as selscan and tidygensel, from `config.sh`:
+`--maf` (single-population statistics), `--cutoff` (all but nSL),
+`--max-extend` (`P_MAX_EXTEND` bp; `P_MAX_EXTEND_NSL` loci for nSL and
+XP-nSL), `--gap-scale`, `--max-gap`, `--trunc-ok`, `--threads`, and
+`--unphased` for the unphased cells (the VCFs are phased, so the unphased
+statistics have to be asked for). Its input is exactly selscan's: the same
+filtered VCF, or the same two per-population VCFs (`--vcf`, `--vcf-ref`).
+
+Two differences from selscan's command line, neither of which changes a
+result:
+
+* **the map.** gensel matches the map to the VCF by chromosome *name* and
+  position (selscan reads the map row by row and ignores its first column),
+  while `03_genetic_map.R` writes the bare chromosome name (`19`) for
+  selscan. The runner therefore writes `<dataset>.gensel.map` once per
+  dataset: the same genetic positions, with the VCF's chromosome names. With
+  `MAP_MODE=physical` it passes `--pmap`, as selscan does.
+* **the output.** gensel writes a TSV with a header and tidygensel's columns
+  (10 significant digits), only for the scored loci, plus a `.log`. The scan
+  time of each chromosome is in its progress output, which is what the tables
+  report as the scan alone; its log's total minus that is recorded as the
+  load.
+
+Since gensel and tidygensel compile the same C++ code, their outputs must
+agree exactly; section 6.3 checks it on every cell.
 
 ### 4.4 rehh (`05c_run_rehh.R`)
 
@@ -366,6 +456,7 @@ iHH_0 iHH_1 iHS "Std iHS"` with iHS = ln(iHH_0/iHH_1), `xpehhbin` writes
 | `05_run_selscan.sh` | selscan v2.1 and v3.0.1, timed (`--accuracy`: the untimed runs without `--trunc-ok`, and v2.0.3) |
 | `05b_run_hapbin.sh` | hapbin, timed (input preparation timed once per dataset) |
 | `05c_run_rehh.R` | rehh, timed (`self-test` on the example VCFs) |
+| `05d_run_gensel.sh` | gensel, timed, on selscan's input (writes the map with the VCF's chromosome names once per dataset) |
 | `06_run_tidygensel.R` | `build` (one `gen_tibble` per dataset, timed on its own), `scan` (timed), `accuracy` (untimed, without `trunc_ok`), `self-test` |
 | `07_compare_outputs.R` | accuracy, section 6 |
 | `08_tables.R` | the tables and figures, section 8 |
@@ -388,7 +479,7 @@ script is restartable: finished work is detected and skipped.
 
 ## 6. Accuracy
 
-`07_compare_outputs.R` makes two comparisons.
+`07_compare_outputs.R` makes three comparisons.
 
 **6.1 tidygensel against selscan v3.0.1** (and v2.0.3 if run), for every
 (dataset, statistic, phasing), **with and without `--trunc-ok`**. selscan
@@ -422,7 +513,8 @@ the sets of loci differ in documented ways. v2.0 is 20-50x slower than v2.1
 thread), so it is worth running on chr19 and xp_chr1 only.
 
 **6.2 All the tools against each other**, for iHS and XP-EHH (what rehh and
-hapbin implement), as the paper's Table 7 (Pearson correlation of
+hapbin implement; on the small datasets, where all of them run), as the
+paper's Table 7 (Pearson correlation of
 unstandardised iHS on chr19: 0.965-1.000 between its tools) and its section
 3.7 (standardised scores, "over 0.96" for hapbin and rehh2). Each tool's
 score is first put on a common scale (log10 of ALT over REF for iHS, of
@@ -441,7 +533,20 @@ tools on their common loci:
 These are expected to be high but not 1 for rehh and hapbin (no max extend
 in rehh, no trunc-ok or max gap in hapbin, rehh's small hard-wired
 differences, physical distances in rehh) and 1 for selscan v3.0.1 against
-tidygensel where 6.1 says identical.
+tidygensel where 6.1 says identical, and for gensel against tidygensel.
+
+**6.3 gensel against tidygensel** (`accuracy_gensel.tsv`,
+`table7_gensel`), for every output gensel produced. The two programs compile
+the same kernel and the same results layer and differ only in how they read
+the data, so the expectation is **identity**: the same scored loci, and every
+value column (frequencies, integrals, unstandardised and standardised scores)
+equal to within a relative difference of 1e-8 — the tolerance of gensel's own
+end-to-end tests, set by the 10 significant digits it prints. Anything else
+is a FAILURE. With 6.1, this extends the agreement with selscan to gensel,
+and it is also a check on the benchmark itself: the two front ends are given
+the same data and parameters through entirely different code paths (a VCF and
+`--map` against a `gen_tibble` and a `genetic_dist` column), so a
+disagreement is as likely to be a mistake in a runner as in the library.
 
 ---
 
@@ -456,19 +561,22 @@ tidygensel where 6.1 says identical.
 | filtered VCFs, bgzipped | ~3 GB |
 | simulations (`sim_neutral` dominates; raw deleted after filtering) | ~15 GB, ~16 GB transient peak |
 | `gen_tibble` backing files, 1 byte per genotype: chr19 4.8, chr10 9.5, chr6 15.4, chr1 15.5, xp_chr1 1.0, sim_sweep 2.2, sim_neutral 19.5, scaling 4 | **72 GB** |
-| hapbin hap files (2 bytes per allele; `sim_neutral` 24 GB, scaling 16 GB) | ~60 GB (~4 GB with `HAPBIN_FORMAT=hapbin`) |
-| outputs (selscan x 2, rehh, hapbin, tidygensel: one full result per cell) | ~15 GB |
+| hapbin hap files, now only for the two small datasets (2 bytes per allele) | ~1 GB (the paper-grid variant needs ~60 GB, or ~4 GB with `HAPBIN_FORMAT=hapbin`) |
+| the two small datasets (filtered VCFs, maps, `gen_tibble`s, hap files) | ~1.5 GB |
+| outputs (selscan x 2, gensel, rehh, hapbin, tidygensel: one full result per cell) | ~18 GB |
 | optional uncompressed VCFs (`DECOMPRESS_VCF=1`) | +180 GB |
 
-**Plan for 200 GB** for the full set (or 140 GB with `HAPBIN_FORMAT=hapbin`;
-add 180 GB for uncompressed VCFs).
+**Plan for 150 GB** for the full set (add 180 GB for uncompressed VCFs, and
+~60 GB if hapbin is run on whole chromosomes with `GRID_hapbin=paper`).
 
 ### 7.2 Memory
 
 selscan (v2.1 and v3.0.1) peaked at 3.7 GB in the paper, hapbin at 4.4 GB on
 the real data and 24-28 GB on the sweep simulation, and tidygensel's state is
-O(number of haplotypes) per sweep plus the output tibble (about 500 MB for
-chr1). **rehh is the exception**: it reads the whole VCF into R before
+O(number of haplotypes) per sweep, plus about 20 bytes per locus of the
+chromosome for its cumulative distances (shared by the chunks of a sweep)
+and event accumulators that grow to the largest offset used (usually close
+to where EHH decays), plus the output tibble (about 500 MB for chr1). **rehh is the exception**: it reads the whole VCF into R before
 filtering (the paper: 275 GB for chr19, 734 GB for chr1, with the vcfR
 reader). With the data.table reader we expect about 8 bytes per genotype for
 the character matrix, ~125 GB for chr1 or chr6, plus the haplotypes; its jobs
@@ -481,24 +589,27 @@ Running every tool on every cell is out of the question: the full factorial
 (7 datasets × all statistics × 2 phasings × 3 thread counts × 3 repeats) is
 about **25 node-days per selscan version** on the paper's numbers (dominated
 by `sim_neutral` and the single-threaded runs), so **50 node-days for the two
-selscans**, before rehh and hapbin. The grids are therefore (`GRID_<tool>`,
-`paper_grid.tsv`):
+selscans**, before rehh and hapbin — and rehh and hapbin on whole chromosomes
+would cost more than everything else together, to show a gap that the small
+datasets show in minutes (the two tiers, above). The grids are therefore
+(`GRID_<tool>`, `paper_grid.tsv`):
 
 | tool | cells | repeats | estimated cost (from the paper's run times) |
 |---|---|---|---|
 | tidygensel | **full**: every cell, at 1, 4 and 16 threads | 3 | ≤ 1 node-day (predicted: minutes per run; measuring it is the point) |
-| selscan v3.0.1 | **paper+max**: every cell of the paper at 1 and 16 threads (beside v2.1), plus every other cell at 16 threads (beside tidygensel) | 2 | ~4 node-days |
-| selscan v2.1 | **paper**: Tables 2, 4, 5, 6 and S1, at 1 and 16 threads | 2 | ~3 node-days |
-| hapbin | **paper**: Tables 2, 5, 6 | 1 | ≤ 4 node-days (its single-threaded simulations took 20 h each in the paper; less on pre-filtered input) |
-| rehh | **paper**, where it finished within 48 h: chr19 at 1 thread, chr19/chr10/chr6/chr1 at 16, unphased chr19, XP-EHH | 1 | ~2.5 node-days |
+| gensel | **full**: the same cells | 2 | ≤ 1 node-day, plus parsing each VCF on every run (which is the point of timing it beside selscan) |
+| selscan v3.0.1 | **paper+max+small**: every cell of the paper at 1 and 16 threads (beside v2.1), every other cell at 16 threads (beside tidygensel and gensel), and the small datasets | 2 | ~4 node-days |
+| selscan v2.1 | **paper+small**: Tables 2, 4, 5, 6 and S1, at 1 and 16 threads, and the small datasets | 2 | ~3 node-days |
+| hapbin | **small**: every cell it implements of the two small datasets, at every thread count | 1 | hours (4 h cap per run) |
+| rehh | **small**: the same | 1 | hours (4 h cap per run); run one pilot cell first (section 2.5) |
 | accuracy runs, once, at 16 threads: selscan v3.0.1 VCF without `--trunc-ok`; selscan v3.0.1 IMPUTE input with and without it (phased); tidygensel without it | every cell | 1 | ~2 node-days |
 | selscan v2.0.3 (optional) | chr19, xp_chr1 | 1 | ~1-2 node-days |
 
-**About 16 node-days of CPU in all.** With one exclusive-node job per (tool,
+**About 11 node-days of CPU in all** (the earlier estimate was 16, with rehh
+and hapbin on whole chromosomes). With one exclusive-node job per (tool,
 dataset, statistic) (`make slurm`), the wall clock is the longest job: about
-1.5 days with ten nodes in parallel (the longest: selscan's single-threaded
-`sim_neutral` runs, about 13 h each, and hapbin's single-threaded
-simulations). On a single node it is about two weeks.
+a day with ten nodes in parallel (the longest are selscan's single-threaded
+`sim_neutral` runs, about 13 h each). On a single node it is about ten days.
 
 If that is still too much, in order of savings: drop the 4-thread point
 (`THREADS="1 16"`), drop `sim_neutral` at one thread for everything but
@@ -507,29 +618,36 @@ the runs longer than an hour.
 
 ### 7.4 What runs on a 4-core, 15 GB workstation
 
-`PROFILE=ws` selects `chr19`, `xp_chr1`, `sim_sweep`, `scale_10k` and
-`scale_50k` (about 12 GB of disk plus ~4 GB of hap files) and leaves rehh out
-(memory). With `THREADS="1 4"`: selscan v2.1 ~12 h, selscan v3.0.1 ~28 h,
-hapbin ≤ 35 h (its single-threaded sweep simulation dominates), tidygensel
-under an hour: **about three days** in sequence. An overnight run:
-`STATS=ihs THREADS=4 TOOLS="selscan21 selscan3 tidygensel"`. Use `nice` (the
-default) if the machine is shared.
+`PROFILE=ws` selects `chr19`, `xp_chr1`, the two small datasets, `sim_sweep`,
+`scale_10k` and `scale_50k` (about 12 GB of disk plus ~4 GB of hap files).
+With `THREADS="1 4"`: selscan v2.1 ~12 h, selscan v3.0.1 ~28 h, tidygensel
+and gensel under an hour each, and rehh and hapbin only on the small
+datasets, a few hours between them: **about two days** in sequence. An
+overnight run: `STATS=ihs THREADS=4 TOOLS="selscan21 selscan3 tidygensel
+gensel"`. The all-tools comparison on its own is an hour or two:
+`DATASETS="chr19_small xp_chr1_small" THREADS="1 4" make selscan gensel
+tidygensel hapbin rehh compare tables`. Use `nice` (the default) if the
+machine is shared. rehh now fits the workstation, since it reads only a 5 Mb
+window.
 
 chr10, chr6, chr1 and `sim_neutral` are excluded for **time and disk**, not
-memory (except for rehh): a workstation could run them given a few weeks and
-200 GB.
+memory: a workstation could run them given a few weeks and 200 GB.
 
 ---
 
 ## 8. Outputs
 
 `08_tables.R` writes Markdown (with the footnotes) and CSV into
-`$RES_DIR/tables`, mirroring the paper, with the five tools side by side and,
-for each, four columns: **time total, time scan, allocated GB, peak RSS GB**:
+`$RES_DIR/tables`, mirroring the paper, with the tools side by side and, for
+each, four columns: **time total, time scan, allocated GB, peak RSS GB**.
+Tables 2, 4, 5, S1 and 6 hold the full-size datasets and the four fast tools;
+the small datasets, where rehh and hapbin also run, have tables of their own:
 
 | ours | the paper's |
 |---|---|
 | `table1_datasets` | Table 1: individuals, haplotypes, sites, sites with MAF ≥ 0.05 |
+| `table_alltools` | (not in the paper) every tool on the small datasets |
+| `table_alltools_fold` | (not in the paper) the same, as total time relative to gensel's |
 | `table2_ihs` | Table 2: phased iHS per dataset and thread count |
 | `table4_phasing` | Table 4: phased against unphased iHS |
 | `table5_xp` | Table 5: XP-EHH (and XP-nSL) |
@@ -538,12 +656,16 @@ for each, four columns: **time total, time scan, allocated GB, peak RSS GB**:
 | `table_preparation` | (not in the paper) the one-off preparations: tidygensel's `gen_tibble` build, hapbin's hap files |
 | `table_all_runs` | every cell of every tool, with its status |
 | `table7_accuracy` | tidygensel against selscan v3.0.1 (and v2.0.3), with and without `--trunc-ok` |
+| `table7_gensel` | (not in the paper) gensel against tidygensel: expected identical |
 | `table7_crosstool` | Table 7: correlation matrix between the tools (lower triangle), unstandardised, standardised by one procedure, and natively standardised |
 | `figure3_scaling.png` | Figure 3: time and allocated memory against the number of haplotypes |
 | `figure5_tradeoff.png` | Figure 5: time against allocated memory on one chromosome |
+| `figure_alltools.png` | (not in the paper) total time of every tool on the small datasets, by statistic and thread count (log scale) |
 
-Cells stopped at 48 hours are `*` (as in the paper), failed runs `x`, cells
-not run or not implemented `-`. Every timing table carries the two footnotes
+Cells stopped at the cap (48 hours, as in the paper; 4 hours for rehh and
+hapbin) are `*`, failed runs `x`, cells not run or not implemented `-`. In
+`table_alltools_fold` a stopped run is shown as `> n`, n being the cap over
+gensel's time in that cell. Every timing table carries the two footnotes
 (what *total* and *scan* mean for each tool; why allocated memory leads and
 what peak RSS includes for a memory-mapped backing file).
 `runs_summary.csv` keeps the per-cell minimum, median and repeat count.
@@ -562,8 +684,8 @@ Without downloading data or running anything at scale:
 
 * `make check` (`bash -n`, `py_compile`, R `parse()` on every script) and
   `make datasets` (the cells each tool will run: on the full profile with
-  `THREADS="1 4 16"`, tidygensel 126 cells, selscan v3.0.1 51, selscan v2.1 24,
-  hapbin 17, rehh 7).
+  `THREADS="1 4 16"`, tidygensel 153, gensel 153, selscan v3.0.1 78, selscan
+  v2.1 51, rehh 12 and hapbin 6, the last two on the small datasets only).
 * `03_genetic_map.R` on a synthetic anchor map in both layouts (Beagle PLINK,
   SHAPEIT b38): interpolation, extrapolation at both ends, monotonicity.
 * `lib/common.sh`: the memory sampler (211 MB for a process tree whose
@@ -575,11 +697,24 @@ Without downloading data or running anything at scale:
   tag's source in about a minute (smoke test: 4,781 loci of `example.hap`);
   hapbin v1.3.0 from the tag's source in 17 s (smoke test: 5,310 loci;
   `xpehhbin --max-extend` checked to take effect despite its clash with
-  `-e`); rehh 3.2.3 from CRAN into a scratch library.
+  `-e`); rehh 3.2.3 from CRAN into a scratch library; **gensel** from a
+  checkout with `GENSEL_CORE_DIR` pointing at tidygensel's `src` in 8 s
+  (smoke test: 164 loci of its example VCF).
 * `DRY_RUN=1` through every runner on chr19 and xp_chr1 of the full profile:
   the command lines of the five tools were checked by hand (inputs, maps,
   `--trunc-ok`, `--thap`, the 48 h `timeout`, `OMP_NUM_THREADS`, rehh's
   arguments).
+* **gensel against tidygensel on selscan's example data** (`05d_run_gensel.sh`
+  and `06_run_tidygensel.R` on the two `test` datasets, 1 and 2 threads, then
+  `07_compare_outputs.R`): 18 gensel runs, all `ok`, and **every one
+  identical to tidygensel's output** — the same scored loci (5,574 phased
+  iHS, 2,214 unphased, 12,885 XP) and every value column equal to a relative
+  difference below 5e-10 (the limit of the 10 digits gensel prints), for
+  iHS, nSL, iHH12, XP-EHH and XP-nSL, phased and unphased. Cross-tool
+  correlations between the two are 1. This exercised the whole gensel path:
+  the map rewritten with the VCF's chromosome names, the parameters of each
+  statistic, `--unphased`, the log parser (scan time per chromosome) and
+  `table7_gensel`.
 * **The whole pipeline on the `test` profile** (`make test-pipeline`: every
   runner on selscan's example data, with the five tools, timing and accuracy
   runs, comparison and tables; 1 and 2 threads, 2 repeats):
@@ -717,6 +852,15 @@ the SLURM submission, selscan v2.0.3, and anything at full scale.
   are depressed by the map, not the algorithm. Suggestion: one extra, cheap
   pass of the cross-tool comparison with `MAP_MODE=physical` on chr19 and
   xp_chr1 at 16 threads (the paper's own setting).
+* **Q26. The small datasets.** 5 Mb windows at 10-15 Mb of chr19 and chr1,
+  which is a guess: big enough that the fast tools are not measuring their
+  own startup, small enough that rehh finishes. Run one pilot cell of rehh
+  (section 2.5) and adjust the window, and decide whether the paper reports
+  the two tiers as one table or two.
+* **Q27. hapbin's input on the small datasets.** It still gets the
+  MAF-pre-filtered hap file (`HAPBIN_PREFILTER=1`, our default), so that its
+  haplotypes are the ones selscan and tidygensel use. Keep that, or match the
+  paper's choice (the full data) now that these are small?
 * **Q13.** The phased VCF importer: the benchmark needs it to stream 6.2 M
   sites × 3,202 samples into a backing file. Its time is reported on its own
   row; should it also be shown amortised over the statistics computed from

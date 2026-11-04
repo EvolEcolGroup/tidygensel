@@ -10,6 +10,8 @@
 #   $FILT_DIR/<name>.samples           the individuals kept
 # and appends a row to $FILT_DIR/sites.tsv (the numbers of Table 1).
 # Cross population datasets get one VCF per population, with the same sites.
+# Datasets of kind "region" (the small datasets of the all-tools comparison)
+# are windows of the filtered VCF of their parent dataset.
 #
 # Filters (paper section 2.5: "filtered using vcftools and bcftools to retain
 # phased, biallelic SNPs without any missing values"):
@@ -169,6 +171,57 @@ filter_xp() { # two populations, identical site lists
   maybe_decompress "$(vcf_of "$name" "$pop_b")"
 }
 
+# A window of the filtered VCF of a parent dataset (kind "region", the small
+# datasets of the all-tools comparison): the same filters and the same
+# individuals as the parent, the sites of the window only. The parent is
+# filtered first if needed. Cross population windows get a pooled VCF and one
+# VCF per population, with the same sites, as filter_xp() writes.
+cut_region() { # cut_region <in.vcf.gz> <chrom:start-end> <out.vcf.gz>
+  local src=$1 region=$2 out=$3
+  if [ -s "$out" ]; then msg "have $(basename "$out")"; return 0; fi
+  if [ "${DRY_RUN:-0}" = 1 ]; then
+    printf 'DRY: cut %s from %s -> %s\n' "$region" "$src" "$out" >&2
+    return 0
+  fi
+  bcftools view --threads "$IO_THREADS" -r "$region" -Oz -o "$out" "$src"
+  bcftools index -f --csi --threads "$IO_THREADS" "$out"
+}
+
+filter_region() { # filter_region <name> <parent> <region> <samples>
+  local name=$1 parent=$2 region=$3 samples=$4
+  local pkind prelease pchrom psamples
+  IFS=$'\t' read -r _ pkind prelease pchrom psamples _ < <(
+    awk -F'\t' -v n="$parent" '!/^#/ && $1 == n' "$BENCH_DIR/datasets.tsv")
+  [ "$pkind" = real ] || die "$name: its parent $parent is not a real dataset"
+  [ "$psamples" = "$samples" ] || die "$name: samples differ from those of $parent"
+  if [ "$samples" = all ]; then
+    [ -s "$(vcf_of "$parent")" ] || filter_single "$parent" "$prelease" "$pchrom" "$psamples"
+    msg "cutting $name ($region) from $parent"
+    cut_region "$(vcf_of "$parent")" "$region" "$(vcf_of "$name")"
+    [ "${DRY_RUN:-0}" = 1 ] || cp "$FILT_DIR/$parent.samples" "$FILT_DIR/$name.samples"
+    summarise "$name" "$(vcf_of "$name")"
+    maybe_decompress "$(vcf_of "$name")"
+    return 0
+  fi
+  local pop_a=${samples%%,*} pop_b=${samples##*,} pop
+  [ -s "$FILT_DIR/$parent.pooled.vcf.gz" ] && [ -s "$(vcf_of "$parent" "$pop_b")" ] ||
+    filter_xp "$parent" "$prelease" "$pchrom" "$psamples"
+  msg "cutting $name ($region) from $parent"
+  cut_region "$FILT_DIR/$parent.pooled.vcf.gz" "$region" "$FILT_DIR/$name.pooled.vcf.gz"
+  for pop in "$pop_a" "$pop_b"; do
+    cut_region "$(vcf_of "$parent" "$pop")" "$region" "$(vcf_of "$name" "$pop")"
+    [ "${DRY_RUN:-0}" = 1 ] || cp "$FILT_DIR/$parent.$pop.samples" "$FILT_DIR/$name.$pop.samples"
+  done
+  [ "${DRY_RUN:-0}" = 1 ] && return 0
+  cp "$FILT_DIR/$parent.samples" "$FILT_DIR/$name.samples"
+  summarise "$name" "$(vcf_of "$name" "$pop_a")"
+  summarise "$name.$pop_b" "$(vcf_of "$name" "$pop_b")"
+  bcftools query -f '%CHROM\t%POS\t%ID\n' "$FILT_DIR/$name.pooled.vcf.gz" \
+    > "$FILT_DIR/$name.sites.tsv"
+  maybe_decompress "$(vcf_of "$name" "$pop_a")"
+  maybe_decompress "$(vcf_of "$name" "$pop_b")"
+}
+
 wanted=("$@")
 while IFS=$'\t' read -r name kind release chrom samples rest; do
   if [ ${#wanted[@]} -gt 0 ]; then
@@ -180,6 +233,9 @@ while IFS=$'\t' read -r name kind release chrom samples rest; do
       ;;
     example)
       msg "$name: test data, written by 00_example_data.R (skipping)"
+      ;;
+    region)
+      filter_region "$name" "$release" "$chrom" "$samples"
       ;;
     real)
       if [ "$samples" = all ]; then

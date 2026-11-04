@@ -34,8 +34,10 @@ DATASETS=${DATASETS:-}
 #   selscan3    selscan v3.0.1, the latest release (binary)          TIMING, ACCURACY
 #   selscan203  selscan v2.0.3, optional (RUN_SELSCAN203=1)                  ACCURACY
 #   tidygensel  the installed package                                TIMING, ACCURACY
-#   rehh        the R package rehh (CRAN, 3.x)                       TIMING, cross-tool accuracy
-#   hapbin      hapbin v1.3.0 (ihsbin, xpehhbin)                     TIMING, cross-tool accuracy
+#   gensel      the command-line front end of tidygensel (same C++
+#               core), built by 01b_build_tools.sh                   TIMING, ACCURACY
+#   rehh        the R package rehh (CRAN, 3.x)                       TIMING (small datasets), cross-tool accuracy
+#   hapbin      hapbin v1.3.0 (ihsbin, xpehhbin)                     TIMING (small datasets), cross-tool accuracy
 SELSCAN3=${SELSCAN3:-$BENCH_WORK/bin/selscan-3.0.1}
 SELSCAN3_URL=${SELSCAN3_URL:-https://github.com/szpiech/selscan/releases/download/v3.0.1/selscan-v3.0.1-linux}
 SELSCAN3_VERSION=3.0.1
@@ -55,6 +57,17 @@ HAPBIN_FORMAT=${HAPBIN_FORMAT:-hap}
 # of data2haplohh(): "data.table" (rehh's default) or "vcfR" (the paper's)
 REHH_LIB=${REHH_LIB:-}
 REHH_VCF_READER=${REHH_VCF_READER:-data.table}
+# gensel: built from a clone of GENSEL_REPO at GENSEL_REF (with its tidygensel
+# submodule), or from an existing checkout GENSEL_SRC, with CMake (Release,
+# -O2, as tidygensel's installed build). GENSEL_CORE_DIR, if set, compiles
+# the shared C++ code of another directory instead of the submodule (e.g. the
+# src/ of the tidygensel commit under test, so that both front ends run the
+# same kernel; 07_compare_outputs.R checks that their outputs are identical).
+GENSEL_REPO=${GENSEL_REPO:-https://github.com/EvolEcolGroup/gensel.git}
+GENSEL_REF=${GENSEL_REF:-main}
+GENSEL_SRC=${GENSEL_SRC:-}
+GENSEL_CORE_DIR=${GENSEL_CORE_DIR:-}
+GENSEL=${GENSEL:-$BENCH_WORK/bin/gensel}
 
 # R: tidygensel MUST be an installed (-O2) build, never pkgload::load_all().
 # TG_LIB is the library it is installed in (empty = the default library).
@@ -62,36 +75,46 @@ TG_LIB=${TG_LIB:-}
 RSCRIPT=${RSCRIPT:-Rscript}
 
 # ----------------------------------------------------------------- experiment
-# Tools to time. rehh needs hundreds of GB on the large datasets (275-734 GB
-# in the paper), so it is left out of the workstation profile.
-if [ "${PROFILE:-ws}" = ws ]; then
-  TOOLS=${TOOLS:-"selscan21 selscan3 tidygensel hapbin"}
-else
-  TOOLS=${TOOLS:-"selscan21 selscan3 tidygensel rehh hapbin"}
-fi
-# Which cells each tool runs (lib/common.sh grid_cells; plan.md section 7.3):
-#   full       every statistic of datasets.tsv x PHASINGS x THREADS
-#   paper      the cells the selscan 2.1 paper reports (paper_grid.tsv: Tables
-#              2, 4, 5, 6 and S1), at 1 thread and at the largest of THREADS
-#   paper+max  paper, plus every other cell at the largest thread count only
-# tidygensel runs everything; selscan v3.0.1 sits next to v2.1 in every cell
-# of the paper and next to tidygensel at full thread count everywhere; the
-# slow or older tools only need the paper's cells.
-GRID_selscan21=${GRID_selscan21:-paper}
-GRID_selscan3=${GRID_selscan3:-paper+max}
+# Two tiers (plan.md section 7.3):
+#   * all tools, on SMALL_DATASETS (a 5 Mb window of chr19 with every
+#     individual, and of chr1 for CEU against CHB): rehh and hapbin are one
+#     to several orders of magnitude slower than selscan, tidygensel and
+#     gensel, and running them on whole chromosomes would cost days of node
+#     time to show what a small dataset shows in an hour;
+#   * the fast tools (selscan v2.1 and v3.0.1, tidygensel, gensel) on the
+#     datasets of the selscan 2.1 paper.
+TOOLS=${TOOLS:-"selscan21 selscan3 tidygensel gensel rehh hapbin"}
+SMALL_DATASETS=${SMALL_DATASETS:-"chr19_small xp_chr1_small"}
+# Which cells each tool runs (lib/common.sh grid_cells): a "+"-separated
+# union of
+#   full   every statistic of datasets.tsv x PHASINGS x THREADS, on every
+#          dataset of the profile (including the small ones)
+#   paper  the cells the selscan 2.1 paper reports (paper_grid.tsv: Tables
+#          2, 4, 5, 6 and S1), at 1 thread and at the largest of THREADS
+#   max    every statistic x PHASINGS at the largest thread count only
+#   small  every statistic x PHASINGS x THREADS on SMALL_DATASETS only
+# (The old mode "paper+max" is this union of paper and max.) tidygensel and
+# gensel run everything; selscan v3.0.1 sits next to v2.1 in every cell of
+# the paper and next to tidygensel and gensel at full thread count
+# everywhere; rehh and hapbin run the small datasets only (GRID_rehh=paper
+# and GRID_hapbin=paper restore the paper's cells on whole chromosomes).
+GRID_selscan21=${GRID_selscan21:-paper+small}
+GRID_selscan3=${GRID_selscan3:-paper+max+small}
 GRID_tidygensel=${GRID_tidygensel:-full}
-GRID_rehh=${GRID_rehh:-paper}
-GRID_hapbin=${GRID_hapbin:-paper}
+GRID_gensel=${GRID_gensel:-full}
+GRID_rehh=${GRID_rehh:-small}
+GRID_hapbin=${GRID_hapbin:-small}
 # Threads to test (selscan --threads, tidygensel n_cores, rehh threads,
 # hapbin OMP_NUM_THREADS). The paper reports 1 and 16.
 THREADS=${THREADS:-"1 4"}
 # Repeats per cell; the first is a warm-up and is recorded but excluded from
 # the reported minimum/median by 08_tables.R when there are at least three.
 REPS=${REPS:-3}
-# fewer repeats for the tools whose runs take hours (in the paper, single
-# threaded hapbin takes 20 h on the simulations; rehh up to 15 h at 16 threads)
+# fewer repeats for the tools whose runs are long (selscan and gensel parse
+# the VCF on every run; rehh and hapbin are slow even on the small datasets)
 REPS_selscan21=${REPS_selscan21:-2}
 REPS_selscan3=${REPS_selscan3:-2}
+REPS_gensel=${REPS_gensel:-2}    # it parses the VCF on every run, as selscan
 REPS_rehh=${REPS_rehh:-1}
 REPS_hapbin=${REPS_hapbin:-1}
 # Statistics; "unphased" versions are a separate axis.
@@ -100,6 +123,11 @@ PHASINGS=${PHASINGS:-"phased unphased"}
 # Wall clock cap per run, as in the paper ("runs that did not finish within
 # 48 hours"): the run is stopped and recorded with status "timeout".
 TIME_LIMIT_S=${TIME_LIMIT_S:-172800}
+# rehh and hapbin only run the small datasets, where they should finish in
+# well under an hour: a run that has not finished after 4 hours is stopped
+# (and shown as "*", "> 4 h") rather than left running for days.
+TIME_LIMIT_rehh=${TIME_LIMIT_rehh:-14400}
+TIME_LIMIT_hapbin=${TIME_LIMIT_hapbin:-14400}
 
 # Accuracy: selscan v3.0.1 (and v2.0.3) against tidygensel, with and without
 # --trunc-ok (1 and 0). The runs with --trunc-ok come from the timing runs
@@ -144,6 +172,13 @@ DRY_RUN=${DRY_RUN:-0}        # 1 = print the commands, run nothing heavy
 MEM_INTERVAL=${MEM_INTERVAL:-0.2}  # memory sampling interval, seconds
 # bcftools/vcftools threads for the filtering step
 IO_THREADS=${IO_THREADS:-2}
+
+# ----------------------------------------------------------- small datasets
+# The regions of the small datasets of the all-tools comparison are in
+# datasets.tsv (kind "region": a window of the filtered VCF of a parent
+# dataset, cut by 02_filter.sh). 5 Mb of chr19 with all 3,202 individuals
+# holds about 130,000 sites (about 17,000 with MAF >= 0.05); calibrate it
+# with a pilot run of rehh before the real runs (plan.md section 2.5).
 
 # ----------------------------------------------------------------- simulation
 # msprime parameters (see plan.md section 3 for the open questions).

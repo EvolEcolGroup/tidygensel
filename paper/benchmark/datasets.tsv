@@ -1,10 +1,15 @@
 # Datasets of the benchmark (see plan.md section 2 for the sources).
 #
 # name       an identifier, used for file names (no dots)
-# kind       real | sim | example (selscan's example data, written by
-#            00_example_data.R, to test the whole pipeline in minutes)
-# release    nygc3202 | phase3_2504 (real), or the simulation recipe (sim)
-# chrom      chromosome in the source VCF (real), or "1" (sim)
+# kind       real | region | sim | example (selscan's example data, written
+#            by 00_example_data.R, to test the whole pipeline in minutes).
+#            region: a window of the filtered VCF of another (real) dataset,
+#            cut by 02_filter.sh: the small datasets on which every tool is
+#            timed, including rehh and hapbin (SMALL_DATASETS in config.sh)
+# release    nygc3202 | phase3_2504 (real), the parent dataset (region), or
+#            the simulation recipe (sim)
+# chrom      chromosome in the source VCF (real), the window (region,
+#            chrom:start-end, 1-based, inclusive), or "1" (sim)
 # samples    all | a comma separated list of 1000 Genomes population codes
 # stats      statistics to run on it
 # profile    ws (fits a 4 core / 15 GB workstation) | full (needs a node) |
@@ -18,6 +23,8 @@ chr10	real	phase3_2504	chr10	all	ihs,nsl,ihh12	full	2504	paper Table 1 row 2
 chr6	real	nygc3202	chr6	all	ihs,nsl,ihh12	full	3202	paper Table 1 row 3
 chr1	real	phase3_2504	chr1	all	ihs,nsl,ihh12	full	2504	paper Table 1 row 4, also Tables 3/4/S1
 xp_chr1	real	phase3_2504	chr1	CEU,CHB	xpehh,xpnsl	ws	202	paper Table 1 cross population, Table 5
+chr19_small	region	chr19	chr19:10000001-15000000	all	ihs,nsl,ihh12	ws	3202	all-tools comparison: 5 Mb of chr19, all individuals
+xp_chr1_small	region	xp_chr1	chr1:10000001-15000000	CEU,CHB	xpehh,xpnsl	ws	202	all-tools comparison: 5 Mb of chr1, CEU vs CHB
 sim_sweep	sim	sweep	1	all	ihs,nsl,ihh12	ws	10000	paper Table 1 "Sim. sweep"
 sim_neutral	sim	neutral	1	all	ihs,nsl,ihh12	full	5000	paper Table 1 "Sim. neutral"
 scale_10k	sim	scale	1	all	ihs	ws	5000	Table 6 / Figure 3, 10K haplotypes

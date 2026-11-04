@@ -1,7 +1,10 @@
 # The cells reported by the selscan 2.1 paper (Rahman, Smith & Szpiech 2025),
-# which the tools with GRID_<tool>=paper run (config.sh): by default selscan
-# v2.1, rehh and hapbin. tidygensel and selscan v3.0.1 run the full grid,
-# which contains all of these.
+# which the tools whose GRID_<tool> includes "paper" run (config.sh): by
+# default selscan v2.1, and selscan v3.0.1 beside it (both take the cells of
+# selscan21 below). tidygensel and gensel run the full grid, which contains
+# all of these. rehh and hapbin run only the small datasets by default
+# (GRID_rehh=small, GRID_hapbin=small); with GRID_<tool>=paper they run the
+# cells listed for them here.
 #
 # table    the paper's table
 # threads  1, or "max" (the largest of THREADS: 16 on a node, as in the paper)

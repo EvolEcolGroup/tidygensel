@@ -5,9 +5,10 @@
 # Usage: bash 05b_run_hapbin.sh [dataset ...]
 #
 # hapbin implements phased iHS and XP-EHH only (no nSL, iHH12 or unphased
-# statistics). It runs the cells of GRID_hapbin (default "paper": Tables 2, 5
-# and 6 of the paper), REPS_hapbin times, with OMP_NUM_THREADS threads, each
-# run capped at TIME_LIMIT_S.
+# statistics). It runs the cells of GRID_hapbin (default "small": the small
+# datasets of the all-tools comparison; "paper": Tables 2, 5 and 6 of the
+# paper), REPS_hapbin times, with OMP_NUM_THREADS threads, each run capped at
+# TIME_LIMIT_hapbin (4 hours by default; plan.md section 7.3).
 #
 # Inputs (lib/impute.sh; prepared once per dataset, timed and recorded as
 # statistic "prepare", like tidygensel's gen_tibble build):
@@ -44,6 +45,8 @@ BENCH_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$BENCH_DIR/lib/common.sh"
 . "$BENCH_DIR/lib/impute.sh"
 mkdirs
+# every run of this script is capped at hapbin's own limit
+TIME_LIMIT_S=${TIME_LIMIT_hapbin:-$TIME_LIMIT_S}
 
 wanted=("$@")
 if [ ${#wanted[@]} -gt 0 ]; then DATASETS="${wanted[*]}"; fi

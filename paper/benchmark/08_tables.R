@@ -2,12 +2,15 @@
 # the site counts into the tables and figures of the paper, mirroring Tables
 # 1-7, S1 and Figures 3 and 5 of Rahman, Smith & Szpiech (2025), with every
 # tool side by side: selscan v2.1 (the paper's version), selscan v3.0.1 (the
-# latest release), tidygensel, rehh and hapbin.
+# latest release), tidygensel, gensel, and, on the small datasets of the
+# all-tools comparison (SMALL_DATASETS), rehh and hapbin.
 #
 # Usage: Rscript 08_tables.R [results dir]
 #
 # Writes, into <results>/tables and <results>/figures:
 #   table1_datasets       individuals, haplotypes, sites, sites MAF >= 0.05
+#   table_alltools        every tool on the small datasets (SMALL_DATASETS)
+#   table_alltools_fold   the same, as total time relative to gensel's
 #   table2_ihs            phased iHS, per dataset and thread count (Table 2)
 #   table4_phasing        phased vs unphased iHS (Table 4)
 #   table5_xp             XP-EHH and XP-nSL (Table 5)
@@ -18,10 +21,12 @@
 #                         build, the hapbin hap files
 #   table7_accuracy       tidygensel vs selscan v3.0.1 (and v2.0.3), with and
 #                         without --trunc-ok
+#   table7_gensel         gensel vs tidygensel (expected identical)
 #   table7_crosstool      correlation of iHS / XP-EHH between all tools,
 #                         lower triangle (the paper's Table 7)
 #   figure3_scaling.png   time and memory against haplotypes (Figure 3)
 #   figure5_tradeoff.png  time against memory on one dataset (Figure 5)
+#   figure_alltools.png   total time of every tool on the small datasets
 # each as .md (with footnotes) and .csv.
 #
 # Times. Each cell reports two times, for every tool:
@@ -32,6 +37,8 @@
 #            rehh        scan_hh() + ihh2ihs()/ies2xpehh(), without
 #                        data2haplohh()
 #            hapbin      its own "Calculations took"
+#            gensel      the scan of each chromosome as it reports it, after
+#                        the chromosome has been read from the VCF
 # and the one-off preparation of the input (the gen_tibble build, the hapbin
 # hap files) is reported on its own rows, not added to either. Repeats: the
 # first warms the page cache and is dropped when there are at least three;
@@ -46,7 +53,11 @@
 # backing file). For selscan, rehh and hapbin, which read their input into
 # allocated memory, the two agree.
 #
-# Runs that hit the 48 hour cap are marked "*" (as in the paper); runs that
+# Tables 2, 4, 5, S1 and 6 leave out the small datasets, which have tables
+# of their own (table_alltools, table_alltools_fold, figure_alltools).
+#
+# Runs that hit the time cap (48 hours, as in the paper; 4 hours for rehh and
+# hapbin, which run on the small datasets only) are marked "*"; runs that
 # failed (e.g. killed for lack of memory) are marked "x"; cells a tool does
 # not implement or did not run are "-".
 
@@ -74,15 +85,21 @@ read_if <- function(path, ...) {
 timings <- read_if(file.path(res_dir, "timings.tsv"))
 accuracy <- read_if(file.path(res_dir, "accuracy.tsv"))
 crosstool <- read_if(file.path(res_dir, "accuracy_crosstool.tsv"))
+acc_gensel <- read_if(file.path(res_dir, "accuracy_gensel.tsv"))
+# the cap of rehh and hapbin, for the runs stopped there
+TIME_LIMIT_SLOW <- suppressWarnings(as.numeric(cfg$TIME_LIMIT_rehh))
+if (!is.finite(TIME_LIMIT_SLOW)) TIME_LIMIT_SLOW <- 14400
 sites <- read_if(file.path(cfg$FILT_DIR, "sites.tsv"))
 
-TOOL_ORDER <- c("selscan21", "selscan3", "selscan3_thap", "tidygensel", "rehh", "hapbin")
+TOOL_ORDER <- c("selscan21", "selscan3", "selscan3_thap", "tidygensel", "gensel",
+  "rehh", "hapbin")
+SMALL <- strsplit(trimws(cfg$SMALL_DATASETS), "[ ,]+")[[1]]
 tool_label <- function(tool, version = NA) {
   lab <- c(selscan21 = "selscan v2.1", selscan3 = "selscan v3.0.1",
     selscan3_thap = "selscan v3.0.1 (IMPUTE input)",
-    selscan203 = "selscan v2.0.3", tidygensel = "tidygensel", rehh = "rehh",
-    hapbin = "hapbin")[tool]
-  ifelse(is.na(lab), tool, ifelse(tool %in% c("tidygensel", "rehh", "hapbin") &
+    selscan203 = "selscan v2.0.3", tidygensel = "tidygensel", gensel = "gensel",
+    rehh = "rehh", hapbin = "hapbin")[tool]
+  ifelse(is.na(lab), tool, ifelse(tool %in% c("tidygensel", "gensel", "rehh", "hapbin") &
     !is.na(version) & version != "NA", paste(lab, version), lab))
 }
 
@@ -100,10 +117,14 @@ TIME_NOTE <- paste0(
   "the input); *scan* excludes reading the input (selscan: its 'Program ",
   "took' minus 'Input file loaded in'; tidygensel: the scan without opening ",
   "the gen_tibble; rehh: scan_hh() and ihh2ihs()/ies2xpehh() without ",
-  "data2haplohh(); hapbin: its 'Calculations took'). One-off input ",
+  "data2haplohh(); hapbin: its 'Calculations took'; gensel: the scans of ",
+  "the chromosomes it reports, after reading each from the VCF). selscan, ",
+  "gensel and rehh read the same VCF on every run, so their total times ",
+  "compare directly. One-off input ",
   "preparation (the tidygensel gen_tibble, the hapbin hap files) is in ",
   "table_preparation. Minimum over repeats (the first dropped as a warm-up ",
-  "when there are three or more). * = stopped at the 48 hour cap, ",
+  "when there are three or more). * = stopped at the time cap (48 hours; ",
+  "4 hours for rehh and hapbin), ",
   "x = failed (see the status column of timings.tsv), - = not run or not ",
   "implemented.")
 
@@ -225,18 +246,62 @@ if (!is.null(s) && nrow(s)) {
   utils::write.csv(s, file.path(tab_dir, "runs_summary.csv"), row.names = FALSE)
   is_sim <- function(x) grepl("^sim_", x)
   is_scale <- function(x) grepl("^scale_", x)
+  is_small <- function(x) x %in% SMALL
 
-  t2 <- side_by_side(s, function(d) d$stat == "ihs" & d$phasing == "phased" & !is_scale(d$dataset))
+  # ------------------------------------------- the all-tools comparison
+  ta <- side_by_side(s, function(d) is_small(d$dataset))
+  if (!is.null(ta)) {
+    write_table(ta, "table_alltools",
+      "All tools on the small datasets (the all-tools comparison)", notes)
+  }
+  # the same, as fold differences: total time of each tool over gensel's
+  # (both read the same VCF) in the same cell
+  sm <- s[is_small(s$dataset), , drop = FALSE]
+  if (nrow(sm) && any(sm$tool == "gensel")) {
+    keys <- unique(sm[, c("dataset", "stat", "phasing", "threads")])
+    keys <- keys[order(keys$dataset, keys$stat, keys$phasing, keys$threads), , drop = FALSE]
+    fold <- keys
+    ref <- vapply(seq_len(nrow(keys)), function(i) {
+      r <- sm[sm$tool == "gensel" & sm$status == "ok" &
+        sm$dataset == keys$dataset[i] & sm$stat == keys$stat[i] &
+        sm$phasing == keys$phasing[i] & sm$threads == keys$threads[i], , drop = FALSE]
+      if (nrow(r)) r$total_min[1] else NA_real_
+    }, numeric(1))
+    fold$`gensel total` <- fmt_time(ref)
+    for (tool in setdiff(intersect(TOOL_ORDER, unique(sm$tool)), "gensel")) {
+      fold[[tool_label(tool)]] <- vapply(seq_len(nrow(keys)), function(i) {
+        r <- sm[sm$tool == tool & sm$dataset == keys$dataset[i] &
+          sm$stat == keys$stat[i] & sm$phasing == keys$phasing[i] &
+          sm$threads == keys$threads[i], , drop = FALSE]
+        if (!nrow(r)) return("-")
+        if (r$status[1] == "timeout") return(sprintf("> %.0f", TIME_LIMIT_SLOW / ref[i]))
+        if (r$status[1] != "ok") return("x")
+        if (!is.finite(ref[i]) || ref[i] <= 0) return("-")
+        v <- r$total_min[1] / ref[i]
+        if (v >= 100) sprintf("%.0f", v) else sprintf("%.3g", v)
+      }, character(1))
+    }
+    write_table(fold, "table_alltools_fold",
+      "All tools on the small datasets: total time relative to gensel's",
+      paste0("Each tool's total time divided by gensel's in the same cell ",
+        "(both read the same VCF file); > n: stopped at the time cap. ",
+        "tidygensel's total includes starting R and loading its packages ",
+        "(about a second), which dominates on the smallest data; its scan ",
+        "time is in table_alltools. ", TIME_NOTE))
+  }
+
+  t2 <- side_by_side(s, function(d) d$stat == "ihs" & d$phasing == "phased" &
+    !is_scale(d$dataset) & !is_small(d$dataset))
   if (!is.null(t2)) write_table(t2, "table2_ihs", "Table 2: phased iHS (cf. Table 2)", notes)
 
   t4 <- side_by_side(s, function(d) d$stat == "ihs" & !is_scale(d$dataset) &
-    d$dataset %in% unique(d$dataset[d$phasing == "unphased"]))
+    !is_small(d$dataset) & d$dataset %in% unique(d$dataset[d$phasing == "unphased"]))
   if (!is.null(t4)) write_table(t4, "table4_phasing", "Table 4: phased and unphased iHS (cf. Table 4)", notes)
 
-  t5 <- side_by_side(s, function(d) d$stat %in% c("xpehh", "xpnsl"))
+  t5 <- side_by_side(s, function(d) d$stat %in% c("xpehh", "xpnsl") & !is_small(d$dataset))
   if (!is.null(t5)) write_table(t5, "table5_xp", "Table 5: cross population statistics (cf. Table 5)", notes)
 
-  tS1 <- side_by_side(s, function(d) d$stat %in% c("nsl", "ihh12"))
+  tS1 <- side_by_side(s, function(d) d$stat %in% c("nsl", "ihh12") & !is_small(d$dataset))
   if (!is.null(tS1)) write_table(tS1, "tableS1_other", "Table S1: nSL and iHH12 (cf. Table S1; XP-nSL is in Table 5)", notes)
 
   t6 <- side_by_side(s, function(d) is_scale(d$dataset) & d$stat == "ihs" & d$phasing == "phased")
@@ -276,8 +341,32 @@ if (!is.null(s) && nrow(s)) {
     message("wrote ", file.path(fig_dir, "figure3_scaling.png"))
   }
 
+  # ------------------------------------- the all-tools comparison, as a figure
+  if (nrow(sm) && requireNamespace("ggplot2", quietly = TRUE)) {
+    library(ggplot2)
+    d <- sm[sm$status %in% c("ok", "timeout"), , drop = FALSE]
+    if (nrow(d)) {
+      d$time <- ifelse(d$status == "timeout", TIME_LIMIT_SLOW, d$total_min)
+      d$tool_label <- factor(tool_label(d$tool),
+        levels = rev(tool_label(intersect(TOOL_ORDER, unique(d$tool)))))
+      d$cell <- paste(d$stat, d$phasing)
+      p <- ggplot(d, aes(time, tool_label, colour = factor(threads),
+        shape = status == "timeout")) +
+        geom_point(size = 2.5) + scale_x_log10() +
+        scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 4),
+          labels = c("finished", "stopped at the cap"), name = NULL) +
+        facet_wrap(~cell) +
+        labs(x = "total time (s, log scale)", y = NULL, colour = "threads",
+          title = "All tools on the small datasets") +
+        theme_bw()
+      ggsave(file.path(fig_dir, "figure_alltools.png"), p, width = 9, height = 5, dpi = 150)
+      message("wrote ", file.path(fig_dir, "figure_alltools.png"))
+    }
+  }
+
   # ------------------------------------------------- Figure 5: time vs memory
-  real <- unique(s$dataset[!is_sim(s$dataset) & !is_scale(s$dataset)])
+  real <- unique(s$dataset[!is_sim(s$dataset) & !is_scale(s$dataset) &
+    !is_small(s$dataset)])
   if (length(real) && requireNamespace("ggplot2", quietly = TRUE)) {
     library(ggplot2)
     d <- s[s$dataset == real[1] & s$phasing == "phased" & s$status == "ok" &
@@ -327,6 +416,23 @@ if (!is.null(accuracy)) {
   ), "table7_accuracy",
   "Agreement between tidygensel and selscan, with and without --trunc-ok",
   "identical = equal to the 6 significant digits selscan prints, for both integrals and the score.")
+}
+
+# ------------------------------------------ gensel against tidygensel
+if (!is.null(acc_gensel) && nrow(acc_gensel)) {
+  ag <- acc_gensel[order(acc_gensel$dataset, acc_gensel$stat,
+    acc_gensel$phasing, as.integer(acc_gensel$threads)), ]
+  write_table(data.frame(
+    dataset = ag$dataset, stat = ag$stat, phasing = ag$phasing,
+    threads = ag$threads, `loci gensel` = ag$n_gensel,
+    `loci tidygensel` = ag$n_tidygensel, `values differing` = ag$n_values_differ,
+    `max relative difference` = sprintf("%.2g", ag$max_rel), verdict = ag$verdict,
+    check.names = FALSE, stringsAsFactors = FALSE
+  ), "table7_gensel", "Agreement between gensel and tidygensel",
+  paste0("gensel's outputs (its timing runs, one per thread count) against ",
+    "tidygensel's on the same cell: the scored loci, and every value column ",
+    "(frequencies, integrals, scores, standardised scores) to a relative ",
+    "difference of 1e-8 (gensel prints 10 significant digits)."))
 }
 
 # ---------------------------------------- Table 7: all tools, lower triangle

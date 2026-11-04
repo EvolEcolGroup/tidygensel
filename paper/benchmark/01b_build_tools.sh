@@ -3,8 +3,8 @@
 # each one on its own example data.
 #
 # Usage: bash 01b_build_tools.sh [what ...]
-#   what: selscan21 | selscan203 | hapbin | rehh | all (default: everything
-#         the configuration uses)
+#   what: selscan21 | selscan203 | gensel | hapbin | rehh | all (default:
+#         everything the configuration uses)
 #
 #   selscan21   selscan v2.1 (git tag $SELSCAN21_TAG, default v2.1.1, the version
 #               of the selscan 2.1 paper), built from the source tarball of the
@@ -17,6 +17,13 @@
 #               otherwise built from the source tarball of the tag with CMake.
 #   rehh        the R package rehh (CRAN, 3.x): checked, and installed into
 #               $REHH_LIB if INSTALL_REHH=1.
+#   gensel      the command-line front end of tidygensel: a clone of
+#               $GENSEL_REPO at $GENSEL_REF with its tidygensel submodule (or
+#               the checkout $GENSEL_SRC), built with CMake in Release mode
+#               (-O2, its defaults, including the JCC erratum mitigation on
+#               x86-64), into $BENCH_WORK/bin/gensel. GENSEL_CORE_DIR compiles
+#               the shared C++ code of another directory instead of the
+#               submodule (e.g. the src/ of the tidygensel commit under test).
 # selscan v3.0.1 is a release binary, fetched by 01_download.sh selscan.
 #
 # Builds run with `nice` and BUILD_JOBS parallel jobs (default 1). Nothing is
@@ -165,6 +172,69 @@ smoke_hapbin() {
   rm -rf "$out"
 }
 
+# -------------------------------------------------------------------- gensel
+build_gensel() {
+  local bin=$GENSEL
+  if [ -x "$bin" ]; then
+    msg "have $bin ($("$bin" --version 2> /dev/null))"
+    smoke_gensel
+    return 0
+  fi
+  need cmake
+  local dir=${GENSEL_SRC:-$SRC_DIR/gensel}
+  if [ -z "$GENSEL_SRC" ]; then
+    need git
+    if [ "${DRY_RUN:-0}" = 1 ]; then
+      printf 'DRY: git clone --recurse-submodules %s %s; checkout %s\n' \
+        "$GENSEL_REPO" "$dir" "$GENSEL_REF" >&2
+      return 0
+    fi
+    if [ ! -d "$dir/.git" ]; then
+      msg "cloning gensel ($GENSEL_REPO)"
+      git clone -q "$GENSEL_REPO" "$dir"
+    fi
+    git -C "$dir" fetch -q origin
+    git -C "$dir" checkout -q "$GENSEL_REF"
+    git -C "$dir" submodule update -q --init --recursive
+  fi
+  [ "${DRY_RUN:-0}" = 1 ] && { printf 'DRY: build gensel in %s\n' "$dir" >&2; return 0; }
+  [ -f "$dir/CMakeLists.txt" ] || die "no gensel sources in $dir"
+  local -a core=()
+  if [ -n "$GENSEL_CORE_DIR" ]; then core=(-DGENSEL_CORE_DIR="$GENSEL_CORE_DIR"); fi
+  local build=$BENCH_WORK/build-gensel
+  rm -rf "$build"
+  msg "building gensel ($(git -C "$dir" describe --always --dirty 2> /dev/null || echo "?"), $BUILD_JOBS job(s))"
+  (nice -n "${NICE:-19}" cmake -S "$dir" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+    "${core[@]}" > "$BENCH_WORK/build-gensel.log" 2>&1 &&
+    nice -n "${NICE:-19}" cmake --build "$build" -j "$BUILD_JOBS" --target gensel \
+      >> "$BENCH_WORK/build-gensel.log" 2>&1) ||
+    { tail -20 "$BENCH_WORK/build-gensel.log" >&2; die "gensel did not build"; }
+  cp "$build/gensel" "$bin"
+  chmod +x "$bin"
+  msg "built $bin ($("$bin" --version))"
+  smoke_gensel
+}
+
+# gensel on the example VCF of its own tests (selscan's example data).
+smoke_gensel() {
+  [ "${DRY_RUN:-0}" = 1 ] && return 0
+  local dir=${GENSEL_SRC:-$SRC_DIR/gensel}
+  local vcf=$dir/tests/data/example.vcf.gz
+  if [ ! -f "$vcf" ]; then
+    msg "no example data to smoke test gensel (skipping)"
+    return 0
+  fi
+  local out
+  out=$(mktemp -d "$BENCH_WORK/smoke.XXXXXX")
+  "$GENSEL" ihs --vcf "$vcf" --pmap --threads 1 --out "$out/ex" \
+    > "$out/stdout" 2>&1 || { tail -5 "$out/stdout" >&2; die "gensel failed on the example data"; }
+  local n
+  n=$(($(wc -l < "$out/ex.ihs.tsv") - 1))
+  [ "$n" -gt 100 ] || die "gensel wrote only $n loci on the example data"
+  msg "smoke test OK: gensel scored $n loci of its example VCF"
+  rm -rf "$out"
+}
+
 # ---------------------------------------------------------------------- rehh
 check_rehh() {
   local lib_arg=""
@@ -191,6 +261,7 @@ for w in "${what[@]}"; do
   case $w in
     selscan21) build_selscan "$SELSCAN21_TAG" "$SELSCAN21" "${SELSCAN21_TARBALL:-}" ;;
     selscan203) build_selscan v2.0.3 "$SELSCAN203" "${SELSCAN203_TARBALL:-}" ;;
+    gensel) build_gensel ;;
     hapbin) build_hapbin ;;
     rehh) check_rehh ;;
     all) # what TOOLS (and RUN_SELSCAN203) use
@@ -200,10 +271,11 @@ for w in "${what[@]}"; do
       if [ "$RUN_SELSCAN203" = 1 ]; then
         build_selscan v2.0.3 "$SELSCAN203" "${SELSCAN203_TARBALL:-}"
       fi
+      case " $TOOLS " in *" gensel "*) build_gensel ;; esac
       case " $TOOLS " in *" hapbin "*) build_hapbin ;; esac
       case " $TOOLS " in *" rehh "*) check_rehh ;; esac
       ;;
-    *) die "usage: 01b_build_tools.sh [selscan21|selscan203|hapbin|rehh|all]" ;;
+    *) die "usage: 01b_build_tools.sh [selscan21|selscan203|gensel|hapbin|rehh|all]" ;;
   esac
 done
 msg "01b_build_tools: done"
