@@ -23,36 +23,15 @@ using namespace Rcpp;
 
 // [[Rcpp::depends(bigstatsr, rmio)]]
 
-//' Scan for EHH-based statistics (internal)
-//'
-//' @param BM the FBM.code256 (an environment)
-//' @param tasks a list of tasks, each a list with elements rows (1-based FBM
-//'   rows), pop (0/1 population of each row, for XP statistics), cols
-//'   (1-based FBM columns), pos, gpos and is_core
-//' @param lut_phased integer matrix 256 x 2 of haplotype alleles per byte
-//' @param lut_unphased integer vector of 256 dosages per byte
-//' @param params a list of parameters: stat, phased, cutoff, max_extend,
-//'   gap_scale, max_gap, trunc_ok, alt, maf and min_chunk (optional). With
-//'   stat the name of a statistic (ehh::statistic_name(), as the scans
-//'   do), the kernel's parameters are those of ehh::scan_params(), which
-//'   applies the fixed settings of the statistic (alt and maf are then
-//'   optional, FALSE and 0 by default). With stat the kernel's code (0, 1
-//'   or 2), they are taken as given, with xp, so that the tests can reach
-//'   the kernel's own checks (test-kernel_contract.R)
-//' @param n_cores number of threads
-//' @returns a list (one element per task) of lists with elements values
-//'   (matrix) and status (matrix, downstream and upstream)
-//' @keywords internal
-//' @noRd
-// [[Rcpp::export]]
-List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
-                  IntegerVector lut_unphased, List params, int n_cores) {
-  XPtr<FBM> xpBM = BM["address"];
-  ehh::GenotypeMatrix gm;
-  gm.base = static_cast<const unsigned char*>(xpBM->matrix());
-  gm.nrow = xpBM->nrow();
-  gm.ncol = xpBM->ncol();
+namespace {
 
+// The kernel's parameters from the list of parameters of ehh_scan_cpp():
+// with stat the name of a statistic (ehh::statistic_name(), as the scans
+// do), those of ehh::scan_params(), which applies the fixed settings of the
+// statistic (alt and maf are then optional, FALSE and 0 by default); with
+// stat the kernel's code (0, 1 or 2), the values as given, with xp, so that
+// the tests can reach the kernel's own checks (test-kernel_contract.R)
+ehh::ScanParams kernel_params(List params) {
   ehh::ScanOptions o;
   o.cutoff = as<double>(params["cutoff"]);
   o.max_extend = as<double>(params["max_extend"]);
@@ -88,6 +67,62 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     p.maf = o.maf;
     p.min_chunk = o.min_chunk;
   }
+  return p;
+}
+
+} // namespace
+
+//' The kernel's parameters of a scan (internal)
+//'
+//' @param params a list of parameters, as for ehh_scan_cpp()
+//' @returns the kernel's parameters (ehh::ScanParams) used by
+//'   ehh_scan_cpp(), as a list: stat (the kernel's code), phased, cutoff,
+//'   max_extend, gap_scale, max_gap, trunc_ok, alt, maf, xp and min_chunk
+//'   (for benchmarks/kernel/capture_args.R and the tests)
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+List ehh_kernel_params_cpp(List params) {
+  const ehh::ScanParams p = kernel_params(params);
+  return List::create(
+    _["stat"] = p.stat, _["phased"] = p.phased, _["cutoff"] = p.cutoff,
+    _["max_extend"] = p.max_extend, _["gap_scale"] = p.gap_scale,
+    _["max_gap"] = p.max_gap, _["trunc_ok"] = p.trunc_ok, _["alt"] = p.alt,
+    _["maf"] = p.maf, _["xp"] = p.xp, _["min_chunk"] = p.min_chunk);
+}
+
+//' Scan for EHH-based statistics (internal)
+//'
+//' @param BM the FBM.code256 (an environment)
+//' @param tasks a list of tasks, each a list with elements rows (1-based FBM
+//'   rows), pop (0/1 population of each row, for XP statistics), cols
+//'   (1-based FBM columns), pos, gpos and is_core
+//' @param lut_phased integer matrix 256 x 2 of haplotype alleles per byte
+//' @param lut_unphased integer vector of 256 dosages per byte
+//' @param params a list of parameters: stat, phased, cutoff, max_extend,
+//'   gap_scale, max_gap, trunc_ok, alt, maf and min_chunk (optional). With
+//'   stat the name of a statistic (ehh::statistic_name(), as the scans
+//'   do), the kernel's parameters are those of ehh::scan_params(), which
+//'   applies the fixed settings of the statistic (alt and maf are then
+//'   optional, FALSE and 0 by default). With stat the kernel's code (0, 1
+//'   or 2), they are taken as given, with xp, so that the tests can reach
+//'   the kernel's own checks (test-kernel_contract.R). See
+//'   ehh_kernel_params_cpp()
+//' @param n_cores number of threads
+//' @returns a list (one element per task) of lists with elements values
+//'   (matrix) and status (matrix, downstream and upstream)
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
+                  IntegerVector lut_unphased, List params, int n_cores) {
+  XPtr<FBM> xpBM = BM["address"];
+  ehh::GenotypeMatrix gm;
+  gm.base = static_cast<const unsigned char*>(xpBM->matrix());
+  gm.nrow = xpBM->nrow();
+  gm.ncol = xpBM->ncol();
+
+  const ehh::ScanParams p = kernel_params(params);
 
   // decoding of each byte: NA (and anything out of range) means missing
   ehh::ByteCode code;

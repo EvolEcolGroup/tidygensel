@@ -49,7 +49,9 @@ write_bin <- function(a, file) {
   on.exit(close(out))
   wi <- function(x) writeBin(as.integer(x), out, size = 4)
   wd <- function(x) writeBin(as.double(x), out, size = 8)
-  p <- a$params
+  # the kernel's parameters (the scans pass the name of the statistic,
+  # whose fixed settings ehh::scan_params() applies)
+  p <- get("ehh_kernel_params_cpp", envir = ns)(a$params)
   bk <- normalizePath(a$BM$backingfile)
   wi(nchar(bk, type = "bytes"))
   writeBin(charToRaw(bk), out)

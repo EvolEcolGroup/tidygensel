@@ -73,6 +73,19 @@ ehh_loci_cpp <- function(stat, n_alt, n_valid, cols, maf, keep_low_freq) {
     .Call(`_tidygensel_ehh_loci_cpp`, stat, n_alt, n_valid, cols, maf, keep_low_freq)
 }
 
+#' The kernel's parameters of a scan (internal)
+#'
+#' @param params a list of parameters, as for ehh_scan_cpp()
+#' @returns the kernel's parameters (ehh::ScanParams) used by
+#'   ehh_scan_cpp(), as a list: stat (the kernel's code), phased, cutoff,
+#'   max_extend, gap_scale, max_gap, trunc_ok, alt, maf, xp and min_chunk
+#'   (for benchmarks/kernel/capture_args.R and the tests)
+#' @keywords internal
+#' @noRd
+ehh_kernel_params_cpp <- function(params) {
+    .Call(`_tidygensel_ehh_kernel_params_cpp`, params)
+}
+
 #' Scan for EHH-based statistics (internal)
 #'
 #' @param BM the FBM.code256 (an environment)
@@ -88,7 +101,8 @@ ehh_loci_cpp <- function(stat, n_alt, n_valid, cols, maf, keep_low_freq) {
 #'   applies the fixed settings of the statistic (alt and maf are then
 #'   optional, FALSE and 0 by default). With stat the kernel's code (0, 1
 #'   or 2), they are taken as given, with xp, so that the tests can reach
-#'   the kernel's own checks (test-kernel_contract.R)
+#'   the kernel's own checks (test-kernel_contract.R). See
+#'   ehh_kernel_params_cpp()
 #' @param n_cores number of threads
 #' @returns a list (one element per task) of lists with elements values
 #'   (matrix) and status (matrix, downstream and upstream)

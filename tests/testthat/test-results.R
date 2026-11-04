@@ -354,3 +354,46 @@ test_that("retained loci and cores are chosen as in selscan", {
     }
   }
 })
+
+test_that("the kernel parameters of each statistic are set by scan_params()", {
+  user <- list(
+    phased = FALSE, cutoff = 0.2, max_extend = 7, gap_scale = 300,
+    max_gap = 4000, trunc_ok = TRUE, alt = TRUE, maf = 0.1, min_chunk = 50L
+  )
+  kp <- function(stat, ...) {
+    ehh_kernel_params_cpp(utils::modifyList(user, list(stat = stat, ...)))
+  }
+  # iHS: as given
+  expect_identical(kp("ihs"), list(
+    stat = 0L, phased = FALSE, cutoff = 0.2, max_extend = 7,
+    gap_scale = 300, max_gap = 4000, trunc_ok = TRUE, alt = TRUE, maf = 0.1,
+    xp = FALSE, min_chunk = 50L
+  ))
+  # nSL: no cutoff (EHH is integrated until all haplotypes are distinct)
+  expect_identical(kp("nsl")[c("stat", "cutoff")], list(stat = 1L, cutoff = 0))
+  # XP: no maf, and XP-nSL keeps the cutoff
+  expect_identical(
+    kp("xpehh")[c("stat", "xp", "maf", "cutoff")],
+    list(stat = 0L, xp = TRUE, maf = 0, cutoff = 0.2)
+  )
+  expect_identical(
+    kp("xpnsl")[c("stat", "xp", "maf", "cutoff")],
+    list(stat = 1L, xp = TRUE, maf = 0, cutoff = 0.2)
+  )
+  # iHH12: phased data, without alt
+  expect_identical(
+    kp("ihh12")[c("stat", "phased", "alt", "xp")],
+    list(stat = 2L, phased = TRUE, alt = FALSE, xp = FALSE)
+  )
+  # (alt and maf are optional)
+  expect_identical(kp("ihs", alt = NULL, maf = NULL)[c("alt", "maf")],
+    list(alt = FALSE, maf = 0))
+  # the kernel's own codes are taken as given (for the tests of its checks)
+  expect_identical(
+    ehh_kernel_params_cpp(utils::modifyList(user, list(stat = 2L, xp = TRUE)))[
+      c("stat", "phased", "alt", "xp")
+    ],
+    list(stat = 2L, phased = FALSE, alt = TRUE, xp = TRUE)
+  )
+  expect_error(kp("foo"), "unknown statistic")
+})
