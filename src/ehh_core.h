@@ -126,6 +126,16 @@ int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
 // Each task writes only into its own out and status arrays, which the
 // caller allocates (values: NaN, status: 0, i.e. ST_NOT_CORE).
 //
+// n_cores (values below 1 mean 1): with OpenMP 3.0 or later, the sweeps
+// run as OpenMP tasks on n_cores threads, and when there are fewer than
+// 2 * n_cores sweeps each is also split into chunks of at least
+// ScanParams::min_chunk loci. With an older OpenMP (e.g. the default
+// /openmp of MSVC, OpenMP 2.0), the sweeps run in a parallel loop on
+// n_cores threads, without chunks (so at most 2 * tasks.size() threads
+// work, and min_chunk is not used). Without OpenMP, n_cores is ignored and
+// the sweeps run one after the other. The results are the same in all
+// cases.
+//
 // Returns 0 if all went well, or the 1-based index of the first task where a
 // missing genotype was found (the error of each task is also left in
 // ScanTask::error). Throws std::invalid_argument if validate_tasks() fails

@@ -60,6 +60,13 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
+// The parallel scheme of run_scan() needs OpenMP tasks (OpenMP 3.0, i.e.
+// _OPENMP >= 200805). With an older OpenMP (e.g. the default /openmp of
+// MSVC, version 2.0), or if EHH_NO_OMP_TASKS is defined (to test this
+// case), the sweeps run in a parallel loop instead, without chunks.
+#if defined(_OPENMP) && _OPENMP >= 200805 && !defined(EHH_NO_OMP_TASKS)
+#define EHH_OMP_TASKS 1
+#endif
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
 #endif
@@ -1544,11 +1551,13 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
   // the start of each chunk is obtained by a first pass over the preceding
   // steps (PBWT updates only), which spawns each chunk as soon as its state
   // is known, and processes the last chunk itself. The states are exact, so
-  // that the results do not depend on the number of chunks.
+  // that the results do not depend on the number of chunks. Without OpenMP
+  // tasks (EHH_OMP_TASKS, above), the sweeps are not split, and run in a
+  // parallel loop (with OpenMP 2.0) or one after the other (without OpenMP).
   int n_sweeps = 2 * n_tasks;
   int K = (p.stat == 2 || p.phased) ? 2 : 3;
   int n_chunks_max = 1;
-#ifdef _OPENMP
+#ifdef EHH_OMP_TASKS
   if (n_cores > 1 && n_sweeps < 2 * n_cores) {
     n_chunks_max = (4 * n_cores + n_sweeps - 1) / n_sweeps;
   }
@@ -1556,13 +1565,17 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
   ScanTask* tasks_p = tasks.data();
   std::atomic<int>* err_p = err.data();
   std::exception_ptr* exc_p = &first_exc;
-#ifdef _OPENMP
+#ifdef EHH_OMP_TASKS
 #pragma omp parallel num_threads(n_cores)
 #pragma omp single
 #endif
   {
+#if defined(_OPENMP) && !defined(EHH_OMP_TASKS)
+    // without OpenMP tasks: one sweep per iteration (n_chunks_max is 1)
+#pragma omp parallel for num_threads(n_cores) schedule(dynamic, 1)
+#endif
     for (int job = 0; job < n_sweeps; job++) {
-#ifdef _OPENMP
+#ifdef EHH_OMP_TASKS
 #pragma omp task firstprivate(job)
 #endif
       {
@@ -1597,7 +1610,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
             // cannot be caught and terminates the program, whereas copying
             // a shared_ptr cannot throw
             auto st = std::make_shared<PbwtState>(PbwtState{pb.a, pb.d});
-#ifdef _OPENMP
+#ifdef EHH_OMP_TASKS
 #pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st, geo)
 #endif
             {
