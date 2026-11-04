@@ -460,3 +460,61 @@ test_that("a missing genotype is reported for the right task", {
     )
   }
 })
+
+test_that("a missing genotype is reported by every kind of sweep", {
+  # The R functions refuse loci with missing genotypes before calling the
+  # kernel, but the kernel checks every column it decodes (as gensel relies
+  # on): in the single-population (phased and unphased), XP (phased and
+  # unphased) and iHH12 sweeps, and in the pass that brings the PBWT to the
+  # first locus of each chunk of a sweep split between threads. With 4
+  # threads, 2 tasks (4 sweeps) and min_chunk = 3, each sweep of the 60
+  # loci is split into 4 chunks: a missing genotype at locus 2, 30 or 59 is
+  # read in the first, a middle or the last chunk of one sweep (for the
+  # last chunk, only by the chunk itself), and in the opposite chunk of the
+  # other sweep
+  n_loci <- 60
+  H <- sim_haplotypes(8, n_loci, seed = 99)
+  loci <- sim_loci(n_loci, seed = 100)
+  task_of <- function(rows) {
+    list(
+      rows = rows, pop = c(0L, 1L), cols = seq_len(n_loci),
+      pos = as.numeric(loci$position), gpos = loci$genetic_dist,
+      is_core = rep(TRUE, n_loci)
+    )
+  }
+  tasks <- list(task_of(1:2), task_of(3:4))
+  configs <- list(
+    list(stat = 0L, phased = TRUE, xp = FALSE),
+    list(stat = 0L, phased = FALSE, xp = FALSE),
+    list(stat = 0L, phased = TRUE, xp = TRUE),
+    list(stat = 1L, phased = FALSE, xp = TRUE),
+    list(stat = 2L, phased = TRUE, xp = FALSE)
+  )
+  run <- function(x, config, n_cores) {
+    fbm <- .get_fbm(x)
+    params <- c(config, list(
+      cutoff = 0.05, max_extend = 1e6, gap_scale = 20000, max_gap = 2e5,
+      trunc_ok = TRUE, alt = FALSE, maf = 0.05, min_chunk = 3L
+    ))
+    ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm), params,
+      n_cores = n_cores
+    )
+  }
+  x <- edge_gt(H, loci)
+  # the first haplotype of individual 3 (in task 2) is missing (byte 3)
+  x_na <- lapply(c(2, 30, 59), function(locus) {
+    H[5, locus] <- NA
+    edge_gt(H, loci)
+  })
+  for (config in configs) {
+    for (n_cores in c(1L, 4L)) {
+      expect_type(run(x, config, n_cores), "list")
+      for (xi in x_na) {
+        expect_error(run(xi, config, n_cores),
+          "missing genotypes found in task 2; EHH-based statistics require",
+          fixed = TRUE
+        )
+      }
+    }
+  }
+})
