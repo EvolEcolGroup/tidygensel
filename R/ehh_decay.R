@@ -11,6 +11,16 @@
 #' are not used to build haplotypes, unless `keep_low_freq = TRUE`; the focal
 #' locus is always used.
 #'
+#' With `alt = TRUE`, EHH is the sum of squared haplotype frequencies, as in
+#' [loci_ihs()]. This differs from selscan's `--ehh --alt` (v2.1.0 and
+#' v3.0.1), where each group of `g` identical haplotypes contributes
+#' `choose(g, 2) + g` (0 if `g = 1`), divided by `choose(n, 2) + n` for `n`
+#' haplotypes. For example, at a focal locus where 7 and 43 of 50 haplotypes
+#' carry the two alleles, the EHH of all haplotypes is
+#' `(7^2 + 43^2) / 50^2 = 0.7592` here, and `(28 + 946) / 1275 = 0.7639` in
+#' selscan. With `alt = FALSE`, phased data give the values of selscan's
+#' `--ehh` (v2.1.0).
+#'
 #' @param .x a [`tidypopgen::gen_tibble`], possibly grouped by population (in
 #'   which case EHH is computed separately for each group).
 #' @param locus the name of the focal locus (as in `show_loci(.x)$name`) or

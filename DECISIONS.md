@@ -93,7 +93,15 @@ tidygensel does:
   and iHH12): tidygensel applies it everywhere (v2).
 - v3 iHS with `--alt` normalises by C(n,2)+n instead of n^2 (its XP-EHH uses
   n^2): tidygensel uses the sum of squared frequencies (v2, documented
-  definition).
+  definition). `ehh_decay(alt = TRUE)` uses it too, so it differs from
+  `--ehh --alt` of v2.1.0 and v3.0.1, which also normalise by C(n,2)+n:
+  each group of g identical haplotypes counts C(g,2)+g (a single haplotype
+  0). This formula reproduces the output of both versions around Locus2000
+  of the single-population example (271 and 362 loci, to the printed
+  digits). There, the EHH of all haplotypes at the focal locus is 0.7592 in
+  tidygensel and 0.7639 in selscan, and the values differ by up to 0.06
+  further away (v2.1.0). With `alt = FALSE`, `ehh_decay()` gives v2.1.0's
+  `--ehh` values.
 - v3 checks for the chromosome edge before checking the cutoff, so a core
   whose EHH decays exactly at the last locus is dropped: tidygensel follows
   v2.
