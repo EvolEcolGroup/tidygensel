@@ -7,6 +7,9 @@
 # chromosomes are split)
 
 test_that("results do not depend on the number of threads and chunks", {
+  # (without OpenMP, nothing runs in parallel and nothing is split, so that
+  # the comparisons below would pass trivially)
+  skip_if_not(tidygensel_has_openmp(), "tidygensel was built without OpenMP")
   # n_cores may not exceed getOption("bigstatsr.ncores.max") (by default the
   # number of cores of the machine), which is raised here so that the test
   # also runs on machines with fewer cores than the threads used below (e.g.
