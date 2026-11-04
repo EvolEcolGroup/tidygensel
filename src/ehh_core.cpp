@@ -908,6 +908,12 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int q = r;
     // counts of each allele at the core (the sizes of the blocks)
     const int* m = pb.cnt;
+    // a core must be polymorphic, i.e. carry both alleles (unphased: allele
+    // 1 is absent if all individuals are homozygous 0, allele 0 if all are
+    // homozygous 2); other cores are skipped, with status ST_NOT_CORE, as in
+    // sweep_xp(). (An all-heterozygous unphased core carries both alleles:
+    // it has too many hets if maf > 0, below, and is scored if maf = 0.)
+    if (m[0] == M || m[p.phased ? 1 : 2] == M) continue;
     int* status = task.status + dir * n;
 
     if (!p.phased) {
@@ -1370,6 +1376,11 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
     }
     pb.update(r, x);
     if (!task.is_core[s]) continue;
+    // a core must be polymorphic, as for iHS (EHH12 would be defined at a
+    // monomorphic core, but neither tidygensel nor gensel uses such a core,
+    // and selscan's iHS skips it): other cores are skipped, with status
+    // ST_NOT_CORE
+    if (pb.cnt[0] == M || pb.cnt[1] == M) continue;
 
     int q = r;
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);

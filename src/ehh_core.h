@@ -59,13 +59,30 @@ struct ScanTask {
   std::vector<size_t> cols;   // 0-based columns (loci) of one chromosome, in order
   std::vector<double> pos;    // physical position of each locus
   std::vector<double> gpos;   // genetic position (or physical, or index for nSL)
-  std::vector<int> is_core;   // whether each locus is a core
+  std::vector<int> is_core;   // whether each locus is a core (non-zero: yes;
+                              // see "Core loci" below)
   double* out = nullptr;      // n_loci x (2 * values_per_direction) column-major,
                               // preallocated by the caller (filled with NaN)
   int* status = nullptr;      // n_loci x 2 column-major (downstream, upstream),
                               // preallocated by the caller (filled with 0)
   int error = 0;              // set to 1 if a missing genotype is met
 };
+
+// Core loci. The caller chooses the cores (tidygensel and gensel: loci with
+// a minor allele frequency > 0 and >= maf in the sample of the task; for XP,
+// loci that segregate in the pooled sample). The kernel scores only the
+// cores that segregate, and skips the others, leaving their status at 0
+// (ST_NOT_CORE) in both directions:
+// - iHS, nSL, iHH12: the core must carry both alleles in the sample of the
+//   task (unphased: not all individuals homozygous for the same allele). An
+//   all-heterozygous unphased core carries both alleles: it gets ST_HETS
+//   if maf > 0 (as any core where the fraction of heterozygotes is above
+//   1 - maf), and is scored if maf = 0;
+// - XP-EHH, XP-nSL: the core must segregate in the pooled sample of the two
+//   populations: phased, both alleles present; unphased, at least two
+//   genotypes present (so an all-heterozygous core is skipped).
+// Neither front end passes cores that the kernel skips (except, for
+// unphased XP data, all-heterozygous cores).
 
 // The genotypes: column-major bytes, one column per locus, one row per
 // individual; the byte of individual i at locus j is base[nrow * j + i].
