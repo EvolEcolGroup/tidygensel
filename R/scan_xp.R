@@ -154,9 +154,23 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   .check_loci_order(.x, genetic_dist = stat == "xpehh" && map == "genetic")
   gpos <- if (stat == "xpehh") .map_positions(loci, map) else loci$position
 
-  counts <- .allele_counts(.x, n_cores)
-  n_alt <- counts$n_alt[, ab, drop = FALSE]
-  n_valid <- counts$n_valid[, ab, drop = FALSE]
+  if (length(rows_all) > 2) {
+    # only count the alleles of the two populations (the counts of all the
+    # groups take 16 bytes per locus and group), in the gen_tibble of their
+    # individuals grouped as pop_a then pop_b
+    idx <- dplyr::group_rows(.x)[ab]
+    two <- dplyr::ungroup(.x)[c(idx[[1]], idx[[2]]), ]
+    two <- dplyr::group_by(two, .tidygensel_pop = rep(1:2, lengths(idx)))
+    counts <- .allele_counts(two, n_cores)
+    rm(two)
+    count_cols <- 1:2
+  } else {
+    counts <- .allele_counts(.x, n_cores)
+    count_cols <- ab
+  }
+  n_alt <- counts$n_alt[, count_cols, drop = FALSE]
+  n_valid <- counts$n_valid[, count_cols, drop = FALSE]
+  rm(counts)
   freq <- list(n_alt[, 1] / n_valid[, 1], n_alt[, 2] / n_valid[, 2])
   # as in selscan, all loci are used to build haplotypes (loci that are
   # monomorphic in the pooled sample do not split haplotypes, but they
@@ -175,6 +189,7 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
       call. = FALSE
     )
   }
+  rm(n_alt, n_valid, pooled_alt, pooled_valid, n_missing)
   rows <- c(rows_list[[1]], rows_list[[2]])
   pop <- rep(c(0L, 1L), lengths(rows_list))
   tasks <- .chromosome_tasks(loci, retained,
@@ -191,12 +206,15 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
     params,
     n_cores = n_cores
   )
+  task_loci <- lapply(tasks, `[[`, "loci_index")
+  rm(tasks)
   vals <- matrix(NA_real_, nrow(loci), 4)
   status <- matrix(0L, nrow(loci), 2)
-  for (i in seq_along(tasks)) {
-    li <- tasks[[i]]$loci_index
+  for (i in seq_along(task_loci)) {
+    li <- task_loci[[i]]
     vals[li, ] <- res[[i]]$values
     status[li, ] <- res[[i]]$status
+    res[i] <- list(NULL)
   }
   ok <- status[, 1] == 1L & status[, 2] == 1L
   ihh_a <- vals[, 1] + vals[, 3]

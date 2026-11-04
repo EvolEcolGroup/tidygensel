@@ -213,9 +213,54 @@
     cnt <- matrix(as.numeric(cnt), nrow = n_loci, ncol = 2)
     cnt <- list(n_alt = cnt[, 1], n_valid = cnt[, 2])
   }
-  list(
-    n_alt = matrix(as.numeric(cnt$n_alt), nrow = n_loci, ncol = n_groups),
-    n_valid = matrix(as.numeric(cnt$n_valid), nrow = n_loci, ncol = n_groups)
+  # (as.numeric() and matrix() both copy the counts, so they are only used
+  # if loci_alt_freq() did not return a plain matrix of the right shape)
+  as_matrix <- function(m) {
+    if (is.double(m) && identical(names(attributes(m)), "dim") &&
+      all(dim(m) == c(n_loci, n_groups))) {
+      return(m)
+    }
+    matrix(as.numeric(m), nrow = n_loci, ncol = n_groups)
+  }
+  list(n_alt = as_matrix(cnt$n_alt), n_valid = as_matrix(cnt$n_valid))
+}
+
+# Bind the output tibbles of the groups of a scan into one tibble with a
+# `group` column, as .bind_groups() does, for outputs with one row per locus
+# in every group: `group_output(k)` returns the tibble of group k, whose
+# first columns are `name`, `chromosome` and `position` of `loci` (and frees
+# what is only needed to compute it, i.e. the results of its tasks). With
+# many groups, keeping the tibbles of all the groups and then binding them
+# about doubled the peak memory. Instead, only the other columns of each
+# group are kept; they are then bound one column at a time, freeing the
+# columns of the groups as they are bound, and the columns shared by all
+# the groups are repeated at the end.
+.collect_groups <- function(group_output, groups, grouped, loci) {
+  if (!grouped) {
+    return(group_output(1L))
+  }
+  n_loci <- nrow(loci)
+  n_groups <- length(groups)
+  shared <- c("name", "chromosome", "position")
+  pieces <- vector("list", n_groups)
+  for (k in seq_len(n_groups)) {
+    out <- group_output(k)
+    pieces[[k]] <- as.list(out)[setdiff(names(out), shared)]
+    rm(out)
+  }
+  cols <- list()
+  for (j in names(pieces[[1]])) {
+    cols[[j]] <- vctrs::list_unchop(lapply(pieces, `[[`, j))
+    for (k in seq_len(n_groups)) pieces[[k]][j] <- list(NULL)
+  }
+  rm(pieces)
+  tibble::new_tibble(
+    c(
+      list(group = rep(groups, each = n_loci)),
+      lapply(loci[shared], vctrs::vec_rep, times = n_groups),
+      cols
+    ),
+    nrow = n_loci * n_groups
   )
 }
 

@@ -205,29 +205,40 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
     tasks <- c(tasks, grp_tasks)
     task_group <- c(task_group, rep(k, length(grp_tasks)))
   }
+  # (objects that are no longer needed are removed as soon as possible, to
+  # limit the peak memory with many groups: see .collect_groups())
+  rm(counts)
 
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
     n_cores = n_cores
   )
+  # (only the loci of the tasks are needed from now on)
+  task_loci <- lapply(tasks, `[[`, "loci_index")
+  rm(tasks)
 
-  # assemble the results for each group
-  out <- vector("list", length(rows_list))
+  # the output of each group, which frees (in this frame, with <<-) the
+  # results of its tasks and its frequencies once they are copied
   n_val <- if (phased) 2L else 4L
-  for (k in seq_along(rows_list)) {
+  group_output <- function(k) {
     vals <- matrix(NA_real_, nrow(loci), 2 * n_val)
     status <- matrix(0L, nrow(loci), 2)
     for (i in which(task_group == k)) {
-      li <- tasks[[i]]$loci_index
+      li <- task_loci[[i]]
       vals[li, ] <- res[[i]]$values
       status[li, ] <- res[[i]]$status
+      res[i] <<- list(NULL)
     }
-    out[[k]] <- .single_output(loci, freqs[[k]], vals, status,
+    freq <- freqs[[k]]
+    freqs[k] <<- list(NULL)
+    .single_output(loci, freq, vals, status,
       stat = stat,
       phased = phased, n_bins = n_bins, detailed = detailed
     )
   }
-  .bind_groups(out, names(rows_list), dplyr::is_grouped_df(.x))
+  .collect_groups(group_output, names(rows_list), dplyr::is_grouped_df(.x),
+    loci
+  )
 }
 
 # build the output tibble of a single population scan
@@ -284,7 +295,8 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   out
 }
 
-# bind the results of each group (adding a group column if grouped)
+# bind the results of each group (adding a group column if grouped; see
+# also .collect_groups() for outputs with one row per locus)
 .bind_groups <- function(out, groups, grouped) {
   if (!grouped) {
     return(out[[1]])

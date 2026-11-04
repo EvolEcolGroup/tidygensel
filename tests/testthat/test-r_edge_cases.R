@@ -259,3 +259,34 @@ test_that("XP populations can be groups whose key is NA or \"\"", {
   expect_error(loci_xpehh(xg_z, NA, "b"), "should be groups of `.x`")
   expect_error(loci_xpehh(xg_z, "", "b"), "should be groups of `.x`")
 })
+
+test_that("grouped scans are the outputs of the groups bound together", {
+  # the outputs of the groups are bound one column at a time (to limit the
+  # peak memory with many groups), which must give what binding the output
+  # of each group with dplyr::bind_rows() gave
+  H <- sim_haplotypes(84, 160, seed = 31)
+  loci <- sim_loci(160, n_chrom = 2, seed = 32)
+  pops <- rep(c("f", "b", NA, "", "d", "a"), each = 7)
+  x <- sim_phased_gt(H, loci, pops = pops)
+  xg <- dplyr::group_by(x, population)
+  keys <- as.character(dplyr::group_keys(xg)$population)
+  scans <- list(
+    function(x) loci_ihs(x, detailed = TRUE, n_bins = 5),
+    function(x) loci_nsl(x, phased = FALSE, keep_low_freq = TRUE),
+    function(x) loci_ihh12(x, trunc_ok = TRUE)
+  )
+  for (f in scans) {
+    ref <- dplyr::bind_rows(lapply(keys, function(g) {
+      tibble::add_column(f(x[x$population %in% g, ]), group = g, .before = 1)
+    }))
+    expect_identical(f(xg), ref)
+  }
+  # XP scans only count the alleles of the two populations (with more than
+  # two groups): the same as with only their individuals
+  x2 <- dplyr::group_by(x[x$population %in% c("d", NA), ], population)
+  expect_identical(loci_xpnsl(xg, "d", NA), loci_xpnsl(x2, "d", NA))
+  expect_identical(
+    loci_xpehh(xg, NA, "d", phased = FALSE),
+    loci_xpehh(x2, NA, "d", phased = FALSE)
+  )
+})

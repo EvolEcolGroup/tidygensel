@@ -91,31 +91,41 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
     tasks <- c(tasks, grp_tasks)
     task_group <- c(task_group, rep(k, length(grp_tasks)))
   }
+  rm(counts)
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
     n_cores = n_cores
   )
-  out <- vector("list", length(rows_list))
-  for (k in seq_along(rows_list)) {
+  # (as in .scan_single(), only the loci of the tasks are needed from now
+  # on, and group_output() frees the results of the tasks of each group, and
+  # its frequencies, once they are copied)
+  task_loci <- lapply(tasks, `[[`, "loci_index")
+  rm(tasks)
+  group_output <- function(k) {
     vals <- matrix(NA_real_, nrow(loci), 2)
     status <- matrix(0L, nrow(loci), 2)
     for (i in which(task_group == k)) {
-      li <- tasks[[i]]$loci_index
+      li <- task_loci[[i]]
       vals[li, ] <- res[[i]]$values
       status[li, ] <- res[[i]]$status
+      res[i] <<- list(NULL)
     }
+    freq <- freqs[[k]]
+    freqs[k] <<- list(NULL)
     ok <- status[, 1] == 1L & status[, 2] == 1L
     ihh12 <- vals[, 1] + vals[, 2]
     ihh12[!ok] <- NA_real_
-    out[[k]] <- tibble::tibble(
+    tibble::tibble(
       name = loci$name,
       chromosome = loci$chromosome,
       position = loci$position,
-      freq = freqs[[k]],
+      freq = freq,
       ihh12 = ihh12,
       ihh12_std = standardise_by_freq(ihh12, n_bins = 1),
       status = .combine_status(status, ok_values = rep(TRUE, nrow(loci)))
     )
   }
-  .bind_groups(out, names(rows_list), dplyr::is_grouped_df(.x))
+  .collect_groups(group_output, names(rows_list), dplyr::is_grouped_df(.x),
+    loci
+  )
 }
