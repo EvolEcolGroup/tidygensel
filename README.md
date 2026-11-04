@@ -17,7 +17,7 @@ Szpiech 2024; Rahman, Smith & Szpiech 2026), and reproduce its results
 chromosome is swept once in each direction with a positional
 Burrows-Wheeler transform, reading the genotypes straight from the file
 backed matrix of the `gen_tibble`. The cost of a scan is linear in the number
-of haplotypes and loci, and does not depend on how far EHH extends from each
+of haplotypes and loci, and depends little on how far EHH extends from each
 core.
 
 ## Installation

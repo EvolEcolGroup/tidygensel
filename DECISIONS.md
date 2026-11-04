@@ -174,14 +174,24 @@ is the minimum divergence between them in the sorted order, so a monotone
 stack gives, in O(n_hap), how many pairs stop matching at each distance; EHH
 is a step function with < n_hap steps, and its trapezoid integral with all of
 selscan's rules (cutoff freezing, gaps, max extension, edge) is computed from
-the steps and cumulative scaled distances. Cost: O(n_hap) per locus per
-direction plus O(n_hap log n_hap) per core, independent of L.
+the steps and cumulative scaled distances. Cost (sections 2.6 and 2.7 of
+`dev/implementation.md`): O(n_hap) per locus per direction (decoding and
+PBWT update); per core, O(n_hap) to select the edges up to where EHH decays
+(a cap guessed from the previous core, enlarged if too small; the later
+edges never change the result), then the stack and the steps over those
+edges only (the steps are read from a bitset of about L / 64 words); iHH12
+adds O(n_hap + L) per scored core to build its groups. None of this grows
+as n_hap x L.
 
 Data: no new representation is needed. The sweep reads the `FBM.code256`
 columns directly (memory-mapped), decoding each byte through look up tables
-built from `phased_bytes` (phased) or `code256` (unphased). Memory is
-O(n_hap) per sweep. Tasks (population x chromosome x direction) run in
-parallel with OpenMP (`n_cores`).
+built from `phased_bytes` (phased) or `code256` (unphased). Memory per
+sweep is O(n_hap) (PBWT state, decoded locus, edges and stack) plus
+O(n_loci) for the geometry of the chromosome (cumulative distances, 20
+bytes per locus, shared by the chunks of the sweep) and, at most, for the
+event accumulators (sized by the largest offset used), plus the outputs;
+the genotypes are never copied. Tasks (population x chromosome x direction)
+run in parallel with OpenMP (`n_cores`).
 
 Unphased statistics (selscan 2.0) use the same machinery with 3 alleles
 (multilocus genotypes).

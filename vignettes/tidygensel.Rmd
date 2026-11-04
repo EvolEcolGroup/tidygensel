@@ -174,8 +174,7 @@ positional Burrows-Wheeler transform (Durbin 2014), which keeps the
 haplotypes sorted so that, at each core, the length of the shared haplotype
 of every pair is known. EHH is then a step function of the distance from the
 core, which is integrated exactly with selscan's rules. Genotypes are read
-directly from the file backed matrix, so that memory use does not depend on
-the number of loci.
+directly from the file backed matrix, and are never copied into memory.
 
 ## References
 
