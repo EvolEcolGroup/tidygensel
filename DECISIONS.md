@@ -303,7 +303,8 @@ Behaviours decided in the process (tell me if you disagree):
 Known issues not fixed (internal, unreachable from the exported functions,
 or minor): `show_haplotypes()` with character
 indices gives NA row names; `standardise_by_freq()` with a huge `n_bins`
-allocates `seq_len(n_bins)`; `ehh_decay()` reports EHH 0 (not 1) at the
+allocates a few doubles per bin (above `.Machine$integer.max` it is
+refused); `ehh_decay()` reports EHH 0 (not 1) at the
 focal locus for a category with a single haplotype; distinct double group
 keys could collide when converted to character.
 
@@ -340,19 +341,47 @@ program `gensel`, which reads VCF files directly, includes tidygensel as a
 git submodule and compiles `ehh_core.cpp` unchanged, so the two programs
 compute the integrals with exactly the same code (`ehh_core.h` is its
 interface: see `src/README.md` and section 3 of `dev/implementation.md`).
-What each program does around the kernel (which loci are retained and
-which are cores, the parameters fixed per statistic, the scores, the
-statuses and the standardisation) is written separately in R and in
-gensel, kept in agreement by hand and checked by gensel's tests (section 3
-of `dev/implementation.md` lists it). The outputs of the R package are
-unchanged (bit-identical on the benchmark datasets), and so is its speed
-overall (total kernel time over all statistics, 1 and 4 threads, -1.6%;
-same instruction counts within 1.6%; XP-EHH about 3% slower and XP-nSL
-about 7% faster, from GCC inlining a helper of the XP sweep now that it
-has internal linkage). On the development laptop the speed of the kernel turned
-out to depend on code alignment (up to 8% on iHS, in either direction,
-after unrelated edits): see section 3.1 of `dev/implementation.md` before
-comparing builds.
+
+With this split, the outputs of the R package were unchanged
+(bit-identical on the benchmark datasets), and so was its speed overall
+(total kernel time over all statistics, 1 and 4 threads, -1.6%; same
+instruction counts within 1.6%; XP-EHH about 3% slower and XP-nSL about 7%
+faster, from GCC inlining a helper of the XP sweep now that it has
+internal linkage). On the development laptop the speed of the kernel
+turned out to depend on code alignment (up to 8% on iHS, in either
+direction, after unrelated edits): see section 3.1 of
+`dev/implementation.md` before comparing builds.
+
+What the two programs do around the kernel was at first written twice, in
+R and in gensel's C++, and kept in agreement by hand: which loci are
+retained and which are cores, the parameters fixed per statistic, the
+scores, the statuses and the standardisation. Andrea chose to move it into
+a second shared file, `src/ehh_results.{h,cpp}` (pure C++17, no R), which
+gensel compiles next to the kernel: `ehh::scan_params()`,
+`ehh::locus_role()`, `ehh::LocusStatus` and `ehh::combine_status()`,
+`ehh::locus_result()` and `ehh::standardise_by_freq()` (section 3 of
+`dev/implementation.md`). The R package calls them through thin Rcpp
+wrappers (`src/ehh_results_rcpp.cpp`) and keeps only what is R's own (the
+argument checks and messages, tidypopgen, groups and tibbles). Its outputs
+are `identical()` to those of the R code it replaced (every scan, phased
+and unphased, grouped or not, with several parameter sets), and so are
+those of `standardise_by_freq()` on arbitrary input, since the C++ repeats
+the R arithmetic (sums in input order, two-pass variance, no fused
+multiply-add). The only change in the bytes is the sign of an NA: the
+unphased iHS and nSL score of an unscored locus was `-NA` (from `-lr0`)
+and is now `NA`, which `identical()` and every R function treat alike.
+The status codes of the kernel are tied to the locus statuses by
+`static_assert`s, and R takes the labels from C++, so a new status of the
+kernel is added in one place. The R side also got lighter: the results of
+the tasks are read in C++ without assembling matrices of all the loci, so
+on 300,000 loci with 20 groups the R heap peak fell slightly (585 to 566
+MB for phased iHS) and the peak RSS by 13-21% (e.g. 1096 to 870 MB), and
+the scans were 18-40% faster; with a single group the R heap peak about
+halved. The kernel itself is unchanged (same instructions), but the new
+code moved it within the shared library: on the development laptop
+unphased iHS then takes about 3% more cycles, an effect of code alignment
+(section 3.1 of `dev/implementation.md`), within the noise for the other
+statistics.
 
 Three of the known issues of section 6 were fixed in the process, since the
 kernel is now called by a program without R's safety net: the tasks are

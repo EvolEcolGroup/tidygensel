@@ -124,7 +124,7 @@ The numbering is that of the summary given to Andrea on 4 November.
 | 3 | `test-parallel.R` needed 4 cores; its grouped case never chunked; its comments were wrong; it passed trivially without OpenMP | fixed, 8a1f642, 6286d1a, 1c49d7a, 75f90af; three other tests with 2 threads, a717eb9 |
 | 4 | R peak memory with many groups (about 215 B per locus per group) | fixed, 655fa1c: R heap peak per locus per extra group 198 to 82 B (phased), 286 to 125 B (unphased); outputs `identical()` in 207 cases; see below |
 | 5 | NA group keys broke `windows_extreme_scores()` and XP scans; a `""` key could not be selected | fixed, 1553728, eb54544: `pop_a`/`pop_b = NA` now selects the NA group, and `""` is selectable |
-| 6 | Score formulas, statuses, standardisation and core rules are written twice (R and gensel) | **open, decision**. Now documented: `dev/implementation.md` section 3, `src/README.md`, gensel README |
+| 6 | Score formulas, statuses, standardisation and core rules are written twice (R and gensel) | fixed (Andrea's decision), 4e99547, bee2e06, ba8f28f, 538f8c0: shared `src/ehh_results.{h,cpp}`, used by R through `src/ehh_results_rcpp.cpp`; outputs `identical()`; gensel to be ported to it. See `dev/implementation.md` section 3 |
 | 7 | The kernel did not build with MSVC (GCC builtins, OpenMP tasks) | fixed, f28b599, a46d615. Fallbacks tested here with forcing macros; never built with MSVC |
 | 8 | Header contract: monomorphic cores, ByteCode tables, numeric parameters, undocumented conventions | fixed, 3498835, 844b1ff, 65b5996, f5f4d75 (plus 36ce05b, an unused variable) |
 | 9 | gensel's placeholder header was out of date | fixed on gensel `kernel-update`, d898900 |
@@ -225,10 +225,10 @@ Smaller items from the review, not yet done:
    `kernel-update` branch, and push gensel.
 2. **Merge into `main`.** Merge `standalone` into `main` now that the review
    is done (`HANDOVER.md`, section 4).
-3. **Shared C++ (finding 6).** Should the score, status, standardisation and
-   core rules move into a shared pure C++ file (e.g.
-   `src/ehh_results.{h,cpp}`) used by both R and gensel? At minimum, a
-   `static_assert` in gensel could tie `LS_*` to `ehh::ST_*`.
+3. **Shared C++ (finding 6).** Decided: the score, status,
+   standardisation and core rules are now in `src/ehh_results.{h,cpp}`,
+   used by R; gensel still has to be ported to it (its `scores.cpp`, and
+   the rules in `scan.cpp`, `reader.cpp` and `options.cpp`).
 4. **Output types.** Options to reduce R memory further:
    - `status` as a factor saves 4 B per row (75 to 71 B phased), with a heap
      peak 0-3% lower;

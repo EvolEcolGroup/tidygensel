@@ -3,8 +3,9 @@
 This document explains how tidygensel computes its statistics: how it reads
 genotypes from the tidypopgen backing file, and the algorithms used by the
 C++ kernel (`src/ehh_core.cpp`, called through the thin Rcpp wrapper
-`src/ehh_scan.cpp`; see section 3 for the layout of the C++ code and how the
-standalone program gensel compiles the same kernel). The definitions of the
+`src/ehh_scan.cpp`; see section 3 for the layout of the C++ code, the rules
+around the kernel in `src/ehh_results.cpp`, and how the standalone program
+gensel compiles the same code). The definitions of the
 statistics, and the places where they differ from selscan, are in
 `DECISIONS.md` and in the help pages; here we focus on how they are
 computed.
@@ -53,8 +54,10 @@ alleles of the first and second haplotype; it is defined once in
 
 ### 1.3 What is computed in R, with tidypopgen
 
-Before calling the kernel, the R wrappers (`R/scan_single.R`,
-`R/scan_xp.R`, `R/scan_ihh12.R`, helpers in `R/utils.R`):
+Before and after calling the kernel, the R wrappers (`R/scan_single.R`,
+`R/scan_xp.R`, `R/scan_ihh12.R`, helpers in `R/utils.R`; the rules of steps
+3 and 5 are in the C++ shared with gensel, `src/ehh_results.cpp`, section
+3):
 
 1. check the input: a diploid `gen_tibble`, loci sorted within contiguous
    chromosomes without duplicated positions and, when a genetic map is used,
@@ -69,18 +72,24 @@ Before calling the kernel, the R wrappers (`R/scan_single.R`,
    minor allele frequency at least `maf`, unless `keep_low_freq = TRUE`; all
    loci for XP statistics) and the **core loci** (where a score is computed:
    minor allele frequency at least `maf` and polymorphic; for XP, loci that
-   segregate in the pooled sample), and stop if a retained locus has a
-   missing genotype. The minor allele frequency is computed from the allele
-   counts (`.minor_allele_freq()`), so that a locus whose frequency equals
+   segregate in the pooled sample: `ehh::locus_role()`, through
+   `ehh_loci_cpp()`), and stop if a retained locus has a missing genotype.
+   The minor allele frequency is computed from the allele counts
+   (`ehh::minor_allele_freq()`), so that a locus whose frequency equals
    `maf` is kept, as in selscan v3;
 4. build one **task** per group (or pair of groups) and chromosome: the FBM
    rows of the individuals, the FBM columns, physical and genetic positions
    of the retained loci, and which of them are cores;
-5. call the kernel, then assemble the per-direction results into scores and
-   statuses, and standardise them (`standardise_by_freq()`).
+5. call the kernel (with the parameters of `ehh::scan_params()`), then turn
+   the per-direction results of the tasks of each group into the scores and
+   statuses of its loci, and standardise them (`ehh::locus_result()` and
+   `ehh::standardise_by_freq()`, through `ehh_results_cpp()`), and build
+   the output tibble (`.scan_output()`; `.collect_groups()` binds the
+   groups).
 
 `ehh_decay()` (a single focal locus) is computed in R from
-`show_haplotypes()` or `tidypopgen::show_genotypes()`, and
+`show_haplotypes()` or `tidypopgen::show_genotypes()` (with the retained
+loci of `ehh::locus_role()`), and
 `windows_extreme_scores()` uses `tidypopgen::windows_stats_generic()`.
 
 ### 1.4 How the kernel reads the FBM
@@ -430,22 +439,29 @@ construct itself (`firstprivate` of an object holding vectors) runs inside
 the OpenMP runtime, where a `std::bad_alloc` cannot be caught and
 terminates the program.
 
-## 3. Code layout: a kernel shared with gensel
+## 3. Code layout: C++ shared with gensel
 
-The C++ code is split in two (see `src/README.md`):
+The C++ code is split in four (see `src/README.md`):
 
-- `src/ehh_core.h` and `src/ehh_core.cpp`: **pure C++17** (standard library
-  and OpenMP only, plus the bit-scan builtins of GCC and Clang or the
-  intrinsics of MSVC, with a portable fallback), with everything described
-  in section 2: the PBWT
-  sweeps, the EHH curves, the integrals, the parallelism. No Rcpp, no R
-  headers, no bigstatsr, no R `NA` constants.
-- `src/ehh_scan.cpp`: a thin Rcpp wrapper, the only R-callable entry point
-  (`ehh_scan_cpp()`, called by `R/scan_single.R`, `R/scan_xp.R` and
-  `R/scan_ihh12.R`). It reads the parameters and the tasks from R lists,
-  gets the address of the memory-mapped matrix, allocates the output
-  matrices (`NA_REAL` for the values, 0 for the statuses), calls the
-  kernel, and turns its errors into R errors.
+- `src/ehh_core.h` and `src/ehh_core.cpp`, the kernel: **pure C++17**
+  (standard library and OpenMP only, plus the bit-scan builtins of GCC and
+  Clang or the intrinsics of MSVC, with a portable fallback), with
+  everything described in section 2: the PBWT sweeps, the EHH curves, the
+  integrals, the parallelism. No Rcpp, no R headers, no bigstatsr, no R
+  `NA` constants.
+- `src/ehh_results.h` and `src/ehh_results.cpp`, the rules around the
+  kernel (below): also **pure C++17**, under the same rules (standard
+  library only).
+- `src/ehh_scan.cpp`: a thin Rcpp wrapper of the kernel (`ehh_scan_cpp()`,
+  called by `R/scan_single.R`, `R/scan_xp.R` and `R/scan_ihh12.R`). It
+  reads the parameters and the tasks from R lists, gets the address of the
+  memory-mapped matrix, allocates the output matrices (`NA_REAL` for the
+  values, 0 for the statuses), calls the kernel, and turns its errors into
+  R errors.
+- `src/ehh_results_rcpp.cpp`: the thin Rcpp wrappers of `ehh_results`
+  (`ehh_loci_cpp()`, `ehh_results_cpp()`, `ehh_standardise_cpp()`,
+  `ehh_status_labels_cpp()`), which convert R objects, allocate the output
+  columns and pass `NA_REAL` as the missing value.
 
 The interface of the kernel (`ehh_core.h`) is:
 
@@ -477,56 +493,78 @@ The interface of the kernel (`ehh_core.h`) is:
 - `ehh::run_scan()`: runs all the tasks, and returns 0 or the 1-based index
   of the first task where a missing genotype was found.
 
+The kernel only returns, for each core and direction, the integrals and a
+status code. Everything that both programs then do with them, and the
+choices that both make before calling it, is in `ehh_results` (documented
+in `ehh_results.h`), so that it is written once:
+
+- `ehh::Statistic` (`IHS`, `NSL`, `IHH12`, `XPEHH`, `XPNSL`) and its names;
+- the kernel's parameters of each statistic, `ehh::scan_params()`, from the
+  user's choices (`ehh::ScanOptions`): `stat` and `xp`, a cutoff of 0 for
+  nSL, `maf = 0` for XP-EHH and XP-nSL, and phased data without `alt` for
+  iHH12;
+- the loci used to build haplotypes and the cores, `ehh::locus_role()`,
+  from the allele counts (`ehh::minor_allele_freq()`): minor allele
+  frequency at least `maf` (unless `keep_low_freq`), and above 0 for a
+  core; for XP, all loci, with the cores segregating in the pooled sample;
+- the statuses of the loci, `ehh::LocusStatus`: the kernel's codes
+  (`ehh::ST_*`, tied to them by `static_assert`s), followed by
+  `LS_ZERO_IHH`; their labels, `ehh::locus_status_label()`, in code order
+  (R takes them from there); and `ehh::combine_status()`, the first reason
+  to skip a core, downstream first;
+- the output columns of each statistic, in order (`freq_columns()`,
+  `value_columns()`, `std_column()`, `detailed_columns()`), and the result
+  of a locus, `ehh::locus_result()`: from the values and statuses of its two
+  directions, its integrals, the log ratios of unphased data, the score
+  (`log10` ratios; `lr2` or `-lr0` for unphased data; `pop_a`, population
+  0, as the numerator for XP; the integral itself for iHH12), the
+  detailed values, and its status, with `zero_ihh` for a scanned locus
+  with an integral of zero (no such check for iHH12);
+- the standardisation, `ehh::standardise_by_freq()`: within frequency bins
+  (`ehh::frequency_bin()`, selscan's thresholds) for iHS and nSL,
+  genome-wide for the others (`ehh::standardised_in_bins()`), with the same
+  arithmetic as the R code it replaced, to the last bit (sums in double in
+  the order of the loci, two-pass mean and variance, squares rounded
+  before they are summed, and the test of a constant bin).
+
+These functions are serial, keep no state, and write the missing value
+given by the caller (`NA_REAL` in R, `NaN` in gensel). The R package uses
+them for each group: `ehh_results_cpp()` reads the results of the tasks of
+the group directly, without assembling matrices of all the loci, and
+returns the output columns (the status as codes, turned into labels in R);
+`standardise_by_freq()` checks its arguments in R and calls
+`ehh::standardise_by_freq()` (keeping one R behaviour in its wrapper:
+integer scores whose sums overflow an `int` give NA to their bin, as R's
+`rowsum()` did). What stays in R is what is genuinely R's: the checks of
+the arguments and their messages, the allele counts from tidypopgen, the
+check of missing genotypes and its message, the groups, the tasks, the
+tibbles and the `pop_a` and `pop_b` attributes. Likewise gensel keeps its
+VCF reading, options, outputs and logs.
+
 **gensel** (a standalone command line program that reads VCF files, in its
 own repository) includes tidygensel as a git submodule and compiles
-`src/ehh_core.cpp` from it, with its own build system and without any R
-dependency; the rest of `src/` (and the R package) is ignored by its build.
-gensel fills a `GenotypeMatrix` with the genotypes it has read (it uses the
-same one byte per genotype layout, and its own `ByteCode`), builds the tasks
-itself, allocates `out` (filled with `NaN`) and `status` (filled with 0),
-and calls `ehh::run_scan()`. gensel is written against `ehh_core.h`:
-adding members or helpers to it is fine, renaming or removing them breaks
-gensel. A change inside the kernel (sections 2.2 to 2.8: the sweeps, the
-curves, the integrals and selscan's rules) reaches gensel when its
-submodule is updated.
+`src/ehh_core.cpp` and `src/ehh_results.cpp` from it, with its own build
+system and without any R dependency; the rest of `src/` (and the R package)
+is ignored by its build. gensel fills a `GenotypeMatrix` with the genotypes
+it has read (it uses the same one byte per genotype layout, and its own
+`ByteCode`), builds the tasks itself, allocates `out` (filled with `NaN`)
+and `status` (filled with 0), and calls `ehh::run_scan()`. gensel is
+written against `ehh_core.h` and `ehh_results.h`: adding members or
+helpers to them is fine, renaming or removing them breaks gensel. A change
+to the kernel (sections 2.2 to 2.8: the sweeps, the curves, the integrals
+and selscan's rules) or to `ehh_results` reaches gensel when its submodule
+is updated. A new kernel status code needs a locus status and a label in
+`ehh_results.h`, whose `static_assert`s check the codes it knows.
 
-The kernel only returns, for each core and direction, the integrals and a
-status code. What the two programs do around it is written twice, in R in
-tidygensel and in C++ in gensel (`src/reader.cpp`, `src/scan.cpp`,
-`src/scores.cpp`, `src/options.cpp`), so a change to any of the following
-must be made on both sides:
-
-- the retained loci and the cores (section 1.3): `R/scan_single.R`,
-  `R/scan_xp.R`, `R/scan_ihh12.R` and `.minor_allele_freq()` in
-  `R/utils.R`; gensel's `reader.cpp` (retained loci, with
-  `ChromData::minor_allele_freq()`) and `scan.cpp` (cores);
-- the parameters fixed per statistic before calling the kernel: a cutoff of
-  0 for nSL (`loci_nsl()`; gensel's `options.cpp`), `maf = 0` for XP-EHH
-  and XP-nSL (`R/scan_xp.R`; `scan.cpp`), and phased data without `alt`
-  for iHH12 (`R/scan_ihh12.R`; `scan.cpp` and `options.cpp`);
-- the scores computed from the integrals of the two directions (the log
-  ratios, `lr2` or `-lr0` for unphased data, `pop_a` as population 0 and
-  numerator for XP) and the status `zero_ihh` of a scanned locus with an
-  integral of zero (no such check for iHH12): `.single_output()` in
-  `R/scan_single.R`, `R/scan_xp.R` and `R/scan_ihh12.R`; gensel's
-  `locus_result()` in `scores.cpp`;
-- the combination of the statuses of the two directions
-  (`.combine_status()` in `R/utils.R`; gensel's `combine_status()`), where
-  the status codes of the kernel are mapped to labels by position
-  (`.status_labels`; gensel's `LocusStatus`): a new status code in the
-  kernel needs a label on both sides, and gensel already uses code 5 for
-  `zero_ihh`;
-- the standardisation: `standardise_by_freq()` in `R/standardise.R`, and
-  gensel's function of the same name in `scores.cpp`.
-
-gensel's tests are what checks that the two agree: its regression tests
-compare its outputs with tidygensel's results, saved in its
-`tests/data/expected/` by `tests/data/make_expected.R` (run by hand),
-`tests/test_scores.cpp` compares its standardisation with values computed
-in R, and `tests/e2e/compare_tidygensel.R` (off by default:
-`-DGENSEL_E2E_TESTS=ON`) runs both programs and compares every locus.
-Whether these parts should move into the shared C++ code has not been
-decided.
+The defaults of the parameters are still written on both sides (in the
+arguments of the R functions and in gensel's options), as are the error
+messages. gensel's tests check that the two programs agree: its regression
+tests compare its outputs with tidygensel's results, saved in its
+`tests/data/expected/` by `tests/data/make_expected.R` (run by hand), and
+`tests/e2e/compare_tidygensel.R` (off by default: `-DGENSEL_E2E_TESTS=ON`)
+runs both programs and compares every locus. In tidygensel,
+`tests/testthat/test-results.R` compares the shared rules with the R code
+they replaced (kept there as a reference).
 
 ### 3.1 Benchmarking the kernel: code alignment
 
