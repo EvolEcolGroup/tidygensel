@@ -7,8 +7,8 @@
 selection (EHH, iHS, nSL, XP-EHH, XP-nSL and iHH12) on the `gen_tibble`
 objects of
 [tidypopgen](https://github.com/EvolEcolGroup/tidypopgen), for phased
-haplotypes and for unphased genotypes (multilocus genotypes, as in selscan
-2.0).
+haplotypes and, except iHH12, for unphased genotypes (multilocus genotypes,
+as in selscan 2.0).
 
 The statistics follow the definitions and conventions of
 [selscan](https://github.com/szpiech/selscan) (Szpiech & Hernandez 2014;

@@ -26,12 +26,13 @@ selection on `gen_tibble` objects from `tidypopgen`:
 For advice on how to choose statistics and parameters, prepare the data and
 interpret the results, see `vignette("good_practice")`.
 
-All statistics are available for phased haplotypes, and, following selscan
-2.0 (Szpiech 2024), for unphased genotypes. Their definitions follow selscan
-(Szpiech & Hernandez 2014), whose results they reproduce; Rahman, Smith &
-Szpiech (2026) give a comprehensive description of these statistics, of
-their normalisation and of downstream analyses, on which much of this
-package's documentation is based.
+All statistics are available for phased haplotypes, and all except iHH12
+(which has no unphased version) for unphased genotypes, following selscan
+2.0 (Szpiech 2024). Their definitions follow selscan (Szpiech & Hernandez
+2014), whose results they reproduce; Rahman, Smith & Szpiech (2026) give a
+comprehensive description of these statistics, of their normalisation and
+of downstream analyses, on which much of this package's documentation is
+based.
 
 ```{r}
 library(tidygensel)
