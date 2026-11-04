@@ -145,8 +145,10 @@
   pmin(n_alt, n_valid - n_alt) / n_valid
 }
 
-# maf must leave some loci: with maf = 0.5 no locus has a minor allele
-# frequency above it (all loci would silently be dropped)
+# maf must leave some loci: loci are kept when their minor allele frequency
+# is at least maf, so that with maf = 0.5 only loci with a minor allele
+# frequency of exactly 0.5 would be kept (almost all loci would silently be
+# dropped)
 .check_maf <- function(maf) {
   if (!is.numeric(maf) || length(maf) != 1 || is.na(maf) || maf < 0 ||
     maf >= 0.5) {
