@@ -43,6 +43,11 @@ test_that("n_cores and n_bins should be whole numbers", {
   # a huge number of threads used to abort R (as.integer() gave NA)
   expect_error(loci_ihs(x, n_cores = 1e10), "n_cores")
   expect_error(loci_xpehh(xg, n_cores = 1e10), "n_cores")
+  # two threads, also on machines with a single core (n_cores may not
+  # exceed getOption("bigstatsr.ncores.max"), by default the number of
+  # cores; oversubscribing threads does not change the results)
+  old <- options(bigstatsr.ncores.max = 2)
+  on.exit(options(old), add = TRUE)
   expect_s3_class(loci_ihs(x, n_cores = 2), "tbl_df")
 })
 

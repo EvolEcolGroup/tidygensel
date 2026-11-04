@@ -17,6 +17,11 @@ test_that("iHH12 matches the reference implementation", {
   # grouped and several chromosomes
   loci3 <- sim_loci(250, n_chrom = 2, seed = 73)
   x3 <- sim_phased_gt(H, loci3, pops = rep(c("a", "b"), each = 10))
+  # two threads, also on machines with a single core (n_cores may not
+  # exceed getOption("bigstatsr.ncores.max"), by default the number of
+  # cores; oversubscribing threads does not change the results)
+  old <- options(bigstatsr.ncores.max = 2)
+  on.exit(options(old), add = TRUE)
   res3 <- loci_ihh12(dplyr::group_by(x3, population), n_cores = 2)
   for (g in c("a", "b")) {
     hg <- if (g == "a") H[1:20, ] else H[21:40, ]

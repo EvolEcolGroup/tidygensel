@@ -130,6 +130,11 @@ test_that("scans are computed separately for each chromosome and group", {
   loci <- sim_loci(300, n_chrom = 3, seed = 42)
   pops <- rep(c("a", "b"), c(10, 20))
   x <- sim_phased_gt(H, loci, pops = pops)
+  # two threads, also on machines with a single core (n_cores may not
+  # exceed getOption("bigstatsr.ncores.max"), by default the number of
+  # cores; oversubscribing threads does not change the results)
+  old <- options(bigstatsr.ncores.max = 2)
+  on.exit(options(old), add = TRUE)
   res <- loci_ihs(dplyr::group_by(x, population), n_cores = 2)
   expect_identical(unique(res$group), c("a", "b"))
   for (g in c("a", "b")) {
