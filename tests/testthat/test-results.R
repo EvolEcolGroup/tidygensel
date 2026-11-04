@@ -5,7 +5,7 @@
 # the status label of each locus from the kernel's statuses of its two
 # directions
 combine_ref <- function(status, ok_values) {
-  labels <- c("not_core", "ok", "edge", "gap", "hets")
+  labels <- c("not_core", "ok", "edge", "gap", "hets", "too_few")
   down <- status[, 1]
   up <- status[, 2]
   out <- rep("not_core", length(down))
@@ -130,8 +130,8 @@ fake_results <- function(n, n_val, seed) {
   task_loci <- unname(lapply(task_loci, as.integer))
   res <- lapply(task_loci, function(li) {
     m <- length(li)
-    status <- matrix(sample(0:4, 2 * m, replace = TRUE,
-      prob = c(0.15, 0.6, 0.1, 0.1, 0.05)
+    status <- matrix(sample(0:5, 2 * m, replace = TRUE,
+      prob = c(0.15, 0.55, 0.1, 0.1, 0.05, 0.05)
     ), m, 2)
     status[sample(m, m %/% 4), ] <- 1L
     storage.mode(status) <- "integer"
@@ -193,7 +193,7 @@ test_that("results of the loci are computed as in selscan", {
       expect_identical(cols, expected)
     }
     # all the statuses occur
-    expect_true(all(c("not_core", "ok", "edge", "gap", "hets") %in%
+    expect_true(all(c("not_core", "ok", "edge", "gap", "hets", "too_few") %in%
       cols$status))
     if (stat != "ihh12") expect_true("zero_ihh" %in% cols$status)
   }
@@ -202,10 +202,10 @@ test_that("results of the loci are computed as in selscan", {
 test_that("statuses of the two directions are combined as in selscan", {
   expect_identical(
     ehh_status_labels_cpp(),
-    c("not_core", "ok", "edge", "gap", "hets", "zero_ihh")
+    c("not_core", "ok", "edge", "gap", "hets", "too_few", "zero_ihh")
   )
   # every pair of kernel statuses, with and without a zero integral
-  g <- expand.grid(down = 0:4, up = 0:4, zero = c(FALSE, TRUE))
+  g <- expand.grid(down = 0:5, up = 0:5, zero = c(FALSE, TRUE))
   n <- nrow(g)
   status <- cbind(g$down, g$up)
   storage.mode(status) <- "integer"

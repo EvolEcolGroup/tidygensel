@@ -111,7 +111,9 @@ selscan's example data). Distances, gaps and truncation are handled as for \code
 1). All loci are used to build haplotypes (there is no filter on allele
 frequency, as in selscan), and all loci that segregate in the two
 populations pooled together are used as cores. Loci can not have missing
-genotypes.
+genotypes. With unphased data, a population of a single individual has a
+single multilocus genotype, whose EHH (a fraction of pairs) is undefined:
+all cores then have status "too_few" (unless \code{alt = TRUE}).
 }
 \examples{
 x <- example_phased_gt()

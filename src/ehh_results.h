@@ -167,6 +167,11 @@ enum LocusStatus {
                              // EHH decayed
   LS_HETS = ST_HETS,         // unphased iHS and nSL: too many heterozygotes
                              // at the core
+  LS_TOO_FEW = ST_TOO_FEW,   // iHS, nSL: fewer than 2 (1 with alt)
+                             // haplotypes, or homozygous individuals, carry
+                             // the derived or the ancestral allele, so that
+                             // their EHH is undefined; XP: a population has
+                             // fewer than 2 (1) haplotypes (ehh_core.h)
   // (statuses given by combine_status() only, after the kernel's)
   LS_ZERO_IHH                // scanned, but an integral is zero, so there is
                              // no score (iHS, nSL, XP-EHH and XP-nSL; iHH12
@@ -174,7 +179,7 @@ enum LocusStatus {
 };
 
 // the last (largest) status code of the kernel
-constexpr int last_kernel_status = ST_HETS;
+constexpr int last_kernel_status = ST_TOO_FEW;
 // number of locus statuses (their codes are 0 to n_locus_status - 1)
 constexpr int n_locus_status = LS_ZERO_IHH + 1;
 
@@ -182,15 +187,15 @@ constexpr int n_locus_status = LS_ZERO_IHH + 1;
 // locus statuses tied to them; the others follow
 static_assert(int(ST_NOT_CORE) == 0 && int(ST_OK) == 1 &&
                 int(ST_EDGE) == 2 && int(ST_GAP) == 3 && int(ST_HETS) == 4 &&
-                int(ST_HETS) == last_kernel_status,
+                int(ST_TOO_FEW) == 5 && int(ST_TOO_FEW) == last_kernel_status,
               "the kernel's status codes must be 0 to last_kernel_status, "
               "each with a locus status");
 static_assert(int(LS_ZERO_IHH) == last_kernel_status + 1,
               "the statuses of combine_status() follow the kernel's");
 
 // Label of a locus status, as in the outputs: "not_core", "ok", "edge",
-// "gap", "hets", "zero_ihh" for codes 0 to n_locus_status - 1, in that
-// order; nullptr for any other value.
+// "gap", "hets", "too_few", "zero_ihh" for codes 0 to n_locus_status - 1,
+// in that order; nullptr for any other value.
 const char* locus_status_label(int status);
 
 // Status of a locus from the kernel's statuses of its two directions

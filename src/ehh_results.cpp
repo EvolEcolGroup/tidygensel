@@ -108,7 +108,7 @@ LocusRole locus_role(Statistic s, const double* n_alt, const double* n_valid,
 const char* locus_status_label(int status) {
   // in code order (LocusStatus)
   static const char* const labels[] = {
-    "not_core", "ok", "edge", "gap", "hets", "zero_ihh"};
+    "not_core", "ok", "edge", "gap", "hets", "too_few", "zero_ihh"};
   static_assert(sizeof(labels) / sizeof(labels[0]) == n_locus_status,
                 "one label per locus status");
   if (status < 0 || status >= n_locus_status) return nullptr;

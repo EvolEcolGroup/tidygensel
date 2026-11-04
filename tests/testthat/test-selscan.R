@@ -72,9 +72,20 @@ test_that("phased nSL matches selscan v2 exactly", {
 
 test_that("unphased nSL matches selscan v2", {
   res <- loci_nsl(pop_gt, phased = FALSE)
-  # v2 also skips cores without individuals homozygous for one of the alleles
   out <- fix$outputs$nsl_unphased_v2
-  expect_true(all(out$scored %in% which(res$status == "ok")))
+  # v2 skips the cores without individuals homozygous for one of the
+  # alleles, and scores those with a single one, whose EHH is undefined
+  # (DECISIONS.md, section 10): tidygensel skips both ("too_few")
+  scored <- which(res$status == "ok")
+  expect_true(all(scored %in% out$scored))
+  only_v2 <- setdiff(out$scored, scored)
+  expect_gt(length(only_v2), 0)
+  expect_true(all(res$status[only_v2] == "too_few"))
+  g <- tidypopgen::show_genotypes(pop_gt)
+  n_hom <- pmin(colSums(g == 2), colSums(g == 0))
+  expect_true(all(n_hom[only_v2] == 1))
+  # the other loci where v2 scores are the same
+  expect_identical(setdiff(out$scored, which(n_hom < 2)), scored)
   check_fixture(res, out, c("lr2", "lr0", "nsl"), same_set = FALSE)
 })
 

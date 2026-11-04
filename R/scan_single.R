@@ -48,6 +48,19 @@
 #' ihh_not0)`, and the score is `lr2` if `lr2 > lr0`, and `-lr0` otherwise.
 #' Cores where the frequency of heterozygotes is above `1 - maf` are skipped.
 #'
+#' **Too few haplotypes.** EHH is the fraction of the pairs of haplotypes
+#' (of a class: those carrying an allele at the core, or a genotype for
+#' unphased data) that are identical, which is undefined for a class with
+#' fewer than 2 members (Rahman et al. 2026, Eq. 1, 3 and 9). Unlike
+#' selscan, which sets EHH to 1 at the core and scores them, cores where
+#' fewer than 2 haplotypes carry the alternate or the reference allele
+#' (phased data), or where fewer than 2 individuals are homozygous for the
+#' alternate or the reference allele (unphased data, including cores where
+#' all individuals are heterozygous), are skipped with status "too_few".
+#' With `alt = TRUE`, where homozygosity is the sum of squared haplotype
+#' frequencies, a single member is enough. In small samples this can skip
+#' many unphased cores.
+#'
 #' @param .x a [`tidypopgen::gen_tibble`], possibly grouped by population (in
 #'   which case statistics are computed separately for each group).
 #' @param maf minimum minor allele frequency of core loci (and, unless
@@ -89,7 +102,10 @@
 #'   for loci with a score, and otherwise gives the reason why there is none:
 #'   "not_core" (not a core locus), "edge" (end of chromosome reached),
 #'   "gap" (gap larger than `max_gap`), "hets" (unphased data, too many
-#'   heterozygotes) or "zero_ihh" (an integral is zero).
+#'   heterozygotes), "too_few" (too few haplotypes, or homozygous
+#'   individuals, carry one of the alleles; see Details; for XP statistics,
+#'   a population of a single individual with unphased data) or "zero_ihh"
+#'   (an integral is zero).
 #' @references
 #' Voight BF, Kudaravalli S, Wen X, Pritchard JK (2006) A map of recent
 #' positive selection in the human genome. PLoS Biology 4: e72.

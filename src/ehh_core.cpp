@@ -920,7 +920,8 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     // 1 is absent if all individuals are homozygous 0, allele 0 if all are
     // homozygous 2); other cores are skipped, with status ST_NOT_CORE, as in
     // sweep_xp(). (An all-heterozygous unphased core carries both alleles:
-    // it has too many hets if maf > 0, below, and is scored if maf = 0.)
+    // it has too many hets if maf > 0, below, and too few homozygotes
+    // otherwise.)
     if (m[0] == M || m[p.phased ? 1 : 2] == M) continue;
     int* status = task.status + dir * n;
 
@@ -932,6 +933,13 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
         status[s] = ST_HETS;
         continue;
       }
+    }
+    // too few haplotypes (phased) or homozygous individuals (unphased)
+    // carrying the derived or the ancestral allele for their EHH to be
+    // defined: fewer than 2, or 1 with alt (see ST_TOO_FEW in ehh_core.h)
+    if (m[p.phased ? 1 : 2] < (p.alt ? 1 : 2) || m[0] < (p.alt ? 1 : 2)) {
+      status[s] = ST_TOO_FEW;
+      continue;
     }
 
     // the largest offset that can be needed
@@ -1056,6 +1064,11 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   }
   int m_pop[2] = {0, 0};
   for (int h = 0; h < M; h++) m_pop[hap_pop[h]]++;
+  // a population with fewer than 2 haplotypes (1 with alt), i.e. unphased
+  // data from a single individual: its EHH is not defined, and every core
+  // gets ST_TOO_FEW (see ehh_core.h)
+  const bool too_few = m_pop[0] < (p.alt ? 1 : 2) ||
+                       m_pop[1] < (p.alt ? 1 : 2);
 
   XpEdges edges(M);
   std::vector<XpEdge> stack(M + 2);
@@ -1089,6 +1102,10 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
       // heterozygous) are not cores, although both alleles are present
       const int* n_al = pb.cnt;
       if (n_al[0] == M || n_al[1] == M || n_al[2] == M) continue;
+    }
+    if (too_few) {
+      task.status[dir * n + s] = ST_TOO_FEW;
+      continue;
     }
 
     int q = r;

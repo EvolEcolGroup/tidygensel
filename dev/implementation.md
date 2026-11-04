@@ -275,6 +275,22 @@ section 2.6.
   cap (section 2.6), and `ehh12_steps()` runs only for the cores that are
   scored.
 
+**Cores with too few haplotypes** (`ST_TOO_FEW`, status `too_few`). EHH is
+a fraction of the pairs of haplotypes of a class, undefined for a class
+with fewer than 2 members (Rahman et al. 2026, Eq. 1 and 3); selscan scores
+such cores anyway, as it sets EHH to 1 at the core. tidygensel skips them,
+decided from the block sizes of the PBWT at the core (`Pbwt::cnt`), before
+any curve is built: for iHS and nSL, a core where fewer than `k` haplotypes
+(phased) or homozygous individuals (unphased: Eq. 9 needs both homozygous
+classes) carry the derived or the ancestral allele, with `k = 2`, or 1 with
+`alt` (the sum of squared frequencies is defined for one haplotype). The
+order of the checks at a core is: both alleles present (else status 0),
+then, for unphased data, too many heterozygotes (`ST_HETS`, so that an
+all-heterozygous core gets it when `maf > 0`), then too few. For XP, a
+population with fewer than `k` haplotypes (unphased data from a single
+individual) makes every core `ST_TOO_FEW`. iHH12 uses all the haplotypes
+and is not affected. See `DECISIONS.md`, section 10.
+
 ### 2.5 selscan's rules, applied to step functions
 
 selscan integrates step by step; tidygensel computes the same quantities
@@ -509,9 +525,10 @@ in `ehh_results.h`), so that it is written once:
   core; for XP, all loci, with the cores segregating in the pooled sample;
 - the statuses of the loci, `ehh::LocusStatus`: the kernel's codes
   (`ehh::ST_*`, tied to them by `static_assert`s), followed by
-  `LS_ZERO_IHH`; their labels, `ehh::locus_status_label()`, in code order
-  (R takes them from there); and `ehh::combine_status()`, the first reason
-  to skip a core, downstream first;
+  `LS_ZERO_IHH` (0 `not_core`, 1 `ok`, 2 `edge`, 3 `gap`, 4 `hets`, 5
+  `too_few`, 6 `zero_ihh`); their labels, `ehh::locus_status_label()`, in
+  code order (R takes them from there); and `ehh::combine_status()`, the
+  first reason to skip a core, downstream first;
 - the output columns of each statistic, in order (`freq_columns()`,
   `value_columns()`, `std_column()`, `detailed_columns()`), and the result
   of a locus, `ehh::locus_result()`: from the values and statuses of its two

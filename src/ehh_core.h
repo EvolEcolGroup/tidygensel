@@ -31,16 +31,43 @@ namespace ehh {
 // cores that segregate, see "Core loci" below; the other loci keep the
 // caller's value, 0). The codes run from 0 without gaps: ehh_results.h
 // gives each a locus status and a label, so a new code must be added there
-// too (its static_asserts check the codes it knows).
+// too (its static_asserts check the codes it knows). A core skipped in one
+// direction for a reason decided at the core itself (ST_HETS, ST_TOO_FEW)
+// is skipped in both.
 enum ScanStatus {
   ST_NOT_CORE = 0, // not a core, or a core that does not segregate
   ST_OK = 1,       // scored: the values of this direction are written
   ST_EDGE = 2, // reached the end of the chromosome before EHH decayed (and
                // trunc_ok is false)
   ST_GAP = 3,  // reached a gap larger than max_gap before EHH decayed
-  ST_HETS = 4  // unphased iHS and nSL only: too many heterozygotes at the
+  ST_HETS = 4, // unphased iHS and nSL only: too many heterozygotes at the
                // core (a fraction above 1 - maf)
+  ST_TOO_FEW = 5 // a class of haplotypes used by the statistic has too few
+                 // members for its EHH to be defined (see below)
 };
+
+// ST_TOO_FEW. EHH is the fraction of the pairs of haplotypes of a class
+// that are identical (Rahman, Smith & Szpiech 2026, Eq. 1 and 3: a sum over
+// haplotypes of C(n_h, 2) / C(n_c, 2)), which is undefined for a class with
+// fewer than 2 members (C(n_c, 2) = 0). selscan (v2.0 and v3) still scores
+// such cores, because it sets EHH to 1 at the core. tidygensel skips them
+// (Andrea Manica's decision, 4 November 2026). Let k = 2, or k = 1 with
+// alt (the sum of squared haplotype frequencies is defined for a single
+// haplotype). A core gets ST_TOO_FEW in both directions:
+// - phased iHS and nSL: if fewer than k haplotypes carry the derived, or
+//   the ancestral, allele (so, without alt, a singleton);
+// - unphased iHS and nSL (Eq. 9 needs both homozygous classes, through
+//   iHS2 = log(iHH2 / ciHH2) and iHS0 = log(iHH0 / ciHH0)): if fewer than k
+//   individuals are homozygous for the derived, or for the ancestral,
+//   allele, including all-heterozygous cores. (The complements of the
+//   homozygous classes, used by ciHH, then have at least k members too.)
+//   The rule of ST_HETS comes first: at maf > 0 an all-heterozygous core
+//   gets ST_HETS;
+// - XP-EHH and XP-nSL: every core, if a population has fewer than k
+//   haplotypes (unphased data from a single individual);
+// - iHH12 is not affected: its classes are all the haplotypes of the
+//   sample (at least 2 for any individual).
+// Cores without both alleles keep status 0, as below.
 
 // Parameters shared by all tasks of a scan. validate_tasks() refuses
 // (VAL_PARAMS) a cutoff outside [0, 1], a gap_scale that is not > 0, a NaN
@@ -114,7 +141,7 @@ struct ScanTask {
 //   task (unphased: not all individuals homozygous for the same allele). An
 //   all-heterozygous unphased core carries both alleles: it gets ST_HETS
 //   if maf > 0 (as any core where the fraction of heterozygotes is above
-//   1 - maf), and is scored if maf = 0;
+//   1 - maf), and ST_TOO_FEW if maf = 0 (it has no homozygous individual);
 // - XP-EHH, XP-nSL: the core must segregate in the pooled sample of the two
 //   populations: phased, both alleles present; unphased, at least two
 //   genotypes present (so an all-heterozygous core is skipped).

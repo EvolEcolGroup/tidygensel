@@ -68,10 +68,17 @@ fixtures in `tests/testthat/fixtures/selscan.rds`, built by the scripts in
 | nSL phased | **5374/5374 identical** | 430/5374 identical (cor 0.997), same loci |
 | XP-EHH phased | **12737/12737 identical** (v2 also scores 35 pooled-monomorphic cores) | **12737/12737 identical, same loci** |
 | XP-nSL phased | **12737/12737 identical** (+35 as above) | **12737/12737 identical, same loci** |
-| iHS unphased | not comparable (bug in v2.0.0, see below) | 2200/5372 identical (cor 0.88) |
-| nSL unphased | **3446/3446 identical** (v2 skips 2000 more cores, see below) | 3224/5409 identical (cor 0.97) |
+| iHS unphased | not comparable (bug in v2.0.0, see below) | 2200/5372 identical (cor 0.88) (*) |
+| nSL unphased | **3446/3446 identical** (v2 skips 2000 more cores, see below) (*) | 3224/5409 identical (cor 0.97) (*) |
 | XP-EHH unphased | **12831/12831 identical** (+35) | 1833/5051 identical; v3 skips most cores |
 | XP-nSL unphased | **12831/12831 identical** (+35) | 1365/5051 identical; v3 skips most cores |
+
+(*) Before the `too_few` rule (section 10). Since then tidygensel scores
+2200 unphased iHS and 2181 unphased nSL cores of this example, instead of
+5546 and 5445: v2 scores 1309 (iHS) and 1265 (nSL) more, all with a single
+individual homozygous for one of the alleles, and v3 3172 and 3248 more,
+with none or one; the values are the same as before where both score
+(`test-selscan.R`).
 
 So tidygensel reproduces selscan exactly wherever selscan's two versions do
 not contradict each other or have a bug. The differences are:
@@ -111,8 +118,9 @@ tidygensel does:
   counts). This only matters when the sample size makes MAF exactly equal
   to maf (e.g. 50 of 1000 haplotypes).
 - v3 skips phased cores with minor allele count 1 (v2 computes them; with the
-  default `maf = 0.05` this only matters with fewer than 20 haplotypes):
-  tidygensel follows v2.
+  default `maf = 0.05` this only matters with at most 20 haplotypes):
+  tidygensel followed v2, and now skips them too (`too_few`, section 10),
+  unless `alt = TRUE`.
 - XP-EHH/XP-nSL: both versions use all loci to build haplotypes (no MAF
   filter); v2 also reports pooled-monomorphic loci as cores, v3 does not.
   tidygensel follows v3. Note that monomorphic loci are *not* neutral for
@@ -124,10 +132,11 @@ tidygensel does:
   the v2.0.3 source). tidygensel follows v2.0.3.
 - **Unphased cores without one homozygous class**: v2 skips them (a
   monomorphic check in the upstream loop that lacks the `!unphased` guard of
-  the downstream loop: it looks accidental); v3 computes them, and so does
+  the downstream loop: it looks accidental); v3 computes them, and so did
   tidygensel (the score is then driven by the other homozygote). With small
-  samples this is many cores (2000 of 5445 in the example). **[needs you:
-  maybe require >= 2 individuals in each homozygous class?]**
+  samples this is many cores (2000 of 5445 in the example). **Decided**
+  (section 10): tidygensel now requires at least 2 individuals in each
+  homozygous class (1 with `alt`), and skips the others as `too_few`.
 - **XP statistics from VCF input in v3.0.1** (found while testing the
   benchmark): with `--vcf`/`--vcf-ref`, v3.0.1 drops loci whose pooled allele
   count is exactly half (logging "duplicate positions", although there are
@@ -238,7 +247,8 @@ status.
   (defaults to the two groups if there are exactly two).
 - All return one row per locus of the gen_tibble (in `show_loci()` order), with
   NA for loci without a score and a `status` column giving the reason
-  (`not_core`, `edge`, `gap`, `hets`, `zero_ihh`), plus unstandardised and
+  (`not_core`, `edge`, `gap`, `hets`, `too_few`, `zero_ihh`), plus
+  unstandardised and
   standardised scores. Standardisation (`standardise_by_freq()`) follows
   selscan's `norm` (100 frequency bins, sample variance, bins with < 20 loci
   give NA; genome-wide for XP) and is done across all chromosomes in the
@@ -305,7 +315,8 @@ or minor): `show_haplotypes()` with character
 indices gives NA row names; `standardise_by_freq()` with a huge `n_bins`
 allocates a few doubles per bin (above `.Machine$integer.max` it is
 refused); `ehh_decay()` reports EHH 0 (not 1) at the
-focal locus for a category with a single haplotype; distinct double group
+focal locus for a category with a single haplotype (since section 10, NA,
+"undefined", would be more consistent; not changed); distinct double group
 keys could collide when converted to character.
 
 ## 7. iHH12 and the selscan manual
@@ -389,3 +400,78 @@ validated (lengths, row and column indices, `pop`), the error flag of a task
 is an atomic (both sweeps and all the chunks of a sweep may set it), and
 exceptions raised inside the OpenMP region (e.g. `std::bad_alloc`) are
 caught there and rethrown afterwards instead of terminating the program.
+
+## 10. Cores with too few haplotypes (`too_few`)
+
+**Decision** (Andrea, 4 November 2026): skip every iHS and nSL core where a
+class of haplotypes used by the statistic has fewer than 2 members (fewer
+than 1 with `alt = TRUE`), with a new status, `too_few`.
+
+**Why.** EHH is the fraction of the pairs of haplotypes of a class that are
+identical (Rahman, Smith & Szpiech 2026, Eq. 1 for the whole sample, Eq. 3
+for the haplotypes carrying core allele `c`):
+
+    EHH_c(x_i) = sum over h in H_c(x_i) of C(n_h, 2) / C(n_c, 2),
+
+which is undefined when `C(n_c, 2) = 0`, i.e. `n_c < 2`. Unphased iHS and
+nSL (Eq. 9) need both homozygous classes, through `iHS2 = log(iHH2 /
+ciHH2)` and `iHS0 = log(iHH0 / ciHH0)`. selscan still scores such cores,
+because it sets EHH to 1 at the core: a class with a single haplotype then
+gets an integral of half the first interval, and its score means nothing.
+With `alt = TRUE`, homozygosity is the sum of squared frequencies, which is
+defined (equal to 1) for a single haplotype, so the threshold is 1.
+
+**The rule** (`ST_TOO_FEW = 5` in `src/ehh_core.h`, label `too_few`, code 5;
+`zero_ihh` becomes code 6; `dev/implementation.md`, section 2.4):
+
+- phased iHS and nSL: fewer than 2 haplotypes carry the derived, or the
+  ancestral, allele (a singleton; never with `alt`, since a core carries
+  both alleles);
+- unphased iHS and nSL: fewer than 2 individuals are homozygous for the
+  derived, or for the ancestral, allele, including all-heterozygous cores
+  (the complements used by ciHH then have enough members too). The rule of
+  `hets` comes first, so an all-heterozygous core is `hets` when `maf > 0`,
+  and `too_few` when `maf = 0`, with or without `alt` (it used to be scored);
+- XP-EHH and XP-nSL: if a population has fewer than 2 haplotypes (unphased
+  data from a single individual), every core. These cores used to be
+  `zero_ihh` (the EHH of a single "haplotype" was 0), or scored with `alt`;
+  tidygensel gives no other message (only empty groups are an error);
+- iHH12 uses all the haplotypes of the sample: not affected;
+- cores without both alleles keep status `not_core`, as before.
+
+**Difference from selscan.** v2.0 scores all these cores, except the
+unphased cores without any homozygous individual of an allele (an
+apparently accidental check, section 2); v3.0.1 scores the unphased ones,
+and skips the phased cores with minor allele count 1 (section 2). On
+selscan's example data (default parameters), phased results are unchanged,
+and 3360 of the 5574 unphased iHS and nSL cores are now `too_few`.
+
+**How many cores change.** Cores that were `ok` and are now `too_few`, in
+population `a` of the benchmark datasets (tiny: 50 individuals, 30,000
+loci; M: 250 individuals, 30,000 loci), out of the cores scored before;
+nothing else changes, except the standardised scores of the bins that lost
+loci (and a few cores that were `edge`, now `too_few`):
+
+| dataset | statistic | maf 0.05 phased | maf 0.05 unphased | maf 0 phased | maf 0 unphased |
+|---------|-----------|-----------------|-------------------|--------------|----------------|
+| tiny | iHS | 0 of 11277 | 5943 of 11605 (51%) | 3308 of 18919 (17%) | 13574 of 19241 (71%) |
+| tiny | nSL | 0 of 11283 | 5832 of 11427 (51%) | 3288 of 19075 (17%) | 13465 of 19102 (70%) |
+| M | iHS | 0 of 10981 | 2103 of 11243 (19%) | 3065 of 23472 (13%) | 14689 of 23969 (61%) |
+| M | nSL | 0 of 10978 | 2045 of 10988 (19%) | 3054 of 23799 (13%) | 14570 of 23799 (61%) |
+
+So the rule matters little for phased data at the default `maf` (a
+singleton is a core only with at most 20 haplotypes), but a lot for
+unphased data from small samples, where a locus with a minor allele
+frequency of 0.1 has on average `n * 0.01` homozygotes for it.
+
+**Checks.** The kernel's outputs were compared with those of the previous
+kernel (659aed4) with `benchmarks/kernel/` on 34 captured scans of tiny and
+M (default parameters, `maf = 0`, `alt`, `keep_low_freq`, groups, at 1
+thread and chunked at 3 and 4 threads): every difference is at a core that
+is now `ST_TOO_FEW` in both directions (with NaN values), and was `ok` or
+`edge` before. The differential fuzzer gave the same on 440,000 random
+cases (20,000 under AddressSanitizer and UndefinedBehaviorSanitizer):
+51,206 cases differ, only at such cores (or, in a task stopped by a missing
+genotype, in the one direction that was swept), and none otherwise. The R
+reference implementation (`helper-reference.R`) applies the same rule, so
+the reference comparisons hold, and `test-too_few.R` checks each case.

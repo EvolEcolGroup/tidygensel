@@ -108,6 +108,10 @@ ref_single <- function(H, pos, gpos, phased, stat = "ihs", maf = 0.05,
   n_val <- if (phased) 2 else 4
   vals <- matrix(NA_real_, length(freq_all), n_val)
   status <- rep("not_core", length(freq_all))
+  # EHH (C(n_h, 2) / C(n_c, 2)) is undefined for a class with fewer than 2
+  # members (1 with alt): such cores are skipped ("too_few"; selscan scores
+  # them, as it sets EHH to 1 at the core)
+  k_min <- if (alt) 1 else 2
   for (ci in which(flt$core)) {
     a <- Hk[, ci]
     if (phased) {
@@ -115,11 +119,20 @@ ref_single <- function(H, pos, gpos, phased, stat = "ihs", maf = 0.05,
         status[keep[ci]] <- "mono"
         next
       }
+      if (sum(a == 1) < k_min || sum(a == 0) < k_min) {
+        status[keep[ci]] <- "too_few"
+        next
+      }
       sets <- list(a == 1, a == 0)
       freeze <- c(TRUE, TRUE)
     } else {
       if (mean(a == 1) > 1 - maf) {
         status[keep[ci]] <- "hets"
+        next
+      }
+      # (both homozygous classes are needed, Rahman et al. 2026, Eq. 9)
+      if (sum(a == 2) < k_min || sum(a == 0) < k_min) {
+        status[keep[ci]] <- "too_few"
         next
       }
       sets <- list(a == 2, a == 0, a != 2, a != 0)
@@ -169,7 +182,14 @@ ref_xp <- function(Ha, Hb, pos, gpos, phased, stat = "xpehh", cutoff = 0.05,
   vals <- matrix(NA_real_, ncol(H), 2)
   status <- rep("not_core", ncol(H))
   sets <- list(in_a, !in_a, rep(TRUE, nrow(H)))
+  # a population with fewer than 2 haplotypes (1 with alt) has no EHH:
+  # every core is skipped ("too_few")
+  too_few <- min(nrow(Ha), nrow(Hb)) < if (alt) 1 else 2
   for (ci in which(is_core)) {
+    if (too_few) {
+      status[keep[ci]] <- "too_few"
+      next
+    }
     grp <- Hk[, ci] + 1L
     start <- vapply(sets, function(s) ref_homozygosity(grp, s, alt), 0)
     tot <- c(0, 0, 0)

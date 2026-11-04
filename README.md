@@ -77,16 +77,23 @@ score the same loci:
 
 | statistic | phased | unphased |
 |-----------|--------|----------|
-| iHS | selscan v3.0.1, same loci; v2.0.0, same loci, except for the values at exact ties between EHH and the cutoff (56 of 4782 loci) | the rules of selscan v2.0.3, checked against the R implementation below rather than a selscan binary (v2.0.0 had a bug, fixed in v2.0.3) |
-| nSL | selscan v2.0.0, same loci | selscan v2.0.0, which skips about 2000 more cores (those without individuals homozygous for one of the alleles) |
+| iHS | selscan v3.0.1, same loci; v2.0.0, same loci, except for the values at exact ties between EHH and the cutoff (56 of 4782 loci) | the rules of selscan v2.0.3, checked against the R implementation below rather than a selscan binary (v2.0.0 had a bug, fixed in v2.0.3), except that `tidygensel` skips the cores with fewer than 2 individuals homozygous for one of the alleles (see below) |
+| nSL | selscan v2.0.0, same loci | selscan v2.0.0 at the 2181 loci both score; v2.0.0 also scores 1265 cores with a single individual homozygous for one of the alleles, which `tidygensel` skips (see below) |
 | XP-EHH | selscan v3.0.1, same loci; v2.0.0, which also scores 35 cores that are monomorphic in the pooled sample | selscan v2.0.0, which also scores these 35 cores |
 | XP-nSL | as XP-EHH | as XP-EHH |
 | iHH12 | selscan v3.0.1, same loci (v2.0.0 scores the same loci, but its values cover only one direction, a bug fixed in v2.0.3) | (not defined) |
 
 selscan v3.0.1 gives different results for phased nSL (it stops
 integrating at the EHH cutoff, which nSL does not have) and for unphased
-data. These differences between selscan versions, and the choices made,
-are discussed in `DECISIONS.md`. In addition, a slow but transparent,
+data. Unlike selscan, `tidygensel` does not score a core where fewer than 2
+haplotypes (phased data), or fewer than 2 individuals homozygous for an
+allele (unphased data), carry the derived or the ancestral allele (status
+`too_few`): EHH, a fraction of pairs of haplotypes, is undefined for fewer
+than 2 (selscan sets EHH to 1 at the core). With the default `maf = 0.05`
+this only affects phased data with at most 20 haplotypes, but many
+unphased cores in small samples: 3360 of the 5574 unphased cores of the
+example (25 individuals). These differences between selscan versions, and
+the choices made, are discussed in `DECISIONS.md`. In addition, a slow but transparent,
 independent R implementation of selscan's rules (in the tests) agrees with
 `tidygensel` to 1e-10 over a range of parameters.
 

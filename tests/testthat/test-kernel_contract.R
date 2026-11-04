@@ -85,16 +85,32 @@ test_that("cores that do not segregate are skipped, with status 0", {
     expect_true(all(is.na(all_cores[[1]]$values[mono, ])), label = label)
     # the other loci do not depend on them
     expect_identical(all_cores, poly_cores, label = label)
-    # (and are scored, or have too many hets: the test is not vacuous)
-    scored <- setdiff(poly, if (!case$phased) het)
+    # (and are scored, have too many hets, or have too few haplotypes or
+    # homozygous individuals of an allele, i.e. fewer than 2, for
+    # single-population iHS and nSL: the test is not vacuous)
+    few <- integer(0)
+    if (!isTRUE(case$xp) && case$stat != 2L) {
+      G <- haps_to_genotypes(H)
+      few <- if (case$phased) {
+        which(colSums(H == 1L) < 2 | colSums(H == 0L) < 2)
+      } else {
+        which(colSums(G == 2L) < 2 | colSums(G == 0L) < 2)
+      }
+      few <- setdiff(intersect(few, poly), if (!case$phased) het)
+      expect_gt(length(few), 0)
+      expect_true(all(st[few, ] == 5L), label = label)
+    }
+    scored <- setdiff(poly, c(if (!case$phased) het, few))
     expect_true(all(st[scored, ] == 1L), label = label)
   }
 })
 
 test_that("all-heterozygous unphased cores follow the rule of hets", {
   # both alleles are present: a single-population core with too many hets
-  # when maf > 0 (as in selscan 2.0) and scored when maf = 0; for XP, the
-  # pooled sample does not segregate (one genotype), so it is not a core
+  # when maf > 0 (as in selscan 2.0) and, without homozygous individuals,
+  # too few of them when maf = 0, even with alt (selscan 2.0 scores it); for
+  # XP, the pooled sample does not segregate (one genotype), so it is not a
+  # core
   n_loci <- 30
   H <- sim_haplotypes(20, n_loci, seed = 32)
   het <- 12
@@ -104,12 +120,14 @@ test_that("all-heterozygous unphased cores follow the rule of hets", {
   for (stat in 0:1) {
     res <- contract_run(x, task, contract_params(stat, phased = FALSE))
     expect_identical(res[[1]]$status[het, ], c(4L, 4L))
-    res <- contract_run(x, task, contract_params(stat,
-      phased = FALSE,
-      maf = 0
-    ))
-    expect_identical(res[[1]]$status[het, ], c(1L, 1L))
-    expect_true(all(is.finite(res[[1]]$values[het, ])))
+    for (alt in c(FALSE, TRUE)) {
+      res <- contract_run(x, task, contract_params(stat,
+        phased = FALSE,
+        maf = 0, alt = alt
+      ))
+      expect_identical(res[[1]]$status[het, ], c(5L, 5L))
+      expect_true(all(is.na(res[[1]]$values[het, ])))
+    }
     task_xp <- list(contract_task(x, TRUE, pop = rep(0:1, each = 5)))
     res <- contract_run(x, task_xp, contract_params(stat,
       phased = FALSE,

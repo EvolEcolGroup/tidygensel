@@ -189,10 +189,12 @@ test_that("max_extend <= 0 always allows one step from the core", {
   # selscan checks max_extend after each step, so that with max_extend <= 0
   # (the whole chromosome) and a chromosome spanning 0 bp, the extension
   # still takes one step (or reaches the edge)
+  # (every core carries each allele on 2 haplotypes: a singleton would be
+  # skipped, as too few haplotypes carry it)
   H <- matrix(c(
     0, 1, 1, 0, 1,
     1, 1, 0, 0, 1,
-    0, 0, 1, 1, 0,
+    0, 0, 0, 1, 0,
     1, 0, 1, 1, 0
   ), nrow = 4, byrow = TRUE)
   # chromosome 1: a single locus (spanning 0 bp); chromosome 2: two loci 1 bp
@@ -240,7 +242,8 @@ test_that("nothing is integrated when the cutoff is at least the EHH at the core
     for (trunc_ok in c(FALSE, TRUE)) {
       args <- list(cutoff = 1, trunc_ok = trunc_ok)
       res <- expect_single_matches_ref(H, loci, phased, "ihs", args)
-      expect_true(all(res$status %in% c("not_core", "zero_ihh", "hets")))
+      expect_true(all(res$status %in%
+        c("not_core", "zero_ihh", "hets", "too_few")))
       expect_true(any(res$status == "zero_ihh"))
       expect_xp_matches_ref(H, loci, 5, phased, "xpehh", args)
     }
