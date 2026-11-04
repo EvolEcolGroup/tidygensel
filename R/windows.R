@@ -88,12 +88,17 @@ windows_extreme_scores <- function(scores, score = NULL, two_sided = NULL,
   .check_number(n_quantiles, "n_quantiles", 1)
   .check_number(min_loci, "min_loci", 1)
   if ("group" %in% names(scores)) {
+    # rows of each group, found with match() so that a group whose key is NA
+    # (as in the scans of a gen_tibble grouped by a column with NAs) is a
+    # group of its own (`scores$group == g` selected rows of NAs)
     groups <- unique(scores$group)
-    out <- lapply(groups, function(g) {
-      w <- .score_windows(scores[scores$group == g, ], score, two_sided,
+    group_id <- match(scores$group, groups)
+    rows <- unname(split(seq_along(group_id), group_id))
+    out <- lapply(seq_along(groups), function(k) {
+      w <- .score_windows(scores[rows[[k]], ], score, two_sided,
         window_size, crit, n_quantiles, min_loci
       )
-      tibble::add_column(w, group = g, .before = 1)
+      tibble::add_column(w, group = groups[k], .before = 1)
     })
     return(dplyr::bind_rows(out))
   }
