@@ -29,7 +29,9 @@ namespace ehh {
 
 // status of a core locus in one direction (the kernel writes it only at the
 // cores that segregate, see "Core loci" below; the other loci keep the
-// caller's value, 0)
+// caller's value, 0). The codes run from 0 without gaps: ehh_results.h
+// gives each a locus status and a label, so a new code must be added there
+// too (its static_asserts check the codes it knows).
 enum ScanStatus {
   ST_NOT_CORE = 0, // not a core, or a core that does not segregate
   ST_OK = 1,       // scored: the values of this direction are written

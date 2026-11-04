@@ -10,6 +10,28 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// ehh_status_labels_cpp
+CharacterVector ehh_status_labels_cpp();
+RcppExport SEXP _tidygensel_ehh_status_labels_cpp() {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    rcpp_result_gen = Rcpp::wrap(ehh_status_labels_cpp());
+    return rcpp_result_gen;
+END_RCPP
+}
+// ehh_combine_status_cpp
+IntegerVector ehh_combine_status_cpp(IntegerMatrix status, LogicalVector values_ok);
+RcppExport SEXP _tidygensel_ehh_combine_status_cpp(SEXP statusSEXP, SEXP values_okSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< IntegerMatrix >::type status(statusSEXP);
+    Rcpp::traits::input_parameter< LogicalVector >::type values_ok(values_okSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_combine_status_cpp(status, values_ok));
+    return rcpp_result_gen;
+END_RCPP
+}
 // ehh_scan_cpp
 List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased, IntegerVector lut_unphased, List params, int n_cores);
 RcppExport SEXP _tidygensel_ehh_scan_cpp(SEXP BMSEXP, SEXP tasksSEXP, SEXP lut_phasedSEXP, SEXP lut_unphasedSEXP, SEXP paramsSEXP, SEXP n_coresSEXP) {
@@ -28,6 +50,8 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_tidygensel_ehh_status_labels_cpp", (DL_FUNC) &_tidygensel_ehh_status_labels_cpp, 0},
+    {"_tidygensel_ehh_combine_status_cpp", (DL_FUNC) &_tidygensel_ehh_combine_status_cpp, 2},
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 6},
     {NULL, NULL, 0}
 };

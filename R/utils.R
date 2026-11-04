@@ -164,22 +164,15 @@
   invisible(x)
 }
 
-# labels of the status codes returned by the C++ code
-.status_labels <- c("not_core", "ok", "edge", "gap", "hets")
+# labels of locus status codes (ehh::LocusStatus, in src/ehh_results.h)
+.status_label <- function(code) {
+  ehh_status_labels_cpp()[code + 1L]
+}
 
 # combine the status of the two directions into a single label
+# (ehh::combine_status())
 .combine_status <- function(status, ok_values) {
-  down <- status[, 1]
-  up <- status[, 2]
-  out <- rep("not_core", length(down))
-  core <- down != 0 | up != 0
-  # report the first reason to skip (downstream first, as in selscan)
-  reason <- rep(1L, length(down))
-  reason[up > 1] <- up[up > 1]
-  reason[down > 1] <- down[down > 1]
-  out[core] <- .status_labels[reason[core] + 1]
-  out[core & out == "ok" & !ok_values] <- "zero_ihh"
-  out
+  .status_label(ehh_combine_status_cpp(status, ok_values))
 }
 
 # split the retained loci by chromosome into tasks for the C++ code
