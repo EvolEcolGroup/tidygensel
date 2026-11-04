@@ -160,6 +160,18 @@ for the non-bug differences (edge order, MAC = 1, nSL cutoff) would be small.
   implemented); normalising against neutral simulations (`--log`,
   `--log-input`) is recommended: not yet implemented (would be a `reference`
   argument to `standardise_by_freq()`).
+- XP standardisation follows the paper's definition (Eq. 15: mean and
+  standard deviation of the raw scores "across the genome"), over all loci
+  with a score. selscan's `norm --xpehh`/`--xpnsl` (v1.3 to v3.0.1) does not:
+  it reuses its frequency bins with a single bin and the test
+  `freq1 < 1.0`, so that the loci where population A carries only the
+  derived allele (`freq1 == 1`) are left out of the mean and variance, and
+  are printed with the normalised value of the previous locus (the variable
+  is not updated). tidygensel includes them, as the paper defines (Andrea's
+  decision, 4 November 2026). On selscan's example data (example2, 12,772
+  loci, 44 with `freq1 == 1`) this changes the standardised values by up to
+  0.0077, and 2 loci cross |z| = 2. iHH12 is not affected: its cores are
+  polymorphic, so their frequency is below 1.
 - Window outliers (`--bp-win`) are implemented as `windows_extreme_scores()`;
   I fixed three quirks of selscan's version (last window dropped,
   off-by-one in the bins, all-zero bins flagged as top 1%), documented in

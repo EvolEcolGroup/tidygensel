@@ -13,9 +13,14 @@
 #' two populations pooled together decays to `cutoff`, giving `ihh_a` and
 #' `ihh_b` (`sl_a` and `sl_b` for XP-nSL). The unstandardised score is
 #' `log10(ihh_a / ihh_b)`, so that positive values suggest selection in
-#' `pop_a`. Scores are standardised genome-wide (across all loci with a
-#' score), as done by selscan's `norm`, in the `xpehh_std` (or `xpnsl_std`)
-#' column. Distances, gaps and truncation are handled as for [loci_ihs()]
+#' `pop_a`. Scores are standardised genome-wide, with the mean and standard
+#' deviation of the unstandardised scores of all loci with a score (Rahman
+#' et al. 2026, Eq. 15), in the `xpehh_std` (or `xpnsl_std`) column. This
+#' includes the loci where `pop_a` carries only the derived allele
+#' (`freq_a = 1`), which selscan's `norm --xpehh` and `--xpnsl` leave out,
+#' as a side effect of using a single frequency bin `[0, 1)`: the standardised
+#' scores can therefore differ slightly from selscan's (by up to 0.008 on
+#' selscan's example data). Distances, gaps and truncation are handled as for [loci_ihs()]
 #' (iHS for XP-EHH, nSL for XP-nSL, where each locus counts as a distance of
 #' 1). All loci are used to build haplotypes (there is no filter on allele
 #' frequency, as in selscan), and all loci that segregate in the two
