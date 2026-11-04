@@ -48,6 +48,19 @@
 #' ihh_not0)`, and the score is `lr2` if `lr2 > lr0`, and `-lr0` otherwise.
 #' Cores where the frequency of heterozygotes is above `1 - maf` are skipped.
 #'
+#' **Too few haplotypes.** EHH is the fraction of the pairs of haplotypes
+#' (of a class: those carrying an allele at the core, or a genotype for
+#' unphased data) that are identical, which is undefined for a class with
+#' fewer than 2 members (Rahman et al. 2026, Eq. 1, 3 and 9). Unlike
+#' selscan, which sets EHH to 1 at the core and scores them, cores where
+#' fewer than 2 haplotypes carry the alternate or the reference allele
+#' (phased data), or where fewer than 2 individuals are homozygous for the
+#' alternate or the reference allele (unphased data, including cores where
+#' all individuals are heterozygous), are skipped with status "too_few".
+#' With `alt = TRUE`, where homozygosity is the sum of squared haplotype
+#' frequencies, a single member is enough. In small samples this can skip
+#' many unphased cores.
+#'
 #' @param .x a [`tidypopgen::gen_tibble`], possibly grouped by population (in
 #'   which case statistics are computed separately for each group).
 #' @param maf minimum minor allele frequency of core loci (and, unless
@@ -85,11 +98,16 @@
 #'   `position`, `freq` (frequency of the alternate allele), the integrated
 #'   EHH (`ihh1` and `ihh0` for iHS on phased data, `sl1` and `sl0` for nSL;
 #'   see Details for unphased data), the unstandardised (`ihs`, `nsl`) and
-#'   standardised (`ihs_std`, `nsl_std`) scores, and `status`, which is "ok"
+#'   standardised (`ihs_std`, `nsl_std`) scores, and `status`, a factor
+#'   (with the levels "not_core", "ok", "edge", "gap", "hets", "too_few" and
+#'   "zero_ihh", in this order, for every statistic), which is "ok"
 #'   for loci with a score, and otherwise gives the reason why there is none:
 #'   "not_core" (not a core locus), "edge" (end of chromosome reached),
 #'   "gap" (gap larger than `max_gap`), "hets" (unphased data, too many
-#'   heterozygotes) or "zero_ihh" (an integral is zero).
+#'   heterozygotes), "too_few" (too few haplotypes, or homozygous
+#'   individuals, carry one of the alleles; see Details; for XP statistics,
+#'   a population of a single individual with unphased data) or "zero_ihh"
+#'   (an integral is zero).
 #' @references
 #' Voight BF, Kudaravalli S, Wen X, Pritchard JK (2006) A map of recent
 #' positive selection in the human genome. PLoS Biology 4: e72.
@@ -165,10 +183,12 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   rows_list <- .group_rows(.x)
   counts <- .allele_counts(.x, n_cores)
 
+  # (the fixed settings of each statistic, e.g. the cutoff of 0 of nSL, are
+  # applied by ehh::scan_params(), in src/ehh_results.cpp)
   params <- list(
-    stat = if (stat == "ihs") 0L else 1L, phased = phased,
+    stat = stat, phased = phased,
     cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
-    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = maf, xp = FALSE,
+    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = maf,
     min_chunk = .min_chunk()
   )
 
@@ -181,13 +201,14 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
     freq <- counts$n_alt[, k] / n_valid
     n_missing <- 2 * length(rows_list[[k]]) - n_valid
     freqs[[k]] <- freq
-    maf_obs <- .minor_allele_freq(counts$n_alt[, k], n_valid)
-    if (keep_low_freq) {
-      retained <- rep(TRUE, nrow(loci))
-    } else {
-      # as selscan (v3, and its manual), remove loci with MAF below maf
-      retained <- !is.na(maf_obs) & maf_obs >= maf
-    }
+    # the loci used to build haplotypes (as selscan v3, and its manual: not
+    # those with a minor allele frequency below maf, unless keep_low_freq)
+    # and the cores: ehh::locus_role(), in src/ehh_results.cpp
+    role <- ehh_loci_cpp(stat, counts$n_alt, counts$n_valid,
+      cols = k,
+      maf = maf, keep_low_freq = keep_low_freq
+    )
+    retained <- role$retained
     if (any(n_missing[retained] > 0)) {
       grp <- names(rows_list)[k]
       stop(sum(n_missing[retained] > 0), " of the loci used ",
@@ -198,93 +219,46 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
         call. = FALSE
       )
     }
-    is_core <- retained & !is.na(maf_obs) & maf_obs > 0 & maf_obs >= maf
-    grp_tasks <- .chromosome_tasks(loci, retained, is_core, gpos,
+    grp_tasks <- .chromosome_tasks(loci, retained, role$is_core, gpos,
       rows = rows_list[[k]]
     )
     tasks <- c(tasks, grp_tasks)
     task_group <- c(task_group, rep(k, length(grp_tasks)))
   }
+  # (objects that are no longer needed are removed as soon as possible, to
+  # limit the peak memory with many groups: see .collect_groups())
+  rm(counts)
 
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
     n_cores = n_cores
   )
+  # (only the loci of the tasks are needed from now on)
+  task_loci <- lapply(tasks, `[[`, "loci_index")
+  rm(tasks)
 
-  # assemble the results for each group
-  out <- vector("list", length(rows_list))
-  n_val <- if (phased) 2L else 4L
-  for (k in seq_along(rows_list)) {
-    vals <- matrix(NA_real_, nrow(loci), 2 * n_val)
-    status <- matrix(0L, nrow(loci), 2)
-    for (i in which(task_group == k)) {
-      li <- tasks[[i]]$loci_index
-      vals[li, ] <- res[[i]]$values
-      status[li, ] <- res[[i]]$status
-    }
-    out[[k]] <- .single_output(loci, freqs[[k]], vals, status,
+  # the output of each group (scores, statuses and standardisation:
+  # .scan_output()), which then frees (in this frame, with <<-) the results
+  # of its tasks and its frequencies
+  group_output <- function(k) {
+    idx <- which(task_group == k)
+    freq <- freqs[[k]]
+    freqs[k] <<- list(NULL)
+    out <- .scan_output(loci, res[idx], task_loci[idx],
       stat = stat,
-      phased = phased, n_bins = n_bins, detailed = detailed
+      phased = phased, freqs = list(freq), n_bins = n_bins,
+      detailed = detailed
     )
+    res[idx] <<- list(NULL)
+    out
   }
-  .bind_groups(out, names(rows_list), dplyr::is_grouped_df(.x))
+  .collect_groups(group_output, names(rows_list), dplyr::is_grouped_df(.x),
+    loci
+  )
 }
 
-# build the output tibble of a single population scan
-.single_output <- function(loci, freq, vals, status, stat, phased, n_bins,
-                           detailed) {
-  ok <- status[, 1] == 1L & status[, 2] == 1L
-  n_val <- ncol(vals) / 2
-  down <- vals[, seq_len(n_val), drop = FALSE]
-  up <- vals[, n_val + seq_len(n_val), drop = FALSE]
-  tot <- down + up
-  tot[!ok, ] <- NA
-  prefix <- if (stat == "ihs") "ihh" else "sl"
-  out <- tibble::tibble(
-    name = loci$name,
-    chromosome = loci$chromosome,
-    position = loci$position,
-    freq = freq
-  )
-  if (phased) {
-    nonzero <- ok & tot[, 1] > 0 & tot[, 2] > 0
-    score <- .log_ratio(tot[, 1], tot[, 2], nonzero)
-    out[[paste0(prefix, "1")]] <- tot[, 1]
-    out[[paste0(prefix, "0")]] <- tot[, 2]
-    comp_names <- paste0(prefix, c("1", "0"))
-  } else {
-    nonzero <- ok & tot[, 1] > 0 & tot[, 2] > 0 & tot[, 3] > 0 & tot[, 4] > 0
-    lr2 <- .log_ratio(tot[, 1], tot[, 3], nonzero)
-    lr0 <- .log_ratio(tot[, 2], tot[, 4], nonzero)
-    # lr2 if lr2 > lr0, -lr0 otherwise (NA if either is NA)
-    score <- -lr0
-    gt <- which(lr2 > lr0)
-    score[gt] <- lr2[gt]
-    out[[paste0(prefix, "2")]] <- tot[, 1]
-    out[[paste0(prefix, "0")]] <- tot[, 2]
-    out[[paste0(prefix, "_not2")]] <- tot[, 3]
-    out[[paste0(prefix, "_not0")]] <- tot[, 4]
-    out$lr2 <- lr2
-    out$lr0 <- lr0
-    comp_names <- paste0(prefix, c("2", "0", "_not2", "_not0"))
-  }
-  out[[stat]] <- score
-  out[[paste0(stat, "_std")]] <- standardise_by_freq(score, freq,
-    n_bins = n_bins
-  )
-  out$status <- .combine_status(status, ok_values = nonzero | !ok)
-  if (detailed) {
-    down[!ok, ] <- NA
-    up[!ok, ] <- NA
-    for (j in seq_len(n_val)) {
-      out[[paste0(comp_names[j], "_down")]] <- down[, j]
-      out[[paste0(comp_names[j], "_up")]] <- up[, j]
-    }
-  }
-  out
-}
-
-# bind the results of each group (adding a group column if grouped)
+# bind the results of each group (adding a group column if grouped; see
+# also .collect_groups() for outputs with one row per locus)
 .bind_groups <- function(out, groups, grouped) {
   if (!grouped) {
     return(out[[1]])

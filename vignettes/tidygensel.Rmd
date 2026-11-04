@@ -26,12 +26,13 @@ selection on `gen_tibble` objects from `tidypopgen`:
 For advice on how to choose statistics and parameters, prepare the data and
 interpret the results, see `vignette("good_practice")`.
 
-All statistics are available for phased haplotypes, and, following selscan
-2.0 (Szpiech 2024), for unphased genotypes. Their definitions follow selscan
-(Szpiech & Hernandez 2014), whose results they reproduce; Rahman, Smith &
-Szpiech (2026) give a comprehensive description of these statistics, of
-their normalisation and of downstream analyses, on which much of this
-package's documentation is based.
+All statistics are available for phased haplotypes, and all except iHH12
+(which has no unphased version) for unphased genotypes, following selscan
+2.0 (Szpiech 2024). Their definitions follow selscan (Szpiech & Hernandez
+2014), whose results they reproduce; Rahman, Smith & Szpiech (2026) give a
+comprehensive description of these statistics, of their normalisation and
+of downstream analyses, on which much of this package's documentation is
+based.
 
 ```{r}
 library(tidygensel)
@@ -82,7 +83,7 @@ decay <- ehh_decay(x_grouped, locus = "Locus1000", window = 50000)
 head(decay)
 ```
 
-```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE)}
+```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("tidyr", quietly = TRUE)}
 library(ggplot2)
 decay_long <- tidyr::pivot_longer(decay, c(ehh1, ehh0),
   names_to = "allele", values_to = "EHH"
@@ -106,7 +107,7 @@ ihs
 table(ihs$group, ihs$status)
 ```
 
-Loci with a minor allele frequency of 5% or less are not used (`maf`), and
+Loci with a minor allele frequency below 5% are not used (`maf`), and
 the extension of a core stops when EHH decays below `cutoff` for both
 alleles, or after `max_extend` bp. A core is skipped if its extension reaches
 the end of the chromosome before stopping (unless `trunc_ok = TRUE`), or a gap
@@ -123,6 +124,7 @@ summary(nsl$nsl_std)
 ```
 
 ```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE)}
+library(ggplot2)
 ggplot(ihs[ihs$status == "ok", ], aes(position / 1e6, abs(ihs_std))) +
   geom_point(size = 0.5) +
   facet_wrap(~group, ncol = 1) +
@@ -174,8 +176,7 @@ positional Burrows-Wheeler transform (Durbin 2014), which keeps the
 haplotypes sorted so that, at each core, the length of the shared haplotype
 of every pair is known. EHH is then a step function of the distance from the
 core, which is integrated exactly with selscan's rules. Genotypes are read
-directly from the file backed matrix, so that memory use does not depend on
-the number of loci.
+directly from the file backed matrix, and are never copied into memory.
 
 ## References
 

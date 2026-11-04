@@ -13,20 +13,30 @@
 #' two populations pooled together decays to `cutoff`, giving `ihh_a` and
 #' `ihh_b` (`sl_a` and `sl_b` for XP-nSL). The unstandardised score is
 #' `log10(ihh_a / ihh_b)`, so that positive values suggest selection in
-#' `pop_a`. Scores are standardised genome-wide (across all loci with a
-#' score), as done by selscan's `norm`, in the `xpehh_std` (or `xpnsl_std`)
-#' column. Distances, gaps and truncation are handled as for [loci_ihs()]
+#' `pop_a`. Scores are standardised genome-wide, with the mean and standard
+#' deviation of the unstandardised scores of all loci with a score (Rahman
+#' et al. 2026, Eq. 15), in the `xpehh_std` (or `xpnsl_std`) column. This
+#' includes the loci where `pop_a` carries only the derived allele
+#' (`freq_a = 1`), which selscan's `norm --xpehh` and `--xpnsl` leave out,
+#' as a side effect of using a single frequency bin `[0, 1)`: the standardised
+#' scores can therefore differ slightly from selscan's (by up to 0.008 on
+#' selscan's example data). Distances, gaps and truncation are handled as for [loci_ihs()]
 #' (iHS for XP-EHH, nSL for XP-nSL, where each locus counts as a distance of
 #' 1). All loci are used to build haplotypes (there is no filter on allele
 #' frequency, as in selscan), and all loci that segregate in the two
 #' populations pooled together are used as cores. Loci can not have missing
-#' genotypes.
+#' genotypes. With unphased data, a population of a single individual has a
+#' single multilocus genotype, whose EHH (a fraction of pairs) is undefined:
+#' all cores then have status "too_few" (unless `alt = TRUE`).
 #'
 #' @param .x a [`tidypopgen::gen_tibble`] grouped by population.
-#' @param pop_a the name of the group of interest.
-#' @param pop_b the name of the reference group. If `pop_a` and `pop_b` are
-#'   both `NULL` and `.x` has exactly two groups, the first is used as
-#'   `pop_a` and the second as `pop_b`.
+#' @param pop_a the name of the group of interest: its value in the grouping
+#'   column, compared as a character string, as in the `group` column of
+#'   [loci_ihs()]. `NA` is the group of the individuals whose value is `NA`
+#'   (which `dplyr::group_by()` keeps as a group of its own).
+#' @param pop_b the name of the reference group (as for `pop_a`). If `pop_a`
+#'   and `pop_b` are both `NULL` and `.x` has exactly two groups, the first
+#'   is used as `pop_a` and the second as `pop_b`.
 #' @param cutoff value of the EHH of the two populations pooled together at
 #'   which the extension stops (for both XP-EHH and XP-nSL).
 #' @param max_extend maximum extension from the core, in bp for XP-EHH
@@ -125,16 +135,19 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   }
   pop_a <- as.character(pop_a)
   pop_b <- as.character(pop_b)
-  if (!all(c(pop_a, pop_b) %in% names(rows_all))) {
+  # groups are found with match(), as their keys can be NA (a grouping
+  # column with NAs) or "", which can not be used to index by name
+  ab <- match(c(pop_a, pop_b), names(rows_all))
+  if (anyNA(ab)) {
     stop("`pop_a` and `pop_b` should be groups of `.x` (",
       paste(names(rows_all), collapse = ", "), ")",
       call. = FALSE
     )
   }
-  if (pop_a == pop_b) {
+  if (ab[1] == ab[2]) {
     stop("`pop_a` and `pop_b` should be different groups", call. = FALSE)
   }
-  rows_list <- rows_all[c(pop_a, pop_b)]
+  rows_list <- rows_all[ab]
   # (empty groups exist with group_by(.drop = FALSE) and unused levels)
   empty <- lengths(rows_list) == 0
   if (any(empty)) {
@@ -148,20 +161,35 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   .check_loci_order(.x, genetic_dist = stat == "xpehh" && map == "genetic")
   gpos <- if (stat == "xpehh") .map_positions(loci, map) else loci$position
 
-  counts <- .allele_counts(.x, n_cores)
-  ab <- match(c(pop_a, pop_b), names(rows_all))
-  n_alt <- counts$n_alt[, ab, drop = FALSE]
-  n_valid <- counts$n_valid[, ab, drop = FALSE]
+  if (length(rows_all) > 2) {
+    # only count the alleles of the two populations (the counts of all the
+    # groups take 16 bytes per locus and group), in the gen_tibble of their
+    # individuals grouped as pop_a then pop_b
+    idx <- dplyr::group_rows(.x)[ab]
+    two <- dplyr::ungroup(.x)[c(idx[[1]], idx[[2]]), ]
+    two <- dplyr::group_by(two, .tidygensel_pop = rep(1:2, lengths(idx)))
+    counts <- .allele_counts(two, n_cores)
+    rm(two)
+    count_cols <- 1:2
+  } else {
+    counts <- .allele_counts(.x, n_cores)
+    count_cols <- ab
+  }
+  n_alt <- counts$n_alt[, count_cols, drop = FALSE]
+  n_valid <- counts$n_valid[, count_cols, drop = FALSE]
+  rm(counts)
   freq <- list(n_alt[, 1] / n_valid[, 1], n_alt[, 2] / n_valid[, 2])
   # as in selscan, all loci are used to build haplotypes (loci that are
   # monomorphic in the pooled sample do not split haplotypes, but they
   # change the trapezoids of the integral), but only loci that segregate in
-  # the pooled sample are cores
-  pooled_alt <- n_alt[, 1] + n_alt[, 2]
-  pooled_valid <- n_valid[, 1] + n_valid[, 2]
-  is_core <- pooled_alt > 0 & pooled_alt < pooled_valid
-  retained <- rep(TRUE, nrow(loci))
-  n_missing <- 2 * sum(lengths(rows_list)) - pooled_valid
+  # the pooled sample are cores: ehh::locus_role(), in src/ehh_results.cpp
+  role <- ehh_loci_cpp(stat, n_alt, n_valid,
+    cols = 1:2, maf = 0,
+    keep_low_freq = FALSE
+  )
+  retained <- role$retained
+  is_core <- role$is_core
+  n_missing <- 2 * sum(lengths(rows_list)) - (n_valid[, 1] + n_valid[, 2])
   if (any(n_missing > 0)) {
     stop(sum(n_missing > 0), " loci have missing ",
       "genotypes; EHH-based statistics require complete data (remove loci ",
@@ -170,49 +198,32 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
       call. = FALSE
     )
   }
+  rm(n_alt, n_valid, role, n_missing)
   rows <- c(rows_list[[1]], rows_list[[2]])
   pop <- rep(c(0L, 1L), lengths(rows_list))
   tasks <- .chromosome_tasks(loci, retained,
     is_core = is_core, gpos = gpos,
     rows = rows, pop = pop
   )
+  # (XP statistics have no maf: ehh::scan_params())
   params <- list(
-    stat = if (stat == "xpehh") 0L else 1L, phased = phased,
+    stat = stat, phased = phased,
     cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
-    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = 0, xp = TRUE,
+    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt,
     min_chunk = .min_chunk()
   )
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
     n_cores = n_cores
   )
-  vals <- matrix(NA_real_, nrow(loci), 4)
-  status <- matrix(0L, nrow(loci), 2)
-  for (i in seq_along(tasks)) {
-    li <- tasks[[i]]$loci_index
-    vals[li, ] <- res[[i]]$values
-    status[li, ] <- res[[i]]$status
-  }
-  ok <- status[, 1] == 1L & status[, 2] == 1L
-  ihh_a <- vals[, 1] + vals[, 3]
-  ihh_b <- vals[, 2] + vals[, 4]
-  ihh_a[!ok] <- NA_real_
-  ihh_b[!ok] <- NA_real_
-  nonzero <- ok & ihh_a > 0 & ihh_b > 0
-  score <- .log_ratio(ihh_a, ihh_b, nonzero)
-  prefix <- if (stat == "xpehh") "ihh" else "sl"
-  out <- tibble::tibble(
-    name = loci$name,
-    chromosome = loci$chromosome,
-    position = loci$position,
-    freq_a = freq[[1]],
-    freq_b = freq[[2]]
+  task_loci <- lapply(tasks, `[[`, "loci_index")
+  rm(tasks)
+  # scores, statuses and standardisation (genome-wide)
+  out <- .scan_output(loci, res, task_loci,
+    stat = stat, phased = phased,
+    freqs = freq
   )
-  out[[paste0(prefix, "_a")]] <- ihh_a
-  out[[paste0(prefix, "_b")]] <- ihh_b
-  out[[stat]] <- score
-  out[[paste0(stat, "_std")]] <- standardise_by_freq(score, n_bins = 1)
-  out$status <- .combine_status(status, ok_values = nonzero | !ok)
+  rm(res)
   attr(out, "pop_a") <- pop_a
   attr(out, "pop_b") <- pop_b
   out

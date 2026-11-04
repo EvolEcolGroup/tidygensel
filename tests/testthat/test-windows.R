@@ -65,3 +65,37 @@ test_that("top windows are ranked within bins of number of loci", {
   expect_identical(unique(wg$group), c("a", "b"))
   expect_equal(wg$top_high[wg$group == "b"], w2$top_high)
 })
+
+test_that("a group whose key is NA is windowed as a group of its own", {
+  set.seed(4)
+  pos <- rep((0:59) * 1000, each = 10) + 1:10
+  s1 <- tibble::tibble(chromosome = 1, position = pos, nsl_std = rnorm(600))
+  s2 <- tibble::tibble(chromosome = 1, position = pos, nsl_std = rnorm(600))
+  # as returned by the scans of a gen_tibble grouped by a column with NAs
+  sg <- dplyr::bind_rows(
+    tibble::add_column(s1, group = "b", .before = 1),
+    tibble::add_column(s2, group = NA_character_, .before = 1)
+  )
+  # this used to fail for every group ("'from' must be a finite number")
+  wg <- windows_extreme_scores(sg, window_size = 1000, min_loci = 5)
+  expect_identical(wg$group, rep(c("b", NA), each = 60))
+  w1 <- windows_extreme_scores(s1, window_size = 1000, min_loci = 5)
+  w2 <- windows_extreme_scores(s2, window_size = 1000, min_loci = 5)
+  expect_identical(wg[seq_len(60), -1], w1)
+  expect_identical(wg[60 + seq_len(60), -1], w2)
+  # and from a scan
+  H <- sim_haplotypes(40, 150, seed = 27)
+  x <- sim_phased_gt(H, sim_loci(150, seed = 28),
+    pops = rep(c("a", NA), each = 10)
+  )
+  nsl <- loci_nsl(dplyr::group_by(x, population))
+  w <- windows_extreme_scores(nsl, window_size = 1e5, min_loci = 2)
+  for (g in list("a", NA)) {
+    expect_identical(
+      w[w$group %in% g, -1],
+      windows_extreme_scores(nsl[nsl$group %in% g, -1],
+        window_size = 1e5, min_loci = 2
+      )
+    )
+  }
+})

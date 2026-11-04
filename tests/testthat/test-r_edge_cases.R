@@ -43,6 +43,11 @@ test_that("n_cores and n_bins should be whole numbers", {
   # a huge number of threads used to abort R (as.integer() gave NA)
   expect_error(loci_ihs(x, n_cores = 1e10), "n_cores")
   expect_error(loci_xpehh(xg, n_cores = 1e10), "n_cores")
+  # two threads, also on machines with a single core (n_cores may not
+  # exceed getOption("bigstatsr.ncores.max"), by default the number of
+  # cores; oversubscribing threads does not change the results)
+  old <- options(bigstatsr.ncores.max = 2)
+  on.exit(options(old), add = TRUE)
   expect_s3_class(loci_ihs(x, n_cores = 2), "tbl_df")
 })
 
@@ -195,7 +200,7 @@ test_that("unphased XP cores must have more than one genotype", {
     population
   )
   res <- loci_xpehh(xg, "a", "b", phased = FALSE)
-  expect_identical(res$status[30], "not_core")
+  expect_identical(as.character(res$status[30]), "not_core")
   # but it is a core for phased data (both alleles in the pooled sample)
   expect_false(loci_xpehh(xg, "a", "b")$status[30] == "not_core")
 })
@@ -211,7 +216,7 @@ test_that("loci with a minor allele frequency equal to maf are kept", {
   # selscan v3 and its manual only remove MAF < maf
   expect_false(res$status[40] == "not_core")
   expect_true(res$status[40] %in% c("ok", "edge", "gap"))
-  expect_identical(loci_ihs(x, maf = 0.051)$status[40], "not_core")
+  expect_identical(as.character(loci_ihs(x, maf = 0.051)$status[40]), "not_core")
 })
 
 test_that("map = \"physical\" uses positions in Mb, as selscan's --pmap", {
@@ -223,4 +228,70 @@ test_that("map = \"physical\" uses positions in Mb, as selscan's --pmap", {
   x_mb <- sim_phased_gt(H, loci_mb)
   # the integrals used to be in bp (1e6 times selscan's)
   expect_equal(loci_ihs(x, map = "physical")$ihh1, loci_ihs(x_mb)$ihh1)
+})
+
+test_that("XP populations can be groups whose key is NA or \"\"", {
+  H <- sim_haplotypes(60, 80, seed = 29)
+  loci <- sim_loci(80, seed = 30)
+  xp_groups <- function(pops, H) {
+    dplyr::group_by(sim_phased_gt(H, loci, pops = pops), population)
+  }
+  # the same individuals, with ordinary keys
+  xg_z <- xp_groups(rep(c("a", "z", "b"), each = 10), H)
+  # two populations can be selected when another group is NA
+  xg_na <- xp_groups(rep(c("a", NA, "b"), each = 10), H)
+  expect_identical(loci_xpehh(xg_na, "a", "b"), loci_xpehh(xg_z, "a", "b"))
+  # NA selects the group whose key is NA (this used to fail with "missing
+  # value where TRUE/FALSE needed")
+  res <- loci_xpnsl(xg_na, NA, "b")
+  expect_identical(attr(res, "pop_a"), NA_character_)
+  ref <- loci_xpnsl(xg_z, "z", "b")
+  attr(ref, "pop_a") <- NA_character_
+  expect_identical(res, ref)
+  # and is used by default if one of two groups is NA (sorted last)
+  res <- loci_xpehh(xp_groups(rep(c(NA, "b"), each = 10), H[21:60, ]))
+  expect_identical(attr(res, "pop_b"), NA_character_)
+  ref <- loci_xpehh(xg_z, "b", "z")
+  attr(ref, "pop_b") <- NA_character_
+  expect_identical(res, ref)
+  # a group whose key is "" could not be selected ("has no individuals")
+  xg_e <- xp_groups(rep(c("a", "", "b"), each = 10), H)
+  res <- loci_xpehh(xg_e, "b", "")
+  ref <- loci_xpehh(xg_z, "b", "z")
+  attr(ref, "pop_b") <- ""
+  expect_identical(res, ref)
+  expect_error(loci_xpehh(xg_na, NA, NA), "should be different groups")
+  expect_error(loci_xpehh(xg_z, NA, "b"), "should be groups of `.x`")
+  expect_error(loci_xpehh(xg_z, "", "b"), "should be groups of `.x`")
+})
+
+test_that("grouped scans are the outputs of the groups bound together", {
+  # the outputs of the groups are bound one column at a time (to limit the
+  # peak memory with many groups), which must give what binding the output
+  # of each group with dplyr::bind_rows() gave
+  H <- sim_haplotypes(84, 160, seed = 31)
+  loci <- sim_loci(160, n_chrom = 2, seed = 32)
+  pops <- rep(c("f", "b", NA, "", "d", "a"), each = 7)
+  x <- sim_phased_gt(H, loci, pops = pops)
+  xg <- dplyr::group_by(x, population)
+  keys <- as.character(dplyr::group_keys(xg)$population)
+  scans <- list(
+    function(x) loci_ihs(x, detailed = TRUE, n_bins = 5),
+    function(x) loci_nsl(x, phased = FALSE, keep_low_freq = TRUE),
+    function(x) loci_ihh12(x, trunc_ok = TRUE)
+  )
+  for (f in scans) {
+    ref <- dplyr::bind_rows(lapply(keys, function(g) {
+      tibble::add_column(f(x[x$population %in% g, ]), group = g, .before = 1)
+    }))
+    expect_identical(f(xg), ref)
+  }
+  # XP scans only count the alleles of the two populations (with more than
+  # two groups): the same as with only their individuals
+  x2 <- dplyr::group_by(x[x$population %in% c("d", NA), ], population)
+  expect_identical(loci_xpnsl(xg, "d", NA), loci_xpnsl(x2, "d", NA))
+  expect_identical(
+    loci_xpehh(xg, NA, "d", phased = FALSE),
+    loci_xpehh(x2, NA, "d", phased = FALSE)
+  )
 })

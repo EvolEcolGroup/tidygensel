@@ -84,6 +84,28 @@ edge_ref_xp <- function(Ha, Hb, loci, phased, stat, args) {
   out
 }
 
+# reference iHH12 over several chromosomes
+edge_ref_ihh12 <- function(H, loci, args) {
+  gpos <- if (identical(args$map, "physical")) {
+    loci$position / 1e6
+  } else {
+    loci$genetic_dist
+  }
+  args$map <- NULL
+  out <- list(
+    ihh12 = rep(NA_real_, nrow(loci)),
+    status = rep("not_core", nrow(loci))
+  )
+  for (ch in unique(loci$chromosome)) {
+    i <- which(loci$chromosome == ch)
+    r <- do.call(ref_ihh12, c(list(H[, i, drop = FALSE], loci$position[i],
+      gpos[i]), args))
+    out$ihh12[i] <- r$ihh12
+    out$status[i] <- r$status
+  }
+  out
+}
+
 # compare loci_ihs()/loci_nsl() on haplotypes H with the reference
 expect_single_matches_ref <- function(H, loci, phased, stat, args = list(),
                                       pops = NULL, group = NULL, x = NULL) {
@@ -99,7 +121,7 @@ expect_single_matches_ref <- function(H, loci, phased, stat, args = list(),
   Hg <- H[rows, , drop = FALSE]
   if (!phased) Hg <- haps_to_genotypes(Hg)
   ref <- edge_ref_single(Hg, loci, phased, stat, args)
-  expect_identical(res$status, ref$status)
+  expect_identical(as.character(res$status), ref$status)
   prefix <- if (stat == "ihs") "ihh" else "sl"
   cols <- if (phased) {
     paste0(prefix, c("1", "0"))
@@ -133,7 +155,7 @@ expect_xp_matches_ref <- function(H, loci, n_a, phased, stat, args = list(),
     hb <- haps_to_genotypes(hb)
   }
   ref <- edge_ref_xp(ha, hb, loci, phased, stat, args)
-  expect_identical(res$status, ref$status)
+  expect_identical(as.character(res$status), ref$status)
   prefix <- if (stat == "xpehh") "ihh" else "sl"
   ok <- res$status == "ok"
   expect_equal(res[[paste0(prefix, "_a")]][ok], ref$vals[ok, 1],
@@ -145,14 +167,34 @@ expect_xp_matches_ref <- function(H, loci, n_a, phased, stat, args = list(),
   invisible(res)
 }
 
+# compare loci_ihh12() with the reference (on the haplotypes of `group`)
+expect_ihh12_matches_edge_ref <- function(H, loci, args = list(), pops = NULL,
+                                          group = NULL, x = NULL) {
+  if (is.null(x)) x <- edge_gt(H, loci, pops = pops)
+  rows <- seq_len(nrow(H))
+  if (!is.null(group)) {
+    x <- dplyr::group_by(x, population)
+    rows <- which(rep(pops, each = 2) == group)
+  }
+  res <- do.call(loci_ihh12, c(list(x), args))
+  if (!is.null(group)) res <- res[res$group == group, ]
+  ref <- edge_ref_ihh12(H[rows, , drop = FALSE], loci, args)
+  expect_identical(as.character(res$status), ref$status)
+  ok <- res$status == "ok"
+  expect_equal(res$ihh12[ok], ref$ihh12[ok], tolerance = 1e-10)
+  invisible(res)
+}
+
 test_that("max_extend <= 0 always allows one step from the core", {
   # selscan checks max_extend after each step, so that with max_extend <= 0
   # (the whole chromosome) and a chromosome spanning 0 bp, the extension
   # still takes one step (or reaches the edge)
+  # (every core carries each allele on 2 haplotypes: a singleton would be
+  # skipped, as too few haplotypes carry it)
   H <- matrix(c(
     0, 1, 1, 0, 1,
     1, 1, 0, 0, 1,
-    0, 0, 1, 1, 0,
+    0, 0, 0, 1, 0,
     1, 0, 1, 1, 0
   ), nrow = 4, byrow = TRUE)
   # chromosome 1: a single locus (spanning 0 bp); chromosome 2: two loci 1 bp
@@ -163,7 +205,7 @@ test_that("max_extend <= 0 always allows one step from the core", {
   for (me in c(0, -1)) {
     args <- list(maf = 0, max_extend = me, cutoff = 0.5)
     res <- expect_single_matches_ref(H, loci, TRUE, "ihs", args)
-    expect_identical(res$status[1], "edge")
+    expect_identical(as.character(res$status[1]), "edge")
     args$trunc_ok <- TRUE
     res <- expect_single_matches_ref(H, loci, TRUE, "ihs", args)
     expect_gt(res$ihh1[3], 0)
@@ -200,10 +242,27 @@ test_that("nothing is integrated when the cutoff is at least the EHH at the core
     for (trunc_ok in c(FALSE, TRUE)) {
       args <- list(cutoff = 1, trunc_ok = trunc_ok)
       res <- expect_single_matches_ref(H, loci, phased, "ihs", args)
-      expect_true(all(res$status %in% c("not_core", "zero_ihh", "hets")))
+      expect_true(all(res$status %in%
+        c("not_core", "zero_ihh", "hets", "too_few")))
       expect_true(any(res$status == "zero_ihh"))
       expect_xp_matches_ref(H, loci, 5, phased, "xpehh", args)
     }
+  }
+})
+
+test_that("unphased cores with too many heterozygotes are skipped", {
+  # As in selscan, an unphased core is skipped (status "hets") when its
+  # frequency of heterozygotes is above 1 - maf. At locus 15, 8 of the 10
+  # individuals are heterozygous and the minor allele frequency is 0.5: it
+  # is skipped with maf = 0.3 (0.8 > 0.7), and scored with maf = 0.1
+  H <- sim_haplotypes(20, 30, n_founders = 3, seed = 83)
+  H[, 15] <- c(rep(c(0L, 1L), 8), 1L, 1L, 0L, 0L)
+  loci <- sim_loci(30, seed = 84)
+  for (stat in c("ihs", "nsl")) {
+    res <- expect_single_matches_ref(H, loci, FALSE, stat, list(maf = 0.3))
+    expect_identical(as.character(res$status[15]), "hets")
+    res <- expect_single_matches_ref(H, loci, FALSE, stat, list(maf = 0.1))
+    expect_false(res$status[15] %in% c("hets", "not_core"))
   }
 })
 
@@ -297,11 +356,14 @@ rand_edge_args <- function(stat) {
       sample(c(-1, 0, 0.5, 1000, 1500.5, 20000, 1e6, 1e12), 1)
     }
   )
+  # (alt is drawn for iHH12 too, so that the draws of the other statistics
+  # do not depend on the statistics sampled before them)
+  if (stat == "ihh12") args$alt <- NULL
   if (stat != "nsl") args$cutoff <- sample(c(0, 0.05, 0.2, 0.5, 0.9, 1), 1)
-  if (stat %in% c("ihs", "xpehh")) {
+  if (stat %in% c("ihs", "xpehh", "ihh12")) {
     args$map <- sample(c("genetic", "physical"), 1)
   }
-  if (stat %in% c("ihs", "nsl")) {
+  if (stat %in% c("ihs", "nsl", "ihh12")) {
     args$maf <- sample(c(0, 0.05, 0.1, 0.2, 0.3, 0.45), 1)
     args$keep_low_freq <- stats::runif(1) < 0.3
   }
@@ -338,6 +400,204 @@ test_that("random small datasets and parameters match the reference", {
         expect_xp_matches_ref(H, loci, n_a, phased, stat,
           rand_edge_args(stat),
           x = x
+        )
+      }
+    }
+  }
+})
+
+test_that("random small datasets and parameters match the reference for iHH12", {
+  # (a separate stream of random numbers, so that adding iHH12 does not
+  # change the datasets of the test above; fewer datasets, each with more
+  # parameter sets, as building the gen_tibbles takes most of the time)
+  set.seed(2027)
+  for (it in 1:10) {
+    n_loci <- sample(c(1, 2, 3, 5, 10, 20, 30), 1)
+    loci <- rand_edge_loci(n_loci)
+    # sometimes grouped, with a second group of 1 to 3 individuals
+    n_ind <- sample(c(1, 2, 3, 5, 10, 25), 1)
+    n_other <- if (stats::runif(1) < 0.3) sample(1:3, 1) else 0
+    H <- rand_edge_haps(2 * (n_ind + n_other), n_loci)
+    pops <- rep(c("g1", "g2"), c(n_ind, n_other))
+    x <- edge_gt(H, loci, pops = pops)
+    group <- if (n_other > 0) "g1" else NULL
+    for (k in 1:6) {
+      expect_ihh12_matches_edge_ref(H, loci, rand_edge_args("ihh12"),
+        pops = pops, group = group, x = x
+      )
+    }
+  }
+})
+
+test_that("the kernel refuses invalid tasks with a clean error", {
+  # the R code always builds valid tasks; the kernel validates them anyway
+  # (the standalone program gensel shares the same code), rather than
+  # reading out of bounds
+  H <- sim_haplotypes(4, 5, seed = 93)
+  loci <- sim_loci(5, seed = 94)
+  x <- edge_gt(H, loci)
+  fbm <- .get_fbm(x)
+  good <- list(
+    rows = 1:2, pop = c(0L, 1L), cols = 1:5,
+    pos = as.numeric(loci$position), gpos = loci$genetic_dist,
+    is_core = rep(TRUE, 5)
+  )
+  params <- list(
+    stat = 0L, phased = TRUE, cutoff = 0.05, max_extend = 1e6,
+    gap_scale = 20000, max_gap = 2e5, trunc_ok = TRUE, alt = FALSE,
+    maf = 0.05, xp = FALSE
+  )
+  params_xp <- params
+  params_xp$xp <- TRUE
+  run <- function(tasks, params) {
+    ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm), params,
+      n_cores = 1L
+    )
+  }
+  with_field <- function(name, value) {
+    task <- good
+    task[[name]] <- value
+    list(task)
+  }
+  expect_type(run(list(good), params), "list")
+  expect_type(run(list(good), params_xp), "list")
+  expect_error(
+    run(with_field("pos", good$pos[1:4]), params),
+    "inconsistent lengths in task 1"
+  )
+  expect_error(
+    run(c(list(good), with_field("gpos", good$gpos[1:4])), params),
+    "inconsistent lengths in task 2"
+  )
+  expect_error(
+    run(with_field("is_core", rep(TRUE, 6)), params),
+    "inconsistent lengths in task 1"
+  )
+  for (rows in list(c(1L, 99L), c(1L, 0L), c(1L, NA_integer_))) {
+    expect_error(run(with_field("rows", rows), params),
+      "row index out of bounds"
+    )
+  }
+  for (cols in list(c(1:4, 99L), c(1:4, NA_integer_), c(1:4, 0L))) {
+    expect_error(run(with_field("cols", cols), params),
+      "column index out of bounds"
+    )
+  }
+  # XP statistics need one population (0 or 1) per row
+  for (pop in list(0L, c(0L, 1L, 1L), c(0L, 2L), c(0L, -1L))) {
+    expect_error(run(with_field("pop", pop), params_xp), "pop")
+  }
+  # iHH12 is only defined for phased data and a single population (unphased
+  # dosages in its two-allele PBWT would write out of bounds)
+  params_ihh12 <- params
+  params_ihh12$stat <- 2L
+  expect_type(run(list(good), params_ihh12), "list")
+  params_ihh12$phased <- FALSE
+  expect_error(run(list(good), params_ihh12), "only defined for phased data")
+  params_ihh12$phased <- TRUE
+  params_ihh12$xp <- TRUE
+  expect_error(run(list(good), params_ihh12), "single population")
+  params_bad <- params
+  params_bad$stat <- 3L
+  expect_error(run(list(good), params_bad), "stat should be 0")
+})
+
+test_that("a missing genotype is reported for the right task", {
+  # the error flag of a task is set by both of its sweeps and by the
+  # parallel chunks of each sweep, so it must not be a plain shared int
+  n_loci <- 60
+  set.seed(97)
+  H <- matrix(0L, 8, n_loci)
+  # individuals 1 and 2 are never homozygous for the alternate allele
+  # (byte 2), individuals 3 and 4 are
+  H[1, ] <- sample(0:1, n_loci, replace = TRUE)
+  H[3, ] <- sample(0:1, n_loci, replace = TRUE)
+  H[5, ] <- H[6, ] <- sample(0:1, n_loci, replace = TRUE)
+  H[7, ] <- H[8, ] <- sample(0:1, n_loci, replace = TRUE)
+  loci <- sim_loci(n_loci, seed = 98)
+  x <- edge_gt(H, loci)
+  fbm <- .get_fbm(x)
+  task_of <- function(rows) {
+    list(
+      rows = rows, pop = rep(0:1, length.out = length(rows)),
+      cols = seq_len(n_loci), pos = as.numeric(loci$position),
+      gpos = loci$genetic_dist, is_core = rep(TRUE, n_loci)
+    )
+  }
+  params <- list(
+    stat = 0L, phased = TRUE, cutoff = 0.05, max_extend = 1e6,
+    gap_scale = 20000, max_gap = 2e5, trunc_ok = TRUE, alt = FALSE,
+    maf = 0.05, xp = FALSE, min_chunk = 3L
+  )
+  tasks <- list(task_of(1:2), task_of(3:4))
+  lut <- .lut_phased()
+  for (n_cores in c(1L, 4L)) {
+    expect_type(
+      ehh_scan_cpp(fbm, tasks, lut, .lut_unphased(fbm), params, n_cores),
+      "list"
+    )
+    # byte 2 (1|1) now decodes to a missing genotype: only task 2 reads it
+    bad_lut <- lut
+    bad_lut[3, ] <- NA_integer_
+    expect_error(
+      ehh_scan_cpp(fbm, tasks, bad_lut, .lut_unphased(fbm), params, n_cores),
+      "missing genotypes found in task 2"
+    )
+  }
+})
+
+test_that("a missing genotype is reported by every kind of sweep", {
+  # The R functions refuse loci with missing genotypes before calling the
+  # kernel, but the kernel checks every column it decodes (as gensel relies
+  # on): in the single-population (phased and unphased), XP (phased and
+  # unphased) and iHH12 sweeps, and in the pass that brings the PBWT to the
+  # first locus of each chunk of a sweep split between threads. With 4
+  # threads, 2 tasks (4 sweeps) and min_chunk = 3, each sweep of the 60
+  # loci is split into 4 chunks: a missing genotype at locus 2, 30 or 59 is
+  # read in the first, a middle or the last chunk of one sweep (for the
+  # last chunk, only by the chunk itself), and in the opposite chunk of the
+  # other sweep
+  n_loci <- 60
+  H <- sim_haplotypes(8, n_loci, seed = 99)
+  loci <- sim_loci(n_loci, seed = 100)
+  task_of <- function(rows) {
+    list(
+      rows = rows, pop = c(0L, 1L), cols = seq_len(n_loci),
+      pos = as.numeric(loci$position), gpos = loci$genetic_dist,
+      is_core = rep(TRUE, n_loci)
+    )
+  }
+  tasks <- list(task_of(1:2), task_of(3:4))
+  configs <- list(
+    list(stat = 0L, phased = TRUE, xp = FALSE),
+    list(stat = 0L, phased = FALSE, xp = FALSE),
+    list(stat = 0L, phased = TRUE, xp = TRUE),
+    list(stat = 1L, phased = FALSE, xp = TRUE),
+    list(stat = 2L, phased = TRUE, xp = FALSE)
+  )
+  run <- function(x, config, n_cores) {
+    fbm <- .get_fbm(x)
+    params <- c(config, list(
+      cutoff = 0.05, max_extend = 1e6, gap_scale = 20000, max_gap = 2e5,
+      trunc_ok = TRUE, alt = FALSE, maf = 0.05, min_chunk = 3L
+    ))
+    ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm), params,
+      n_cores = n_cores
+    )
+  }
+  x <- edge_gt(H, loci)
+  # the first haplotype of individual 3 (in task 2) is missing (byte 3)
+  x_na <- lapply(c(2, 30, 59), function(locus) {
+    H[5, locus] <- NA
+    edge_gt(H, loci)
+  })
+  for (config in configs) {
+    for (n_cores in c(1L, 4L)) {
+      expect_type(run(x, config, n_cores), "list")
+      for (xi in x_na) {
+        expect_error(run(xi, config, n_cores),
+          "missing genotypes found in task 2; EHH-based statistics require",
+          fixed = TRUE
         )
       }
     }

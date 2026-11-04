@@ -60,6 +60,16 @@ multilocus genotypes of individuals homozygous for the alternate
 As in \code{\link[=loci_ihs]{loci_ihs()}}, loci with a minor allele frequency below \code{maf}
 are not used to build haplotypes, unless \code{keep_low_freq = TRUE}; the focal
 locus is always used.
+
+With \code{alt = TRUE}, EHH is the sum of squared haplotype frequencies, as in
+\code{\link[=loci_ihs]{loci_ihs()}}. This differs from selscan's \code{--ehh --alt} (v2.1.0 and
+v3.0.1), where each group of \code{g} identical haplotypes contributes
+\code{choose(g, 2) + g} (0 if \code{g = 1}), divided by \code{choose(n, 2) + n} for \code{n}
+haplotypes. For example, at a focal locus where 7 and 43 of 50 haplotypes
+carry the two alleles, the EHH of all haplotypes is
+\code{(7^2 + 43^2) / 50^2 = 0.7592} here, and \code{(28 + 946) / 1275 = 0.7639} in
+selscan. With \code{alt = FALSE}, phased data give the values of selscan's
+\code{--ehh} (v2.1.0).
 }
 \examples{
 x <- example_phased_gt()

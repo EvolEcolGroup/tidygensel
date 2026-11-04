@@ -139,14 +139,10 @@
   )
 }
 
-# minor allele frequency from allele counts (computed from the counts, rather
-# than as 1 - freq, so that frequencies equal to maf are compared exactly)
-.minor_allele_freq <- function(n_alt, n_valid) {
-  pmin(n_alt, n_valid - n_alt) / n_valid
-}
-
-# maf must leave some loci: with maf = 0.5 no locus has a minor allele
-# frequency above it (all loci would silently be dropped)
+# maf must leave some loci: loci are kept when their minor allele frequency
+# is at least maf, so that with maf = 0.5 only loci with a minor allele
+# frequency of exactly 0.5 would be kept (almost all loci would silently be
+# dropped)
 .check_maf <- function(maf) {
   if (!is.numeric(maf) || length(maf) != 1 || is.na(maf) || maf < 0 ||
     maf >= 0.5) {
@@ -162,22 +158,34 @@
   invisible(x)
 }
 
-# labels of the status codes returned by the C++ code
-.status_labels <- c("not_core", "ok", "edge", "gap", "hets")
-
-# combine the status of the two directions into a single label
-.combine_status <- function(status, ok_values) {
-  down <- status[, 1]
-  up <- status[, 2]
-  out <- rep("not_core", length(down))
-  core <- down != 0 | up != 0
-  # report the first reason to skip (downstream first, as in selscan)
-  reason <- rep(1L, length(down))
-  reason[up > 1] <- up[up > 1]
-  reason[down > 1] <- down[down > 1]
-  out[core] <- .status_labels[reason[core] + 1]
-  out[core & out == "ok" & !ok_values] <- "zero_ihh"
-  out
+# The output tibble of a scan, for one group (or for the pair of groups of
+# an XP scan): the kernel's results of its tasks (`res`, elements of the
+# value of ehh_scan_cpp(), with the indices of the loci of each task in
+# `task_loci`) become the scores and statuses of every locus of `loci`
+# (ehh_results_cpp(), i.e. ehh::locus_result() in src/ehh_results.cpp,
+# which also gives the names and order of the columns) and the scores are
+# standardised (ehh::standardise_by_freq(): within the `n_bins` frequency
+# bins of the first frequency column for iHS and nSL, genome-wide
+# otherwise); `freqs` is the list of the frequency columns (freq, or freq_a
+# and freq_b)
+.scan_output <- function(loci, res, task_loci, stat, phased, freqs,
+                         n_bins = 1, detailed = FALSE) {
+  # (min_n = 20: the default of standardise_by_freq())
+  # (the status is a factor, whose levels are the labels of the locus
+  # statuses, ehh::LocusStatus, in code order)
+  cols <- ehh_results_cpp(res, task_loci, nrow(loci), stat, phased, freqs,
+    n_bins = n_bins, min_n = 20, detailed = detailed
+  )
+  tibble::new_tibble(
+    c(
+      list(
+        name = loci$name, chromosome = loci$chromosome,
+        position = loci$position
+      ),
+      cols
+    ),
+    nrow = nrow(loci)
+  )
 }
 
 # split the retained loci by chromosome into tasks for the C++ code
@@ -213,17 +221,55 @@
     cnt <- matrix(as.numeric(cnt), nrow = n_loci, ncol = 2)
     cnt <- list(n_alt = cnt[, 1], n_valid = cnt[, 2])
   }
-  list(
-    n_alt = matrix(as.numeric(cnt$n_alt), nrow = n_loci, ncol = n_groups),
-    n_valid = matrix(as.numeric(cnt$n_valid), nrow = n_loci, ncol = n_groups)
-  )
+  # (as.numeric() and matrix() both copy the counts, so they are only used
+  # if loci_alt_freq() did not return a plain matrix of the right shape)
+  as_matrix <- function(m) {
+    if (is.double(m) && identical(names(attributes(m)), "dim") &&
+      all(dim(m) == c(n_loci, n_groups))) {
+      return(m)
+    }
+    matrix(as.numeric(m), nrow = n_loci, ncol = n_groups)
+  }
+  list(n_alt = as_matrix(cnt$n_alt), n_valid = as_matrix(cnt$n_valid))
 }
 
-# log10(a / b) where `keep` is TRUE, NA elsewhere
-.log_ratio <- function(a, b, keep) {
-  out <- rep(NA_real_, length(a))
-  out[keep] <- log10(a[keep] / b[keep])
-  out
+# Bind the output tibbles of the groups of a scan into one tibble with a
+# `group` column, as .bind_groups() does, for outputs with one row per locus
+# in every group: `group_output(k)` returns the tibble of group k, whose
+# first columns are `name`, `chromosome` and `position` of `loci` (and frees
+# what is only needed to compute it, i.e. the results of its tasks). With
+# many groups, keeping the tibbles of all the groups and then binding them
+# about doubled the peak memory. Instead, only the other columns of each
+# group are kept; they are then bound one column at a time, freeing the
+# columns of the groups as they are bound, and the columns shared by all
+# the groups are repeated at the end.
+.collect_groups <- function(group_output, groups, grouped, loci) {
+  if (!grouped) {
+    return(group_output(1L))
+  }
+  n_loci <- nrow(loci)
+  n_groups <- length(groups)
+  shared <- c("name", "chromosome", "position")
+  pieces <- vector("list", n_groups)
+  for (k in seq_len(n_groups)) {
+    out <- group_output(k)
+    pieces[[k]] <- as.list(out)[setdiff(names(out), shared)]
+    rm(out)
+  }
+  cols <- list()
+  for (j in names(pieces[[1]])) {
+    cols[[j]] <- vctrs::list_unchop(lapply(pieces, `[[`, j))
+    for (k in seq_len(n_groups)) pieces[[k]][j] <- list(NULL)
+  }
+  rm(pieces)
+  tibble::new_tibble(
+    c(
+      list(group = rep(groups, each = n_loci)),
+      lapply(loci[shared], vctrs::vec_rep, times = n_groups),
+      cols
+    ),
+    nrow = n_loci * n_groups
+  )
 }
 
 # minimum number of loci in each chunk when the sweeps of a chromosome are

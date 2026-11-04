@@ -7,7 +7,7 @@ compare_single <- function(res, ref, phased, stat) {
   # loci skipped for the same reasons (the reference flags monomorphic cores,
   # which are never cores in tidygensel)
   ref_status <- ifelse(ref$status == "mono", "not_core", ref$status)
-  expect_identical(res$status, ref_status)
+  expect_identical(as.character(res$status), ref_status)
   prefix <- if (stat == "ihs") "ihh" else "sl"
   if (phased) {
     cols <- paste0(prefix, c("1", "0"))
@@ -111,7 +111,7 @@ test_that("XP-EHH and XP-nSL match the reference implementation", {
           loci$genetic_dist,
           phased = phased, stat = stat
         ), args))
-        expect_identical(res$status, ref$status)
+        expect_identical(as.character(res$status), ref$status)
         ok <- res$status == "ok"
         prefix <- if (stat == "xpehh") "ihh" else "sl"
         expect_equal(res[[paste0(prefix, "_a")]][ok], ref$vals[ok, 1],
@@ -130,6 +130,11 @@ test_that("scans are computed separately for each chromosome and group", {
   loci <- sim_loci(300, n_chrom = 3, seed = 42)
   pops <- rep(c("a", "b"), c(10, 20))
   x <- sim_phased_gt(H, loci, pops = pops)
+  # two threads, also on machines with a single core (n_cores may not
+  # exceed getOption("bigstatsr.ncores.max"), by default the number of
+  # cores; oversubscribing threads does not change the results)
+  old <- options(bigstatsr.ncores.max = 2)
+  on.exit(options(old), add = TRUE)
   res <- loci_ihs(dplyr::group_by(x, population), n_cores = 2)
   expect_identical(unique(res$group), c("a", "b"))
   for (g in c("a", "b")) {

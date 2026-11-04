@@ -40,51 +40,21 @@ standardise_by_freq <- function(score, freq = NULL, n_bins = 100, min_n = 20) {
   if (!is.numeric(score)) stop("`score` should be numeric", call. = FALSE)
   .check_number(n_bins, "n_bins", 1, whole = TRUE)
   .check_number(min_n, "min_n", 2)
-  if (is.null(freq)) {
-    freq <- rep(0, length(score))
-    n_bins <- 1
+  if (!is.null(freq)) {
+    if (length(freq) != length(score)) {
+      stop("`score` and `freq` should have the same length", call. = FALSE)
+    }
+    if (!is.numeric(freq) || any(freq < 0 | freq > 1, na.rm = TRUE)) {
+      stop("`freq` should contain frequencies between 0 and 1", call. = FALSE)
+    }
   }
-  if (length(freq) != length(score)) {
-    stop("`score` and `freq` should have the same length", call. = FALSE)
-  }
-  if (!is.numeric(freq) || any(freq < 0 | freq > 1, na.rm = TRUE)) {
-    stop("`freq` should contain frequencies between 0 and 1", call. = FALSE)
-  }
-  # bin b (1-based) is the first with freq < b * (1 / n_bins), computed as in
-  # selscan to place frequencies on the boundaries in the same bins
-  thresholds <- seq_len(n_bins) * (1 / n_bins)
-  bin <- findInterval(freq, thresholds) + 1
-  bin[is.na(freq) | bin > n_bins] <- NA
-  valid <- !is.na(score) & is.finite(score) & !is.na(bin)
-  out <- rep(NA_real_, length(score))
-  if (!any(valid)) {
-    return(out)
-  }
-  # only bins with at least min_n scores are standardised
-  n <- tabulate(bin[valid], nbins = n_bins)
-  valid <- valid & n[bin] >= min_n
-  if (!any(valid)) {
-    return(out)
-  }
-  b <- bin[valid]
-  x <- score[valid]
-  n <- tabulate(b, nbins = n_bins)
-  used <- n > 0
-  # two-pass mean and sample variance, which are accurate (and never
-  # negative) even when the scores of a bin are (nearly) equal
-  mean_b <- rep(NA_real_, n_bins)
-  mean_b[used] <- rowsum(x, b)[, 1] / n[used]
-  dev <- x - mean_b[b]
-  var_b <- rep(NA_real_, n_bins)
-  var_b[used] <- rowsum(dev^2, b)[, 1] / (n[used] - 1)
-  # bins whose scores are all equal can not be standardised (their computed
-  # variance need not be exactly 0): compare the smallest and largest score
-  # of each bin, the first and last after ordering by bin and score
-  sd_b <- sqrt(var_b)
-  o <- order(b, x, method = "radix")
-  last <- cumsum(n[used])
-  first <- last - n[used] + 1L
-  sd_b[used][x[o][first] == x[o][last]] <- NA
-  out[valid] <- dev / sd_b[b]
-  out
+  # computed by ehh::standardise_by_freq() (src/ehh_results.cpp, shared with
+  # gensel): bin b (1-based) is the first with freq < b * (1 / n_bins),
+  # computed as in selscan to place frequencies on the boundaries in the
+  # same bins; the mean and sample variance of each bin are computed in two
+  # passes (accurate, and never negative, even when the scores of a bin are
+  # nearly equal); bins whose scores are all equal give NA (their computed
+  # variance need not be exactly 0). With freq = NULL, all the scores are
+  # in one bin.
+  ehh_standardise_cpp(score, freq, n_bins, min_n)
 }

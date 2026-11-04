@@ -7,8 +7,8 @@
 selection (EHH, iHS, nSL, XP-EHH, XP-nSL and iHH12) on the `gen_tibble`
 objects of
 [tidypopgen](https://github.com/EvolEcolGroup/tidypopgen), for phased
-haplotypes and for unphased genotypes (multilocus genotypes, as in selscan
-2.0).
+haplotypes and, except iHH12, for unphased genotypes (multilocus genotypes,
+as in selscan 2.0).
 
 The statistics follow the definitions and conventions of
 [selscan](https://github.com/szpiech/selscan) (Szpiech & Hernandez 2014;
@@ -17,7 +17,7 @@ Szpiech 2024; Rahman, Smith & Szpiech 2026), and reproduce its results
 chromosome is swept once in each direction with a positional
 Burrows-Wheeler transform, reading the genotypes straight from the file
 backed matrix of the `gen_tibble`. The cost of a scan is linear in the number
-of haplotypes and loci, and does not depend on how far EHH extends from each
+of haplotypes and loci, and depends little on how far EHH extends from each
 core.
 
 ## Installation
@@ -71,21 +71,31 @@ decay <- ehh_decay(x, locus = "Locus1000", window = 50000)
 ## Validation
 
 On selscan's example data, with default parameters, `tidygensel` gives the
-same set of scored loci and the same values (to the 6 digits printed by
-selscan) as:
+same values as these versions of selscan (to the 6 digits printed by
+selscan) at the loci that both score; each cell also says whether they
+score the same loci:
 
 | statistic | phased | unphased |
 |-----------|--------|----------|
-| iHS | selscan v3.0.1 (and v2.0.0 except for exact ties with the EHH cutoff) | selscan v2.0.3 rules (v2.0.0 had a bug, fixed in v2.0.3) |
-| nSL | selscan v2.0.0 | selscan v2.0.0 |
-| XP-EHH | selscan v2.0.0 and v3.0.1 | selscan v2.0.0 |
-| XP-nSL | selscan v2.0.0 and v3.0.1 | selscan v2.0.0 |
-| iHH12 | selscan v3.0.1 (v2.0.0 reports only one direction, fixed in v2.0.3) | (not defined) |
+| iHS | selscan v3.0.1, same loci; v2.0.0, same loci, except for the values at exact ties between EHH and the cutoff (56 of 4782 loci) | the rules of selscan v2.0.3, checked against the R implementation below rather than a selscan binary (v2.0.0 had a bug, fixed in v2.0.3), except that `tidygensel` skips the cores with fewer than 2 individuals homozygous for one of the alleles (see below) |
+| nSL | selscan v2.0.0, same loci | selscan v2.0.0 at the 2181 loci both score; v2.0.0 also scores 1265 cores with a single individual homozygous for one of the alleles, which `tidygensel` skips (see below) |
+| XP-EHH | selscan v3.0.1, same loci; v2.0.0, which also scores 35 cores that are monomorphic in the pooled sample | selscan v2.0.0, which also scores these 35 cores |
+| XP-nSL | as XP-EHH | as XP-EHH |
+| iHH12 | selscan v3.0.1, same loci (v2.0.0 scores the same loci, but its values cover only one direction, a bug fixed in v2.0.3) | (not defined) |
 
-The few places where selscan versions disagree are discussed in
-`DECISIONS.md`. In addition, a slow but transparent, independent R
-implementation of selscan's rules (in the tests) agrees with `tidygensel` to 1e-10 over a range of
-parameters.
+selscan v3.0.1 gives different results for phased nSL (it stops
+integrating at the EHH cutoff, which nSL does not have) and for unphased
+data. Unlike selscan, `tidygensel` does not score a core where fewer than 2
+haplotypes (phased data), or fewer than 2 individuals homozygous for an
+allele (unphased data), carry the derived or the ancestral allele (status
+`too_few`): EHH, a fraction of pairs of haplotypes, is undefined for fewer
+than 2 (selscan sets EHH to 1 at the core). With the default `maf = 0.05`
+this only affects phased data with at most 20 haplotypes, but many
+unphased cores in small samples: 3360 of the 5574 unphased cores of the
+example (25 individuals). These differences between selscan versions, and
+the choices made, are discussed in `DECISIONS.md`. In addition, a slow but transparent,
+independent R implementation of selscan's rules (in the tests) agrees with
+`tidygensel` to 1e-10 over a range of parameters.
 
 ## Acknowledgements
 

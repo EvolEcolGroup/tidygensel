@@ -37,11 +37,14 @@ loci_xpnsl(
 \arguments{
 \item{.x}{a \code{\link[tidypopgen:gen_tibble]{tidypopgen::gen_tibble}} grouped by population.}
 
-\item{pop_a}{the name of the group of interest.}
+\item{pop_a}{the name of the group of interest: its value in the grouping
+column, compared as a character string, as in the \code{group} column of
+\code{\link[=loci_ihs]{loci_ihs()}}. \code{NA} is the group of the individuals whose value is \code{NA}
+(which \code{dplyr::group_by()} keeps as a group of its own).}
 
-\item{pop_b}{the name of the reference group. If \code{pop_a} and \code{pop_b} are
-both \code{NULL} and \code{.x} has exactly two groups, the first is used as
-\code{pop_a} and the second as \code{pop_b}.}
+\item{pop_b}{the name of the reference group (as for \code{pop_a}). If \code{pop_a}
+and \code{pop_b} are both \code{NULL} and \code{.x} has exactly two groups, the first
+is used as \code{pop_a} and the second as \code{pop_b}.}
 
 \item{cutoff}{value of the EHH of the two populations pooled together at
 which the extension stops (for both XP-EHH and XP-nSL).}
@@ -96,14 +99,21 @@ outwards (from the homozygosity at the core itself) until the EHH of the
 two populations pooled together decays to \code{cutoff}, giving \code{ihh_a} and
 \code{ihh_b} (\code{sl_a} and \code{sl_b} for XP-nSL). The unstandardised score is
 \code{log10(ihh_a / ihh_b)}, so that positive values suggest selection in
-\code{pop_a}. Scores are standardised genome-wide (across all loci with a
-score), as done by selscan's \code{norm}, in the \code{xpehh_std} (or \code{xpnsl_std})
-column. Distances, gaps and truncation are handled as for \code{\link[=loci_ihs]{loci_ihs()}}
+\code{pop_a}. Scores are standardised genome-wide, with the mean and standard
+deviation of the unstandardised scores of all loci with a score (Rahman
+et al. 2026, Eq. 15), in the \code{xpehh_std} (or \code{xpnsl_std}) column. This
+includes the loci where \code{pop_a} carries only the derived allele
+(\code{freq_a = 1}), which selscan's \code{norm --xpehh} and \code{--xpnsl} leave out,
+as a side effect of using a single frequency bin \verb{[0, 1)}: the standardised
+scores can therefore differ slightly from selscan's (by up to 0.008 on
+selscan's example data). Distances, gaps and truncation are handled as for \code{\link[=loci_ihs]{loci_ihs()}}
 (iHS for XP-EHH, nSL for XP-nSL, where each locus counts as a distance of
 1). All loci are used to build haplotypes (there is no filter on allele
 frequency, as in selscan), and all loci that segregate in the two
 populations pooled together are used as cores. Loci can not have missing
-genotypes.
+genotypes. With unphased data, a population of a single individual has a
+single multilocus genotype, whose EHH (a fraction of pairs) is undefined:
+all cores then have status "too_few" (unless \code{alt = TRUE}).
 }
 \examples{
 x <- example_phased_gt()

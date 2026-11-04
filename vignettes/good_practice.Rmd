@@ -139,8 +139,8 @@ If ancestral states are known, recode the alleles so that the alternate
 allele is the derived one; otherwise, interpret the sign of iHS and nSL with
 care and focus on absolute values (which is common practice anyway, as
 ancestral alleles linked to an adaptive allele are also informative; Rahman
-et al. 2026). Loci with a minor allele frequency of 5% or less are excluded
-by default (`maf`), as in selscan: rare alleles are young and carry long
+et al. 2026). Loci with a minor allele frequency below 5% are excluded by
+default (`maf`), as in selscan: rare alleles are young and carry long
 haplotypes even under neutrality.
 
 ## 3. Running the scans
@@ -170,6 +170,18 @@ count(ihs, group, status)
   near chromosome ends are then based on truncated curves).
 - `gap`: the extension reached a gap longer than `max_gap`.
 - `hets` (unphased data only): too many heterozygotes at the core.
+- `too_few` (iHS, nSL; XP statistics on unphased data): fewer than 2
+  haplotypes (phased data), or fewer than 2 individuals homozygous for the
+  allele (unphased data), carry the alternate or the reference allele at
+  the core. EHH, a fraction of the pairs of haplotypes that are identical,
+  is not defined for fewer than 2 (Rahman et al. 2026), so these cores are
+  skipped, whereas selscan scores them. With unphased data from small
+  samples this can be many cores; `alt = TRUE` (homozygosity as the sum of
+  squared haplotype frequencies) only needs one. For XP statistics, it
+  means a population of a single individual (unphased data).
+- `zero_ihh`: the core was scanned, but one of its integrals is zero (e.g.
+  with `cutoff = 1`), so the score, a log ratio, is not defined (iHH12,
+  which is not a ratio, never has this status).
 
 If many loci lack scores, the status helps to decide which parameters to
 adjust (`maf`, `max_gap`, `max_extend`, `cutoff`), or which regions (e.g.

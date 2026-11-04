@@ -91,11 +91,16 @@ with columns \code{group} (only if \code{.x} is grouped), \code{name}, \code{chr
 \code{position}, \code{freq} (frequency of the alternate allele), the integrated
 EHH (\code{ihh1} and \code{ihh0} for iHS on phased data, \code{sl1} and \code{sl0} for nSL;
 see Details for unphased data), the unstandardised (\code{ihs}, \code{nsl}) and
-standardised (\code{ihs_std}, \code{nsl_std}) scores, and \code{status}, which is "ok"
+standardised (\code{ihs_std}, \code{nsl_std}) scores, and \code{status}, a factor
+(with the levels "not_core", "ok", "edge", "gap", "hets", "too_few" and
+"zero_ihh", in this order, for every statistic), which is "ok"
 for loci with a score, and otherwise gives the reason why there is none:
 "not_core" (not a core locus), "edge" (end of chromosome reached),
 "gap" (gap larger than \code{max_gap}), "hets" (unphased data, too many
-heterozygotes) or "zero_ihh" (an integral is zero).
+heterozygotes), "too_few" (too few haplotypes, or homozygous
+individuals, carry one of the alleles; see Details; for XP statistics,
+a population of a single individual with unphased data) or "zero_ihh"
+(an integral is zero).
 }
 \description{
 \code{loci_ihs()} computes the integrated haplotype score (iHS, Voight et al.
@@ -143,6 +148,19 @@ allele at the core, and \code{ihh_not2} and \code{ihh_not0} those of the individ
 that are not homozygous for the alternate and reference allele
 respectively; \code{lr2 = log10(ihh2 / ihh_not2)}, \code{lr0 = log10(ihh0 / ihh_not0)}, and the score is \code{lr2} if \code{lr2 > lr0}, and \code{-lr0} otherwise.
 Cores where the frequency of heterozygotes is above \code{1 - maf} are skipped.
+
+\strong{Too few haplotypes.} EHH is the fraction of the pairs of haplotypes
+(of a class: those carrying an allele at the core, or a genotype for
+unphased data) that are identical, which is undefined for a class with
+fewer than 2 members (Rahman et al. 2026, Eq. 1, 3 and 9). Unlike
+selscan, which sets EHH to 1 at the core and scores them, cores where
+fewer than 2 haplotypes carry the alternate or the reference allele
+(phased data), or where fewer than 2 individuals are homozygous for the
+alternate or the reference allele (unphased data, including cores where
+all individuals are heterozygous), are skipped with status "too_few".
+With \code{alt = TRUE}, where homozygosity is the sum of squared haplotype
+frequencies, a single member is enough. In small samples this can skip
+many unphased cores.
 }
 \examples{
 x <- example_phased_gt()

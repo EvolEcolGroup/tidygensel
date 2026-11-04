@@ -10,7 +10,8 @@
 #' From each core, EHH12 is integrated (trapezoid rule, genetic distance) in
 #' each direction for as long as the homozygosity of all haplotypes (EHH1) is
 #' above `cutoff`, starting from its value at the core itself. Loci, cores,
-#' gaps, `max_extend` and truncation are handled as for [loci_ihs()]. As in
+#' gaps, `max_extend` and truncation are handled as for [loci_ihs()] (but no
+#' core is "too_few": EHH12 and EHH1 use all the haplotypes). As in
 #' selscan, iHH12 is only defined for phased data, and its scores are
 #' standardised genome-wide (column `ihh12_std`).
 #'
@@ -59,10 +60,11 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   gpos <- .map_positions(loci, map)
   rows_list <- .group_rows(.x)
   counts <- .allele_counts(.x, n_cores)
+  # (iHH12 is phased, without alt: ehh::scan_params())
   params <- list(
-    stat = 2L, phased = TRUE, cutoff = cutoff, max_extend = max_extend,
+    stat = "ihh12", phased = TRUE, cutoff = cutoff, max_extend = max_extend,
     gap_scale = gap_scale, max_gap = max_gap, trunc_ok = trunc_ok,
-    alt = FALSE, maf = maf, xp = FALSE, min_chunk = .min_chunk()
+    maf = maf, min_chunk = .min_chunk()
   )
   tasks <- list()
   task_group <- integer(0)
@@ -72,50 +74,47 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
     freq <- counts$n_alt[, k] / n_valid
     n_missing <- 2 * length(rows_list[[k]]) - n_valid
     freqs[[k]] <- freq
-    maf_obs <- .minor_allele_freq(counts$n_alt[, k], n_valid)
-    retained <- if (keep_low_freq) {
-      rep(TRUE, nrow(loci))
-    } else {
-      !is.na(maf_obs) & maf_obs >= maf
-    }
+    # loci used to build haplotypes, and cores (as in .scan_single())
+    role <- ehh_loci_cpp("ihh12", counts$n_alt, counts$n_valid,
+      cols = k,
+      maf = maf, keep_low_freq = keep_low_freq
+    )
+    retained <- role$retained
     if (any(n_missing[retained] > 0)) {
       stop(sum(n_missing[retained] > 0), " of the loci used have missing ",
         "genotypes; EHH-based statistics require complete data",
         call. = FALSE
       )
     }
-    is_core <- retained & !is.na(maf_obs) & maf_obs > 0 & maf_obs >= maf
-    grp_tasks <- .chromosome_tasks(loci, retained, is_core, gpos,
+    grp_tasks <- .chromosome_tasks(loci, retained, role$is_core, gpos,
       rows = rows_list[[k]]
     )
     tasks <- c(tasks, grp_tasks)
     task_group <- c(task_group, rep(k, length(grp_tasks)))
   }
+  rm(counts)
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
     n_cores = n_cores
   )
-  out <- vector("list", length(rows_list))
-  for (k in seq_along(rows_list)) {
-    vals <- matrix(NA_real_, nrow(loci), 2)
-    status <- matrix(0L, nrow(loci), 2)
-    for (i in which(task_group == k)) {
-      li <- tasks[[i]]$loci_index
-      vals[li, ] <- res[[i]]$values
-      status[li, ] <- res[[i]]$status
-    }
-    ok <- status[, 1] == 1L & status[, 2] == 1L
-    ihh12 <- vals[, 1] + vals[, 2]
-    ihh12[!ok] <- NA_real_
-    out[[k]] <- tibble::tibble(
-      name = loci$name,
-      chromosome = loci$chromosome,
-      position = loci$position,
-      freq = freqs[[k]],
-      ihh12 = ihh12,
-      ihh12_std = standardise_by_freq(ihh12, n_bins = 1),
-      status = .combine_status(status, ok_values = rep(TRUE, nrow(loci)))
+  # (as in .scan_single(), only the loci of the tasks are needed from now
+  # on, and group_output() frees the results of the tasks of each group, and
+  # its frequencies, once its output is computed)
+  task_loci <- lapply(tasks, `[[`, "loci_index")
+  rm(tasks)
+  group_output <- function(k) {
+    idx <- which(task_group == k)
+    freq <- freqs[[k]]
+    freqs[k] <<- list(NULL)
+    # scores, statuses and standardisation (genome-wide)
+    out <- .scan_output(loci, res[idx], task_loci[idx],
+      stat = "ihh12",
+      phased = TRUE, freqs = list(freq)
     )
+    res[idx] <<- list(NULL)
+    out
   }
-  .bind_groups(out, names(rows_list), dplyr::is_grouped_df(.x))
+  .collect_groups(group_output, names(rows_list), dplyr::is_grouped_df(.x),
+    loci
+  )
 }
