@@ -74,8 +74,8 @@ int n_populations(Statistic s);
 /******************************************************************************/
 
 // The choices of the user that reach the kernel (tidygensel's arguments,
-// gensel's options). Every field must be set: the defaults of the R
-// functions and of gensel's options are their own (except min_chunk, as in
+// gensel's options). Set every field: the zeros below are not defaults of
+// either program, whose defaults are their own (min_chunk's is that of
 // ScanParams). The ranges are checked by the callers (both are stricter
 // than validate_tasks()).
 struct ScanOptions {
@@ -264,10 +264,10 @@ std::vector<std::string> detailed_columns(Statistic s, bool phased);
 //     of detailed_columns().
 // Returns the status of the locus (LocusStatus, from combine_status()).
 //
-// The rules (as selscan's): a locus is scanned if both statuses are ST_OK,
-// and every value is then `na` unless it is scanned. Each integral is the
-// sum of its two directions, and the detailed values are those of the
-// kernel. The score is
+// The rules (as selscan's): a locus is scanned if both statuses are ST_OK;
+// all its values are `na` unless it is scanned. Each integral is the sum of
+// its two directions, and the detailed values are those of the kernel. The
+// score is
 //   - phased iHS and nSL: log10(ihh1 / ihh0);
 //   - unphased iHS and nSL: lr2 = log10(ihh2 / ihh_not2) if lr2 > lr0,
 //     and -lr0 otherwise, where lr0 = log10(ihh0 / ihh_not0) (Szpiech
@@ -323,8 +323,10 @@ int frequency_bin(double freq, int n_bins);
 // out must hold n values and must not overlap score or freq (it is also
 // used as scratch space). Returns the number of loci whose output was
 // computed (a finite score in a bin that is standardised), i.e. that did
-// not get `na`. Throws std::invalid_argument if n_bins < 1 and freq is not
-// null. Memory: one int per locus, and a few doubles per bin.
+// not get `na` (a computed value is infinite or NaN only if the variance
+// of its bin underflows to 0 although its scores differ, e.g. scores of
+// 1e-200 and 0). Throws std::invalid_argument if n_bins < 1 and freq is
+// not null. Memory: one int per locus, and a few doubles per bin.
 std::size_t standardise_by_freq(const double* score, const double* freq,
                                 std::size_t n, int n_bins, double min_n,
                                 double na, double* out);
