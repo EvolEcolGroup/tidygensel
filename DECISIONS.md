@@ -146,7 +146,8 @@ for the non-bug differences (edge order, MAC = 1, nSL cutoff) would be small.
 - Unphased cEHH/ciHH are integrated over the genetic distance (Eqs. 7-8):
   this confirms that v2.0.0's unit distance for unphased iHS was a bug.
 - EHH, EHH_c, cEHH, iHH, XP definitions (Eqs. 1-12) match what tidygensel
-  computes. iHH12 (Eq. 13) is phased only; not yet in tidygensel.
+  computes. iHH12 (Eq. 13) is phased only, and so is `loci_ihh12()` (see
+  section 7 for where its integration stops).
 - `norm`: frequency bins for iHS/nSL, genome-wide for XP and iHH12 (as
   implemented); normalising against neutral simulations (`--log`,
   `--log-input`) is recommended: not yet implemented (would be a `reference`
