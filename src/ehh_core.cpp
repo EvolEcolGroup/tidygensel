@@ -28,12 +28,15 @@
 // function with at most n_hap - 1 steps (read in increasing order of offset
 // from a bitset of the offsets, without sorting), so that its trapezoid
 // integral (with selscan's cutoff, gap and truncation rules) takes
-// O(n_hap + L / 64) per core. A sweep costs O(n_hap) per locus.
+// O(n_hap + L / 64) per core. A sweep costs O(n_hap) per locus. Only the
+// edges up to where EHH decays go through the stack (see DecayCap).
 //
 // The genotypes are read directly from the (memory-mapped) matrix of bytes,
 // one column per locus, and decoded through look up tables (phased: allele
 // of the first and second haplotype for each byte; unphased: dosage for each
-// byte). Memory is O(n_hap) per sweep, plus the outputs.
+// byte). Memory per sweep is O(n_hap), plus the cumulative distances of
+// the chromosome (O(n_loci), shared by the chunks of the sweep), plus the
+// outputs, which the caller allocates.
 //
 // Unphased data are treated as in selscan 2.0: each individual is a
 // "haplotype" whose alleles are its genotypes (0, 1, 2), so that EHH is the
@@ -1487,7 +1490,9 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
   std::exception_ptr first_exc;
 
   // Each sweep (task x direction) is split into chunks of steps, processed
-  // in parallel, when there are fewer sweeps than threads. The PBWT state at
+  // in parallel, when there are fewer than 2 x n_cores sweeps (at most
+  // ceil(4 n_cores / n_sweeps) chunks per sweep, each of at least min_chunk
+  // steps). The PBWT state at
   // the start of each chunk is obtained by a first pass over the preceding
   // steps (PBWT updates only), which spawns each chunk as soon as its state
   // is known, and processes the last chunk itself. The states are exact, so

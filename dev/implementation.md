@@ -93,9 +93,14 @@ contiguous block of bytes and a sweep over loci reads the file column by
 column, in order (forwards or backwards). Only the rows of the individuals of
 the task are read, and each byte is decoded through look-up tables
 (`ehh::ByteCode`) built once from `phased_bytes` (two alleles per byte) or
-from `code256` (one dosage per byte, for unphased statistics). No genotype
-matrix is ever copied into memory: a sweep holds O(number of haplotypes)
-state.
+from `code256` (one dosage per byte, for unphased statistics). The kernel
+turns them into a single table (`Decoder`) giving, for each byte value, the
+two alleles to write as one 16-bit value (or the dosage), and detects a
+missing genotype once per column, from the bitwise OR of the decoded values
+(a valid allele has no bit set above the lowest). No genotype matrix is ever
+copied into memory: a sweep holds the PBWT state and the decoded alleles of
+one locus (O(number of haplotypes)), plus the cumulative distances of its
+chromosome (O(number of loci); section 2.7).
 
 Missing genotypes (bytes decoding to NA) stop the computation with an error;
 the R wrappers check for them first with the counts from
@@ -137,10 +142,16 @@ step `d[i]` to `k`).
 
 Adding locus `k` is a stable partition of the current order by the allele at
 `k` (Durbin's algorithm 2), which also updates the divergences in the same
-pass: O(number of haplotypes) per locus (`Pbwt::update()`; with two alleles
-the partition is written without branches on the allele). With unphased data, the "alleles"
-are genotypes (0, 1, 2) and the partition has three buckets (selscan 2.0
-treats each individual's multilocus genotype as a haplotype).
+pass: O(number of haplotypes) per locus (`Pbwt::update_2()`). The number of
+haplotypes carrying each allele is counted first, eight bytes at a time in a
+64-bit word (portable code, no intrinsics), so that each bucket is filled
+through its own pointer; the branch on the allele is well predicted, since
+the haplotypes carrying each allele come in runs of the sorted order. With
+unphased data, the "alleles" are genotypes (0, 1, 2) and the partition has
+three buckets (`Pbwt::update_3()`; selscan 2.0 treats each individual's
+multilocus genotype as a haplotype). The counts are kept (`Pbwt::cnt`): they
+are the allele counts at the locus and the sizes of the blocks of each
+allele in the new order, so that a core needs no counting pass of its own.
 
 At a core (step `q`), the match length of adjacent haplotypes, counted in
 loci beyond the core, is `len[i] = q - d[i]`; `len[i] = -1` when they carry
@@ -158,35 +169,58 @@ match length is at least `t`. With the haplotypes of a set at positions
 `0..m-1` of the order, and `len[1..m-1]` the adjacent match lengths, each
 pair `(i, j)` (`i < j`) is attributed to the edge holding the (rightmost)
 minimum of `len[i+1..j]`. Edge `k` is the minimum for the pairs whose left
-end is after the previous edge with a strictly smaller length (`p`) and whose
-right end is before the next edge with a smaller or equal length (`q`):
+end is after the previous edge with a strictly smaller length (`l`) and whose
+right end is before the next edge with a smaller or equal length (`r`):
 
-    w[k] = (k - p) (q - k)
+    w[k] = (k - l) (r - k)
 
 pairs, all with match length `len[k]`. The nearest smaller edges on both
 sides are found in a single pass of a monotone stack, O(m) (`edge_events()`:
 when edge `j` is popped by edge `k`, `k` is its right bound and the edge
-below it in the stack its left bound); the weights sum to C(m, 2). The `w[k]` pairs stop matching at offset `len[k] + 1`, so
+below it in the stack its left bound); the weights sum to C(m, 2). The
+`w[k]` pairs stop matching at offset `t[k] = len[k] + 1`, so
 
-    P(t) = P(0) - sum of w[k] over edges with len[k] + 1 <= t,
+    P(t) = P(0) - sum of w[k] over edges with t[k] <= t,
 
 a non-increasing step function with at most `m - 1` steps. The events
-(offset `len[k] + 1`, weight `w[k]`) are accumulated without sorting
+(offset `t[k]`, weight `w[k]`) are accumulated without sorting
 (`EventAccumulator`): the weights are summed as 64-bit integers in a dense
 array indexed by offset, the offsets used are marked in a bitset, and the
 step function is read in increasing order of offset from the bitset, in
 O(events + largest offset / 64). Pair counts are integers, so the sums are
-exact. Edges between
-haplotypes with different core alleles have length -1: they are never
-counted, so `P(0)` is the number of pairs sharing the core allele, and the
-pairs within each allele are separated automatically. Edges whose length
-exceeds the largest offset that can be reached from this core are never
-needed as steps.
+exact. The arrays start empty and grow (doubling) to the largest offset
+actually used, which is bounded by the cap of the curve (below), not by the
+length of the chromosome.
+
+The stack reads the divergences of the PBWT directly: it works on the
+offsets `t[k] = q + 1 - d[k]` (comparing offsets is comparing match
+lengths), so no array of match lengths is written at a core. Its top is
+kept in registers, and an end marker (position `m`, an offset below that of
+any edge) pops the remaining edges.
+
+The curves of a single population are built block by block: the haplotypes
+carrying allele `b` at the core are a block of the order (section 2.2),
+all the edges inside a block have `t >= 1`, the edges between blocks are
+never read, and `P(0)` of a block of `m_b` haplotypes is `m_b (m_b - 1) / 2`
+(all its pairs share the core allele) without summing any weight.
+
+**Edges beyond a cap.** An edge with an offset above some cap `c` gives no
+event at or below `c`, and never bounds an edge with offset at most `c`
+(the bounds of an edge have a smaller or equal offset); dropping it leaves
+the positions, hence the weights, of all the other edges unchanged. So a
+first, branch-free pass over the block writes every edge into an array and
+advances the end of the array only when `t <= c`, and the stack only sees
+the edges kept. The cap is at most `t_cap`, the largest offset that can be
+reached from the core (the number of loci between the core and the end of
+the chromosome in the direction of the extension, or the first offset that
+reaches `max_extend` if smaller), and usually much less: the decay cap of
+section 2.6.
 
 ### 2.4 The statistics
 
 - **iHS, nSL (phased)**: one curve per allele at the core, from the edges
-  within each block of the order. nSL uses a distance of 1 per locus.
+  within each block of the order (section 2.3). nSL uses a distance of 1
+  per locus.
 - **Unphased iHS, nSL**: blocks for genotypes 0, 1 and 2 at the core; the
   curves of homozygotes (0 and 2) and of the "non-homozygotes" (0 and 1, 1
   and 2), the latter by merging the steps of two blocks; EHH at the core is
@@ -196,21 +230,39 @@ needed as steps.
   minimum of the pooled adjacent lengths between them, i.e. the same edge to
   which the pooled stack attributes the pair. So a single stack pass over
   the pooled order gives the three curves (population A, population B,
-  pooled): for edge `k` with bounds `p` and `q`, the pairs of population A
-  attributed to it are (number of A haplotypes in positions `p..k-1`) x
-  (number in `k..q-1`), from prefix counts of population membership
-  (`edge_events_xp()`, `EventAccumulator3`). EHH at the
-  core is the homozygosity at the core itself (pairs sharing the core
-  allele), and integration stops when the pooled EHH decays.
+  pooled): for edge `k` with bounds `l` and `r`, the pairs of population A
+  attributed to it are (number of A haplotypes in positions `l..k-1`) x
+  (number in `k..r-1`), from prefix counts of population membership
+  (`edge_events_xp()`, `EventAccumulator3`). A first, branch-free pass
+  (`XpEdges::build()`) keeps the edges with `t` at most the cap (as above),
+  each with its position, its offset and the number of haplotypes of
+  population 1 before it, and the stack carries these prefix counts in its
+  entries. The edges between the blocks of the alleles (`t = 0`) are kept:
+  they give no event, but bound the others. `P(0)` of each curve is the sum,
+  over the blocks of the alleles, of the pairs within the block, from the
+  block sizes and the prefix counts at the block boundaries. The three
+  weights of an offset are stored side by side in the accumulator (one
+  cache line per event). A core must segregate in the pooled sample (from
+  the PBWT counts); EHH at the core is the homozygosity at the core itself
+  (pairs sharing the core allele), and integration stops when the pooled EHH
+  decays.
 - **iHH12**: EHH12 needs the sizes of the two largest groups of identical
   haplotypes at each offset. Groups at offset `t` are runs of the order
-  joined by edges with length `>= t`; adding the edges in decreasing order of
-  length (a counting sort of the edges by length; merging adjacent intervals
-  is O(1) each) gives the groups at every offset from the largest to 0. The
-  number of groups of each size and a bitset of the sizes present give the
-  two largest groups (merges only create larger groups, so the largest size
-  never decreases). EHH1 (all haplotypes) decides when to stop
-  (`ehh12_steps()`, `BlockSizes`).
+  joined by edges with length `>= t`. EHH12 is only needed up to the offset
+  `T` where integration stops (decided by EHH1, below), so `ehh12_steps()`
+  first sets up the groups at offset `T` directly, as the runs of
+  consecutive edges with length `>= T` (one pass, which also collects the
+  edges with `0 <= len < T`), and then adds those edges in decreasing order
+  of length (a counting sort of their lengths, or a comparison sort when
+  `T > 8 M + 64`; merging adjacent intervals is O(1) each), which gives the
+  groups at every offset from `T` down to 0. The number of groups of each
+  size and a bitset of the sizes present give the two largest groups
+  (merges only create larger groups, so the largest size never decreases;
+  `BlockSizes`). EHH1 (all haplotypes) decides when to stop: pairs that
+  differ at the core never match, so its curve is the sum of the curves of
+  the blocks of the two alleles, built with `edge_events()` and the decay
+  cap (section 2.6), and `ehh12_steps()` runs only for the cores that are
+  scored.
 
 ### 2.5 selscan's rules, applied to step functions
 
@@ -247,33 +299,114 @@ ratio of integers, so ties between EHH and the cutoff are decided exactly
 (selscan v2 sums floating point quotients, which can tip an exact tie the
 other way; see `DECISIONS.md`).
 
-### 2.6 Cost
+### 2.6 Only the edges up to the decay of EHH
+
+Only the steps of a curve up to the offset where EHH decays to the cutoff
+are ever used: the decay is found by reading the steps in increasing order
+of offset (`PairCurve::first_decay()`), and the integrals stop there or
+earlier. Most edges are far beyond it: in the benchmark dataset L (two
+populations of 500 individuals, 100,000 loci), 51% of the edges of iHS and
+88% of those of XP-EHH, whose pooled EHH decays fast. So the curves of a
+core are first built with only the edges up to a cap derived from the decay
+found at the previous core of the same sweep (`DecayCap`), the other edges
+being dropped before the stack (section 2.3). If EHH decays within the cap,
+the curve up to the decay, and therefore every result, is the same as with
+all the edges. If it does not, the curves are built again with a larger cap
+(`4 c + 64` after a cap `c`), until EHH decays or the cap reaches `t_cap`,
+which is the computation without any decay cap. The cap therefore changes
+only the work done, never the results: they do not depend on which core
+came before, nor on where the chunks of a sweep start (section 2.8, where
+the first core of a chunk, like a core after one whose EHH did not decay,
+starts directly from `t_cap`).
+
+- **XP (pooled EHH) and iHH12 (EHH1)**: the curve covers all the
+  haplotypes, with the same total number of pairs at every core, and EHH is
+  an increasing function of the number of matching pairs. A pair that
+  matches over offset `t` from the core at step `q` (steps `q - t` to `q`)
+  also matches over offset `t - (q - q')` from an earlier core at step `q'`
+  (steps `q - t` to `q'`, a subset). So if EHH from `q'` decays at offset
+  `T'`, EHH from `q` is at or below it at offset `T' + (q - q')`, and
+  decays there or earlier: that cap is a bound, never too small, and every
+  core needs a single attempt.
+- **Alleles of a single population (iHS, nSL)**: the curve of an allele
+  covers the haplotypes carrying it at the core, a different set at each
+  core, so the cap is only a guess, `T' + T'/4 + 8` for each allele from the
+  decay `T'` of the same allele at the previous core. On dataset L, a
+  tighter margin is slower (18% of the iHS cores already need a second
+  attempt), and a wider one keeps more edges. For unphased data the curves
+  of the two homozygotes share the larger of the two caps, and since the
+  merged curves are integrated up to the later of the two decays, every
+  block finally has the edges up to `min(T*, t_cap)` (`T*` the later
+  decay).
+
+nSL uses a cutoff of 0 (EHH decays only when no pair matches any more),
+which rarely happens within `max_extend` (100 loci): it gains only from
+dropping the edges beyond `t_cap`.
+
+This was checked bit for bit against the kernel without the cap: the R
+test suite, all the outputs of `benchmarks/save_outputs.R` at 1 and 4
+threads and with small chunks, and a differential fuzzer linking both
+kernels into one program (about 423,000 random cases, 20,000 of them under
+AddressSanitizer and UndefinedBehaviorSanitizer, counting the cores that
+needed a second attempt; deliberately broken caps were all detected). See
+`dev/handover.md`.
+
+### 2.7 Cost
 
 - A sweep: O(number of haplotypes) per locus for decoding and the PBWT
   update.
-- A core: O(number of haplotypes) for the stack, plus reading the steps of
-  its curves (at most the number of haplotypes, plus the largest offset / 64
-  words of the bitset), almost independently of how far EHH extends.
-- Memory: O(number of haplotypes) per sweep, plus the outputs; the genotypes
-  stay in the memory-mapped file.
+- A core: O(number of haplotypes) for the branch-free pass selecting the
+  edges, plus the stack over the edges kept (up to the decay cap), plus
+  reading the steps of its curves (at most the number of edges kept, plus
+  cap / 64 words of the bitset). A core whose guessed cap is too small pays
+  the selection pass and the stack again. iHH12 adds, for each scored core,
+  O(number of haplotypes + T) to build its groups. None of this depends much
+  on how far EHH extends.
+- Memory, per sweep (task and direction):
+  - the PBWT (order and divergences, with the scratch arrays of the
+    updates: 16 bytes per haplotype), the decoded locus, and the arrays of
+    edges and of the stack: O(number of haplotypes);
+  - the geometry of the chromosome in the order of the sweep (cumulative
+    physical and scaled distances, last gap larger than `max_gap`: 20 bytes
+    per locus), built once per sweep and shared by its chunks;
+  - the event accumulators, which grow to the largest offset used (at most
+    `t_cap`, usually the decay cap): 8 bytes per offset, 32 for XP;
+  - a chunk waiting to start holds its own copy of the order and
+    divergences (8 bytes per haplotype).
+
+  Plus the outputs, allocated by the caller (per task, `n_loci` x 2 x
+  `values_per_direction` doubles and `n_loci` x 2 statuses); the genotypes
+  stay in the memory-mapped file. Before the geometry was shared and the
+  accumulators sized lazily, each chunk held about 28 bytes per locus of the
+  chromosome (44 for XP): for one XP-EHH task of 4 million loci at 4
+  threads, the peak memory of the C++ benchmark driver fell from 998 to
+  435 MB (of which about 270 MB are the driver's own inputs and outputs).
 
 So a scan costs O(haplotypes x loci), whereas extending each core costs
 O(haplotypes x loci x L). The advantage grows with the extent of
 linkage disequilibrium (and with `max_extend`).
 
-### 2.7 Parallelism
+### 2.8 Parallelism
 
 Each task (population or pair of populations, times chromosome) has two
 independent sweeps (one per direction), which run as OpenMP tasks
-(`n_cores`). When there are fewer sweeps than threads (e.g. one population
-and one chromosome), each sweep is also split into chunks of loci processed
-in parallel: the PBWT state at the start of a chunk is exact, obtained by a
-pass of PBWT updates only over the preceding loci, which launches each chunk
-as soon as its starting state is known. The results therefore do not depend
-on the number of threads or chunks (`test-parallel.R`). Results are written
-into preallocated matrices, one row per locus and one column per direction
-and quantity, so threads never write to the same memory; no R object is
-touched inside the parallel region.
+(`n_cores`). When there are fewer than `2 x n_cores` sweeps (e.g. one
+population and one chromosome: 2 sweeps), each sweep is also split into up
+to `ceiling(4 n_cores / n_sweeps)` chunks of at least `min_chunk` loci
+(R option `tidygensel.min_chunk`, default 2000), processed in parallel. The
+PBWT state at the start of a chunk is exact: it is obtained by a pass of
+PBWT updates only over the preceding loci, which launches each chunk as
+soon as its starting state is known and then processes the last chunk
+itself. This pass is serial within a sweep, and decodes and updates the
+loci before the last chunk a second time: with several threads and a
+single task, it is the main limit to the speed-up. Each chunk starts its
+decay caps afresh (section 2.6), which changes only the work done. The
+results therefore do not depend on the number of threads or chunks
+(`test-parallel.R`). The geometry of a sweep is built once, inside the
+OpenMP task of the sweep, and shared read-only by its chunks through a
+`std::shared_ptr`. Results are written into preallocated matrices, one row
+per locus and one column per direction and quantity, so threads never write
+to the same memory; no R object is touched inside the parallel region.
 
 The only things shared between the parallel tasks are, per scan task, an
 atomic flag set when a missing genotype is met (written only on that error
@@ -281,7 +414,12 @@ path, by either sweep or by any chunk of a sweep), and the first exception
 raised inside the region: exceptions (e.g. `std::bad_alloc`) are caught
 inside each OpenMP task and rethrown by `ehh::run_scan()` once the region
 has finished, since letting one escape an OpenMP region terminates the
-program.
+program. For the same reason, the PBWT state handed to a chunk is copied
+inside the try block of its sweep, into a `std::shared_ptr` that the task
+construct then copies (which cannot throw): a copy made by the task
+construct itself (`firstprivate` of an object holding vectors) runs inside
+the OpenMP runtime, where a `std::bad_alloc` cannot be caught and
+terminates the program.
 
 ## 3. Code layout: a kernel shared with gensel
 
@@ -344,10 +482,13 @@ development laptop (Intel Core i7-10510U, a Skylake-derived CPU affected
 by the "JCC erratum") the speed of the hot loops depends on **code
 alignment**: with identical instructions, a build where `edge_events()`
 and `EventAccumulator::extract()` (and, for unphased data,
-`Pbwt::update_any()`) start at 0 mod 32 bytes instead of 16 runs iHS ~8%
-slower (perf: same instruction count, 7.6% more cycles), because more of
-their instructions are decoded by the legacy decoder instead of the uop
-cache.
+`Pbwt::update_any()`, since replaced by `Pbwt::update_3()`) start at 0 mod
+32 bytes instead of 16 runs iHS ~8% slower (perf: same instruction count,
+7.6% more cycles), because more of their instructions are decoded by the
+legacy decoder instead of the uop cache. (The function names and offsets
+in this section are those of the kernel at the time of the split; the later
+changes of sections 2.3 to 2.8 were all measured with the mitigation below
+in both builds.)
 Where these functions land depends on everything the linker places before
 them, including the cold code of the whole package (`.text.unlikely`), so
 an unrelated edit (here, 13 lines of validation code) can flip it, in
