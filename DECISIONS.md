@@ -200,7 +200,9 @@ Correctness: a slow, independent R implementation of selscan v2.0's rules
 (`tests/testthat/helper-reference.R`) agrees to 1e-10 on simulated data, for
 phased and unphased iHS/nSL and XP-EHH/XP-nSL, over a grid of parameters
 (cutoff, maf, keep_low_freq, trunc_ok, alt, gap_scale, max_gap,
-max_extend), multiple chromosomes and groups.
+max_extend), multiple chromosomes and groups. iHH12 is compared in the same
+way with its own reference (`helper-reference-ihh12.R`), over a smaller
+grid.
 
 ## 4. API
 
@@ -245,8 +247,9 @@ its own commit with a test that failed before the fix:
   values beyond the number of loci mean no limit); first step with
   `max_extend <= 0` on a chromosome spanning 0 bp; `cutoff = 1` (now all
   integrals 0, as in selscan); empty samples (null pointer write); a
-  randomised comparison with the reference (90 random small datasets x
-  parameters, all statistics) was added;
+  randomised comparison with the reference (30 random small datasets, each
+  with 3 random sets of parameters, for phased and unphased iHS, nSL,
+  XP-EHH and XP-nSL; not iHH12) was added;
 - R: `standardise_by_freq()` on small or constant bins (NaN warning, wrong
   values); `n_cores` and `n_bins` must be whole numbers (`n_cores = 1e10`
   aborted R); empty groups (`group_by(.drop = FALSE)`): XP scans error,
