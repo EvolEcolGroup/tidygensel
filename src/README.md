@@ -37,7 +37,11 @@ Anything R specific belongs in `ehh_scan.cpp`, which converts the R inputs
 task lists, the look-up tables and the parameters), allocates the outputs
 and turns the errors of the kernel into R errors. Keeping it thin is the
 point: a change to the algorithms should only touch `ehh_core.*`, and
-therefore reach gensel without any porting.
+therefore reach gensel without any porting. What surrounds the kernel (the
+choice of retained and core loci, the per-statistic parameters, the scores,
+the combination of the statuses of the two directions, the standardisation)
+is written separately in R and in gensel: a change there must be made on
+both sides (see `dev/implementation.md`, section 3).
 
 The public interface of the kernel (`ehh::ScanParams`, `ehh::ScanTask`,
 `ehh::GenotypeMatrix`, `ehh::ByteCode`, `ehh::values_per_direction()`,
