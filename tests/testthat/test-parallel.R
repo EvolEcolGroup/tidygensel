@@ -5,7 +5,12 @@
 # lowers the minimum chunk size, so that small chromosomes are split)
 
 test_that("results do not depend on the number of threads and chunks", {
-  old <- options(tidygensel.min_chunk = 7)
+  # n_cores may not exceed getOption("bigstatsr.ncores.max") (by default the
+  # number of cores of the machine), which is raised here so that the test
+  # also runs on machines with fewer cores than the threads used below (e.g.
+  # CI runners with 2 cores): oversubscribing threads does not change the
+  # results
+  old <- options(tidygensel.min_chunk = 7, bigstatsr.ncores.max = 4)
   on.exit(options(old), add = TRUE)
   H <- sim_haplotypes(60, 400, seed = 31)
   loci <- sim_loci(400, n_chrom = 2, seed = 32, big_gaps = 2)
