@@ -817,17 +817,25 @@ struct Decoder {
   unsigned char lutg[256];
 
   Decoder(bool phased, const ByteCode& code) : phased(phased) {
-    // values outside the valid range (and the -1 of missing bytes) are
-    // treated as missing, so that a wrong table can never put an allele out
-    // of range in the PBWT
+    // only the tables of the data type are read (hap1 and hap2, or dosage:
+    // the caller need not fill the other, see ehh_core.h), and the unused
+    // table is set to missing. Values outside the valid range (and the -1
+    // of missing bytes) are treated as missing, so that a wrong table can
+    // never put an allele out of range in the PBWT
     for (int b = 0; b < 256; b++) {
-      int v1 = code.hap1[b], v2 = code.hap2[b], g = code.dosage[b];
-      bool ok = v1 >= 0 && v1 <= 1 && v2 >= 0 && v2 <= 1;
-      unsigned char pair[2] = {
-        static_cast<unsigned char>(ok ? v1 : 0xFF),
-        static_cast<unsigned char>(ok ? v2 : 0xFF)};
-      std::memcpy(&lut12[b], pair, 2);
-      lutg[b] = static_cast<unsigned char>((g >= 0 && g <= 2) ? g : 0xFF);
+      if (phased) {
+        int v1 = code.hap1[b], v2 = code.hap2[b];
+        bool ok = v1 >= 0 && v1 <= 1 && v2 >= 0 && v2 <= 1;
+        unsigned char pair[2] = {
+          static_cast<unsigned char>(ok ? v1 : 0xFF),
+          static_cast<unsigned char>(ok ? v2 : 0xFF)};
+        std::memcpy(&lut12[b], pair, 2);
+        lutg[b] = 0xFF;
+      } else {
+        int g = code.dosage[b];
+        lutg[b] = static_cast<unsigned char>((g >= 0 && g <= 2) ? g : 0xFF);
+        lut12[b] = 0xFFFF;
+      }
     }
   }
 

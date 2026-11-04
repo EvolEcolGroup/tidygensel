@@ -96,8 +96,9 @@ struct GenotypeMatrix {
 // Decoding of each byte value. Bytes whose entry is -1 are missing (or
 // invalid) and stop the scan with an error.
 //
-// hap1/hap2 are used for phased data (ScanParams::phased), dosage for
-// unphased data; only the table that is used has to be filled. The encoding
+// hap1/hap2 are used for phased data (ScanParams::phased, always the case
+// for iHH12), dosage for unphased data; the kernel reads only the tables
+// that are used, so the other need not be filled. The encoding
 // used by tidypopgen and tidygensel (see R/phased.R) is
 //   byte 0 = 0|0, 1 = 0|1, 2 = 1|1, 3 = missing, 4 = 1|0,
 // i.e. hap1 = {0, 0, 1, -1, 1, -1 ...}, hap2 = {0, 1, 1, -1, 0, -1 ...} and
