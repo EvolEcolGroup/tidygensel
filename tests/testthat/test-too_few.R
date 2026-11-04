@@ -34,17 +34,17 @@ test_that("phased cores with a single derived or ancestral haplotype are too_few
     fun <- if (stat == "ihs") loci_ihs else loci_nsl
     cols <- c(paste0(if (stat == "ihs") "ihh" else "sl", c("1", "0")), stat)
     res <- fun(x, maf = 0, trunc_ok = TRUE)
-    expect_identical(res$status[c(10, 12)], c("too_few", "too_few"))
+    expect_identical(as.character(res$status[c(10, 12)]), c("too_few", "too_few"))
     expect_true(all(is.na(as.matrix(res[c(10, 12), cols]))))
     # with alt, the sum of squared frequencies is defined for a single
     # haplotype: they are scored
     res <- fun(x, maf = 0, trunc_ok = TRUE, alt = TRUE)
-    expect_identical(res$status[c(10, 12)], c("ok", "ok"))
+    expect_identical(as.character(res$status[c(10, 12)]), c("ok", "ok"))
     expect_true(all(is.finite(as.matrix(res[c(10, 12), cols]))))
   }
   # iHH12 uses all the haplotypes: not affected
   res <- loci_ihh12(x, maf = 0, trunc_ok = TRUE)
-  expect_identical(res$status[c(10, 12)], c("ok", "ok"))
+  expect_identical(as.character(res$status[c(10, 12)]), c("ok", "ok"))
 })
 
 test_that("unphased cores with fewer than 2 homozygotes of an allele are too_few", {
@@ -54,17 +54,17 @@ test_that("unphased cores with fewer than 2 homozygotes of an allele are too_few
     fun <- if (stat == "ihs") loci_ihs else loci_nsl
     res <- fun(x, phased = FALSE, trunc_ok = TRUE)
     # one individual homozygous derived; none
-    expect_identical(res$status[c(20, 22)], c("too_few", "too_few"))
+    expect_identical(as.character(res$status[c(20, 22)]), c("too_few", "too_few"))
     expect_true(all(is.na(res[[stat]][c(20, 22)])))
     # with alt: one is enough, none is not
     res <- fun(x, phased = FALSE, trunc_ok = TRUE, alt = TRUE)
-    expect_identical(res$status[c(20, 22)], c("ok", "too_few"))
+    expect_identical(as.character(res$status[c(20, 22)]), c("ok", "too_few"))
     # all heterozygous: too many heterozygotes if maf > 0, and too few
     # homozygotes at maf = 0, with or without alt
-    expect_identical(res$status[24], "hets")
+    expect_identical(as.character(res$status[24]), "hets")
     for (alt in c(FALSE, TRUE)) {
       res <- fun(x, phased = FALSE, trunc_ok = TRUE, maf = 0, alt = alt)
-      expect_identical(res$status[24], "too_few")
+      expect_identical(as.character(res$status[24]), "too_few")
     }
   }
 })

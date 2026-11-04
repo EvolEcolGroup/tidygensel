@@ -98,7 +98,9 @@
 #'   `position`, `freq` (frequency of the alternate allele), the integrated
 #'   EHH (`ihh1` and `ihh0` for iHS on phased data, `sl1` and `sl0` for nSL;
 #'   see Details for unphased data), the unstandardised (`ihs`, `nsl`) and
-#'   standardised (`ihs_std`, `nsl_std`) scores, and `status`, which is "ok"
+#'   standardised (`ihs_std`, `nsl_std`) scores, and `status`, a factor
+#'   (with the levels "not_core", "ok", "edge", "gap", "hets", "too_few" and
+#'   "zero_ihh", in this order, for every statistic), which is "ok"
 #'   for loci with a score, and otherwise gives the reason why there is none:
 #'   "not_core" (not a core locus), "edge" (end of chromosome reached),
 #'   "gap" (gap larger than `max_gap`), "hets" (unphased data, too many

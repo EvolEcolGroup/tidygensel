@@ -247,8 +247,8 @@ status.
   (defaults to the two groups if there are exactly two).
 - All return one row per locus of the gen_tibble (in `show_loci()` order), with
   NA for loci without a score and a `status` column giving the reason
-  (`not_core`, `edge`, `gap`, `hets`, `too_few`, `zero_ihh`), plus
-  unstandardised and
+  (a factor: `not_core`, `ok`, `edge`, `gap`, `hets`, `too_few`,
+  `zero_ihh`; section 11), plus unstandardised and
   standardised scores. Standardisation (`standardise_by_freq()`) follows
   selscan's `norm` (100 frequency bins, sample variance, bins with < 20 loci
   give NA; genome-wide for XP) and is done across all chromosomes in the
@@ -475,3 +475,27 @@ cases (20,000 under AddressSanitizer and UndefinedBehaviorSanitizer):
 genotype, in the one direction that was swept), and none otherwise. The R
 reference implementation (`helper-reference.R`) applies the same rule, so
 the reference comparisons hold, and `test-too_few.R` checks each case.
+
+## 11. The `status` column is a factor
+
+**Decision** (Andrea, 4 November 2026): the `status` column of every scan
+(`loci_ihs()`, `loci_nsl()`, `loci_xpehh()`, `loci_xpnsl()`,
+`loci_ihh12()`) is a factor, whose levels are the labels of the locus
+statuses of the shared C++ code (`ehh::locus_status_label()`), in code
+order, for every statistic: `not_core`, `ok`, `edge`, `gap`, `hets`,
+`too_few`, `zero_ihh`. Its integer codes are those of `ehh::LocusStatus`
+(as in gensel's output) plus 1; `ehh_results_cpp()` builds it directly, so
+the labels are written only in C++. Comparisons such as `status == "ok"`,
+`%in%`, `dplyr::filter()` and `dplyr::count()` work as before;
+`table(status)` now lists the statuses that do not occur too. Groups are
+bound with the same levels; binding with an older result, whose status
+is character, gives a character column with `dplyr::bind_rows()` (and
+adds the labels to the levels with `rbind()`). `ehh_decay()`, `windows_extreme_scores()` and
+`standardise_by_freq()` do not use the status.
+
+It saves 4 bytes per row of the output (a pointer to a string becomes an
+integer). On 300,000 loci with 20 groups: phased iHS, result 428 to 405 MB
+(75 to 71 B per row), R heap peak 566 to 556 MB, peak RSS 870 to 775 MB;
+unphased iHS, 611 to 588 MB, 889 to 877 MB and 1292 to 1113 MB; iHH12,
+337 to 314 MB, 465 to 466 MB and 833 to 775 MB. With a single group, the
+result is 120 to 116 B per row; the times did not change.

@@ -121,7 +121,7 @@ expect_single_matches_ref <- function(H, loci, phased, stat, args = list(),
   Hg <- H[rows, , drop = FALSE]
   if (!phased) Hg <- haps_to_genotypes(Hg)
   ref <- edge_ref_single(Hg, loci, phased, stat, args)
-  expect_identical(res$status, ref$status)
+  expect_identical(as.character(res$status), ref$status)
   prefix <- if (stat == "ihs") "ihh" else "sl"
   cols <- if (phased) {
     paste0(prefix, c("1", "0"))
@@ -155,7 +155,7 @@ expect_xp_matches_ref <- function(H, loci, n_a, phased, stat, args = list(),
     hb <- haps_to_genotypes(hb)
   }
   ref <- edge_ref_xp(ha, hb, loci, phased, stat, args)
-  expect_identical(res$status, ref$status)
+  expect_identical(as.character(res$status), ref$status)
   prefix <- if (stat == "xpehh") "ihh" else "sl"
   ok <- res$status == "ok"
   expect_equal(res[[paste0(prefix, "_a")]][ok], ref$vals[ok, 1],
@@ -179,7 +179,7 @@ expect_ihh12_matches_edge_ref <- function(H, loci, args = list(), pops = NULL,
   res <- do.call(loci_ihh12, c(list(x), args))
   if (!is.null(group)) res <- res[res$group == group, ]
   ref <- edge_ref_ihh12(H[rows, , drop = FALSE], loci, args)
-  expect_identical(res$status, ref$status)
+  expect_identical(as.character(res$status), ref$status)
   ok <- res$status == "ok"
   expect_equal(res$ihh12[ok], ref$ihh12[ok], tolerance = 1e-10)
   invisible(res)
@@ -205,7 +205,7 @@ test_that("max_extend <= 0 always allows one step from the core", {
   for (me in c(0, -1)) {
     args <- list(maf = 0, max_extend = me, cutoff = 0.5)
     res <- expect_single_matches_ref(H, loci, TRUE, "ihs", args)
-    expect_identical(res$status[1], "edge")
+    expect_identical(as.character(res$status[1]), "edge")
     args$trunc_ok <- TRUE
     res <- expect_single_matches_ref(H, loci, TRUE, "ihs", args)
     expect_gt(res$ihh1[3], 0)
@@ -260,7 +260,7 @@ test_that("unphased cores with too many heterozygotes are skipped", {
   loci <- sim_loci(30, seed = 84)
   for (stat in c("ihs", "nsl")) {
     res <- expect_single_matches_ref(H, loci, FALSE, stat, list(maf = 0.3))
-    expect_identical(res$status[15], "hets")
+    expect_identical(as.character(res$status[15]), "hets")
     res <- expect_single_matches_ref(H, loci, FALSE, stat, list(maf = 0.1))
     expect_false(res$status[15] %in% c("hets", "not_core"))
   }

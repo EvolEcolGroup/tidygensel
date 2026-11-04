@@ -158,11 +158,6 @@
   invisible(x)
 }
 
-# labels of locus status codes (ehh::LocusStatus, in src/ehh_results.h)
-.status_label <- function(code) {
-  ehh_status_labels_cpp()[code + 1L]
-}
-
 # The output tibble of a scan, for one group (or for the pair of groups of
 # an XP scan): the kernel's results of its tasks (`res`, elements of the
 # value of ehh_scan_cpp(), with the indices of the loci of each task in
@@ -176,10 +171,11 @@
 .scan_output <- function(loci, res, task_loci, stat, phased, freqs,
                          n_bins = 1, detailed = FALSE) {
   # (min_n = 20: the default of standardise_by_freq())
+  # (the status is a factor, whose levels are the labels of the locus
+  # statuses, ehh::LocusStatus, in code order)
   cols <- ehh_results_cpp(res, task_loci, nrow(loci), stat, phased, freqs,
     n_bins = n_bins, min_n = 20, detailed = detailed
   )
-  cols$status <- .status_label(cols$status)
   tibble::new_tibble(
     c(
       list(

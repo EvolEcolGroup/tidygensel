@@ -91,7 +91,9 @@ with columns \code{group} (only if \code{.x} is grouped), \code{name}, \code{chr
 \code{position}, \code{freq} (frequency of the alternate allele), the integrated
 EHH (\code{ihh1} and \code{ihh0} for iHS on phased data, \code{sl1} and \code{sl0} for nSL;
 see Details for unphased data), the unstandardised (\code{ihs}, \code{nsl}) and
-standardised (\code{ihs_std}, \code{nsl_std}) scores, and \code{status}, which is "ok"
+standardised (\code{ihs_std}, \code{nsl_std}) scores, and \code{status}, a factor
+(with the levels "not_core", "ok", "edge", "gap", "hets", "too_few" and
+"zero_ihh", in this order, for every statistic), which is "ok"
 for loci with a score, and otherwise gives the reason why there is none:
 "not_core" (not a core locus), "edge" (end of chromosome reached),
 "gap" (gap larger than \code{max_gap}), "hets" (unphased data, too many

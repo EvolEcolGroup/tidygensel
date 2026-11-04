@@ -200,7 +200,7 @@ test_that("unphased XP cores must have more than one genotype", {
     population
   )
   res <- loci_xpehh(xg, "a", "b", phased = FALSE)
-  expect_identical(res$status[30], "not_core")
+  expect_identical(as.character(res$status[30]), "not_core")
   # but it is a core for phased data (both alleles in the pooled sample)
   expect_false(loci_xpehh(xg, "a", "b")$status[30] == "not_core")
 })
@@ -216,7 +216,7 @@ test_that("loci with a minor allele frequency equal to maf are kept", {
   # selscan v3 and its manual only remove MAF < maf
   expect_false(res$status[40] == "not_core")
   expect_true(res$status[40] %in% c("ok", "edge", "gap"))
-  expect_identical(loci_ihs(x, maf = 0.051)$status[40], "not_core")
+  expect_identical(as.character(loci_ihs(x, maf = 0.051)$status[40]), "not_core")
 })
 
 test_that("map = \"physical\" uses positions in Mb, as selscan's --pmap", {

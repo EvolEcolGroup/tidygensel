@@ -37,6 +37,8 @@ int get_n_bins(double n_bins) {
 
 } // namespace
 
+CharacterVector ehh_status_labels_cpp();
+
 //' Results of the loci of a scan (internal)
 //'
 //' The scores and statuses of all the loci of one group (or of the pair of
@@ -58,8 +60,9 @@ int get_n_bins(double n_bins) {
 //'   (ehh::standardise_by_freq())
 //' @param detailed whether to add the detailed columns
 //' @returns a named list of the columns of the output after name,
-//'   chromosome and position (ehh_results.h), with the status as integer
-//'   codes (ehh::LocusStatus)
+//'   chromosome and position (ehh_results.h), with the status as a factor
+//'   whose levels are the labels of the locus statuses in code order
+//'   (ehh::LocusStatus, ehh::locus_status_label())
 //' @keywords internal
 //' @noRd
 // [[Rcpp::export]]
@@ -96,9 +99,18 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
   int* sp = status.begin();
 
   std::vector<double> v(nv), d(2 * ni), down(ni), up(ni);
+  // (the status column is a factor: the codes of its levels, 1-based, are
+  // the codes of ehh::LocusStatus plus 1)
+  auto factor_code = [](int code) {
+    if (code < 0 || code >= ehh::n_locus_status) {
+      stop("ehh_results_cpp: unknown status code %d", code);
+    }
+    return code + 1;
+  };
   // every locus is first a locus that is not a core (not in any task)
-  int st = ehh::locus_result(s, phased, nullptr, nullptr, ehh::ST_NOT_CORE,
-                             ehh::ST_NOT_CORE, NA_REAL, v.data(), d.data());
+  int st = factor_code(ehh::locus_result(s, phased, nullptr, nullptr,
+                                         ehh::ST_NOT_CORE, ehh::ST_NOT_CORE,
+                                         NA_REAL, v.data(), d.data()));
   for (R_xlen_t i = 0; i < n; i++) {
     for (int c = 0; c < nv; c++) vp[c][i] = v[c];
     for (int c = 0; c < nd; c++) dp[c][i] = d[c];
@@ -128,8 +140,9 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
         down[k] = pv[k * m + j];
         up[k] = pv[(ni + k) * m + j];
       }
-      sp[i] = ehh::locus_result(s, phased, down.data(), up.data(), ps[j],
-                                ps[m + j], NA_REAL, v.data(), d.data());
+      sp[i] = factor_code(ehh::locus_result(s, phased, down.data(),
+                                            up.data(), ps[j], ps[m + j],
+                                            NA_REAL, v.data(), d.data()));
       for (int c = 0; c < nv; c++) vp[c][i] = v[c];
       for (int c = 0; c < nd; c++) dp[c][i] = d[c];
     }
@@ -163,6 +176,8 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
   }
   out[k] = std_score;
   names[k++] = ehh::std_column(s);
+  status.attr("levels") = ehh_status_labels_cpp();
+  status.attr("class") = "factor";
   out[k] = status;
   names[k++] = "status";
   for (int c = 0; c < nd; c++, k++) {

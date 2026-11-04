@@ -548,7 +548,9 @@ These functions are serial, keep no state, and write the missing value
 given by the caller (`NA_REAL` in R, `NaN` in gensel). The R package uses
 them for each group: `ehh_results_cpp()` reads the results of the tasks of
 the group directly, without assembling matrices of all the loci, and
-returns the output columns (the status as codes, turned into labels in R);
+returns the output columns (the status as a factor, whose levels are the
+labels of `ehh::locus_status_label()` in code order, so that its integer
+codes are the codes of `ehh::LocusStatus` plus 1);
 `standardise_by_freq()` checks its arguments in R and calls
 `ehh::standardise_by_freq()` (keeping one R behaviour in its wrapper:
 integer scores whose sums overflow an `int` give NA to their bin, as R's

@@ -10,7 +10,7 @@ test_that("iHH12 matches the reference implementation", {
   for (args in grid) {
     res <- do.call(loci_ihh12, c(list(x), args))
     ref <- do.call(ref_ihh12, c(list(H, loci$position, loci$genetic_dist), args))
-    expect_identical(res$status, ref$status)
+    expect_identical(as.character(res$status), ref$status)
     ok <- res$status == "ok"
     expect_equal(res$ihh12[ok], ref$ihh12[ok], tolerance = 1e-10)
   }
@@ -29,7 +29,7 @@ test_that("iHH12 matches the reference implementation", {
     for (chr in 1:2) {
       i <- which(loci3$chromosome == chr)
       ref <- ref_ihh12(hg[, i], loci3$position[i], loci3$genetic_dist[i])
-      expect_identical(rg$status[i], ref$status)
+      expect_identical(as.character(rg$status[i]), ref$status)
       ok <- ref$status == "ok"
       expect_equal(rg$ihh12[i][ok], ref$ihh12[ok], tolerance = 1e-10)
     }
@@ -50,7 +50,7 @@ expect_ihh12_matches_ref <- function(H, grid) {
   for (args in grid) {
     res <- do.call(loci_ihh12, c(list(x), args))
     ref <- do.call(ref_ihh12, c(list(H, pos, loci$genetic_dist), args))
-    expect_identical(res$status, ref$status)
+    expect_identical(as.character(res$status), ref$status)
     ok <- res$status == "ok"
     expect_gt(sum(ok), 20)
     expect_equal(res$ihh12[ok], ref$ihh12[ok], tolerance = 1e-10)

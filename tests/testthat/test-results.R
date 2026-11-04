@@ -179,7 +179,7 @@ test_that("results of the loci are computed as in selscan", {
         unname(freqs),
         n_bins = n_bins, min_n = 5, detailed = detailed
       )
-      cols$status <- .status_label(cols$status)
+      cols$status <- as.character(cols$status)
       expected <- c(freqs, results_ref(fk$vals, fk$status, stat, phased,
         freq = freqs[[1]], n_bins = n_bins, detailed = detailed
       ))
@@ -220,11 +220,11 @@ test_that("statuses of the two directions are combined as in selscan", {
   )
   ok <- g$down == 1 & g$up == 1
   expect_identical(
-    .status_label(cols$status),
+    as.character(cols$status),
     combine_ref(status, ok_values = !(ok & g$zero))
   )
   # the first reason to skip, downstream first
-  st <- .status_label(cols$status)
+  st <- as.character(cols$status)
   expect_identical(st[g$down == 3 & g$up == 2 & !g$zero], "gap")
   expect_identical(st[g$down == 1 & g$up == 4 & !g$zero], "hets")
   expect_identical(st[g$down == 1 & g$up == 1 & g$zero], "zero_ihh")
@@ -396,4 +396,26 @@ test_that("the kernel parameters of each statistic are set by scan_params()", {
     list(stat = 2L, phased = FALSE, alt = TRUE, xp = TRUE)
   )
   expect_error(kp("foo"), "unknown statistic")
+})
+
+test_that("the status column is a factor of the labels in code order", {
+  labels <- c("not_core", "ok", "edge", "gap", "hets", "too_few", "zero_ihh")
+  H <- sim_haplotypes(40, 120, seed = 95)
+  loci <- sim_loci(120, n_chrom = 2, seed = 96)
+  x <- sim_phased_gt(H, loci, pops = rep(c("a", "b"), each = 10))
+  xg <- dplyr::group_by(x, population)
+  outs <- list(
+    loci_ihs(x), loci_nsl(xg, phased = FALSE, detailed = TRUE),
+    loci_ihh12(xg), loci_xpehh(xg), loci_xpnsl(xg, phased = FALSE)
+  )
+  for (res in outs) {
+    expect_s3_class(res$status, "factor")
+    expect_identical(levels(res$status), labels)
+    expect_false(anyNA(res$status))
+  }
+  # the groups are bound with the same levels, in the order of the groups
+  r <- loci_ihs(xg)
+  ra <- loci_ihs(dplyr::filter(x, population == "a"))
+  expect_identical(r$status[r$group == "a"], ra$status)
+  expect_identical(table(r$status)[["ok"]], sum(r$status == "ok"))
 })

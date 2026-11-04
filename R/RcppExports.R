@@ -22,8 +22,9 @@
 #'   (ehh::standardise_by_freq())
 #' @param detailed whether to add the detailed columns
 #' @returns a named list of the columns of the output after name,
-#'   chromosome and position (ehh_results.h), with the status as integer
-#'   codes (ehh::LocusStatus)
+#'   chromosome and position (ehh_results.h), with the status as a factor
+#'   whose levels are the labels of the locus statuses in code order
+#'   (ehh::LocusStatus, ehh::locus_status_label())
 #' @keywords internal
 #' @noRd
 ehh_results_cpp <- function(res, task_loci, n_loci, stat, phased, freqs, n_bins, min_n, detailed) {
