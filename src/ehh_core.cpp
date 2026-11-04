@@ -1284,7 +1284,7 @@ void ehh12_steps(const int* d, int q, int M, int T, StepFunction& sf,
     bs.add(sz);
     P += static_cast<double>(static_cast<int64_t>(sz) * (sz - 1) / 2);
   };
-  if (T0 <= 8 * M + 64) {
+  if (static_cast<int64_t>(T0) <= 8 * static_cast<int64_t>(M) + 64) {
     lcount.assign(T0 + 1, 0);
     // the edges with 0 <= len < T0, in order (counting sort, below)
     order.resize(M);
@@ -1481,6 +1481,40 @@ int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
     }
     return VAL_PARAMS;
   }
+  // the numeric parameters (maf only where it is used: unphased iHS and
+  // nSL); infinite values are allowed where they have a meaning
+  const char* bad = nullptr;
+  if (!(p.cutoff >= 0 && p.cutoff <= 1)) {
+    bad = "cutoff should be a number between 0 and 1";
+  } else if (std::isnan(p.max_extend)) {
+    bad = "max_extend should be a number (not NaN)";
+  } else if (!(p.gap_scale > 0)) {
+    bad = "gap_scale should be a number > 0";
+  } else if (std::isnan(p.max_gap)) {
+    bad = "max_gap should be a number (not NaN)";
+  } else if (!p.phased && !p.xp && !(p.maf >= 0 && p.maf <= 0.5)) {
+    bad = "maf should be a number between 0 and 0.5 (for unphased data)";
+  }
+  if (bad) {
+    if (task_index) *task_index = -1;
+    if (message) *message = bad;
+    return VAL_PARAMS;
+  }
+  // the sweeps index the haplotypes and the output values with int: at most
+  // 2 * rows + 2 haplotype slots, and 2 * values_per_direction(p) values
+  // per locus
+  const size_t max_rows =
+    static_cast<size_t>(std::numeric_limits<int>::max() / 2 - 1);
+  const size_t max_loci =
+    static_cast<size_t>(std::numeric_limits<int>::max()) /
+    static_cast<size_t>(2 * values_per_direction(p));
+  // positions must be finite and must not decrease
+  auto sorted = [](const std::vector<double>& v) {
+    for (size_t j = 0; j < v.size(); j++) {
+      if (!std::isfinite(v[j]) || (j > 0 && v[j] < v[j - 1])) return false;
+    }
+    return true;
+  };
   for (size_t i = 0; i < tasks.size(); i++) {
     const ScanTask& t = tasks[i];
     if (task_index) *task_index = static_cast<int>(i);
@@ -1488,6 +1522,12 @@ int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
     if (t.pos.size() != n || t.gpos.size() != n || t.is_core.size() != n) {
       if (message) {
         *message = "inconsistent lengths in task " + std::to_string(i + 1);
+      }
+      return VAL_LENGTHS;
+    }
+    if (t.rows.size() > max_rows) {
+      if (message) {
+        *message = "too many rows in task " + std::to_string(i + 1);
       }
       return VAL_LENGTHS;
     }
@@ -1527,12 +1567,21 @@ int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
       }
       return VAL_OUTPUT;
     }
-    // the sweeps index the loci with int
-    if (n > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    if (n > max_loci) {
       if (message) {
         *message = "too many loci in task " + std::to_string(i + 1);
       }
       return VAL_LENGTHS;
+    }
+    // (genetic positions are not used by nSL and XP-nSL)
+    const char* bad_pos = !sorted(t.pos) ? "pos" :
+      (p.stat != 1 && !sorted(t.gpos)) ? "gpos" : nullptr;
+    if (bad_pos) {
+      if (message) {
+        *message = std::string(bad_pos) + " should be finite and "
+          "non-decreasing in task " + std::to_string(i + 1);
+      }
+      return VAL_POSITIONS;
     }
   }
   if (task_index) *task_index = -1;

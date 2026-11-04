@@ -459,8 +459,12 @@ The interface of the kernel (`ehh_core.h`) is:
   downstream and upstream);
 - `ehh::validate_tasks()`: the cheap checks (lengths, indices within the
   matrix, populations, allocated outputs, a valid statistic: iHH12 only
-  for phased data and a single population), as an error code and a
-  message;
+  for phased data and a single population; numeric parameters in range,
+  i.e. `cutoff` in [0, 1], `gap_scale > 0`, no NaN `max_extend` or
+  `max_gap`, and `maf` in [0, 0.5] for unphased iHS and nSL; finite and
+  non-decreasing `pos`, and `gpos` unless the statistic is nSL or XP-nSL;
+  numbers of rows and loci that fit the `int` indices of the sweeps), as an
+  error code and a message;
 - `ehh::run_scan()`: runs all the tasks, and returns 0 or the 1-based index
   of the first task where a missing genotype was found.
 

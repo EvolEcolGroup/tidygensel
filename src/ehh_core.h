@@ -36,7 +36,12 @@ enum ScanStatus {
   ST_HETS = 4  // unphased only: too many heterozygotes at the core
 };
 
-// Parameters shared by all tasks of a scan
+// Parameters shared by all tasks of a scan. validate_tasks() refuses
+// (VAL_PARAMS) a cutoff outside [0, 1], a gap_scale that is not > 0, a NaN
+// max_extend or max_gap and, for unphased iHS and nSL (the only statistics
+// that use it), a maf outside [0, 0.5]; infinite values of max_extend,
+// gap_scale and max_gap are allowed. (The R package and gensel apply
+// stricter rules of their own before calling the kernel.)
 struct ScanParams {
   int stat;          // 0 = iHS / XP-EHH, 1 = nSL / XP-nSL, 2 = iHH12
   bool phased;       // phased haplotypes, or unphased multilocus genotypes
@@ -52,7 +57,9 @@ struct ScanParams {
 };
 
 // One task: one chromosome for one population (or, for XP statistics, for a
-// pair of populations)
+// pair of populations). validate_tasks() refuses (VAL_POSITIONS) positions
+// pos that are not finite or that decrease, and likewise for gpos, except
+// for nSL and XP-nSL (stat 1), which do not use it.
 struct ScanTask {
   std::vector<size_t> rows;   // 0-based rows (individuals) of the genotype matrix
   std::vector<int> pop;       // XP only: population (0 or 1) of each row
@@ -123,13 +130,19 @@ int values_per_direction(const ScanParams& p);
 // Result of validate_tasks()
 enum ValidationStatus {
   VAL_OK = 0,
-  VAL_LENGTHS = 1,   // pos, gpos or is_core do not have one value per locus
+  VAL_LENGTHS = 1,   // pos, gpos or is_core do not have one value per locus,
+                     // or a task has too many rows (more than INT_MAX / 2 - 1)
+                     // or loci (more than INT_MAX / (2 *
+                     // values_per_direction(p)))
   VAL_ROW_RANGE = 2, // a row index is outside the matrix
   VAL_COL_RANGE = 3, // a column index is outside the matrix
   VAL_POP = 4,       // XP: pop is not one value of 0 or 1 per row
   VAL_OUTPUT = 5,    // out or status is null for a task with loci
-  VAL_PARAMS = 6     // stat is not 0, 1 or 2, or iHH12 (stat 2) is asked
-                     // for unphased data or as a cross-population statistic
+  VAL_PARAMS = 6,    // stat is not 0, 1 or 2, iHH12 (stat 2) is asked for
+                     // unphased data or as a cross-population statistic, or
+                     // a numeric parameter is out of range (see ScanParams)
+  VAL_POSITIONS = 7  // pos (or, unless stat is 1, gpos) is not finite or
+                     // decreases within a task
 };
 
 // Check the tasks against the matrix and the parameters, without touching

@@ -118,3 +118,92 @@ test_that("all-heterozygous unphased cores follow the rule of hets", {
     expect_identical(res[[1]]$status[het, ], c(0L, 0L))
   }
 })
+
+test_that("the kernel refuses parameters that are not numbers in range", {
+  # the R wrappers and gensel check them first, with their own (stricter)
+  # rules; the kernel used to run with them (a NaN max_extend for nSL was
+  # undefined behaviour, a NaN cutoff never stopped the extension)
+  H <- sim_haplotypes(8, 10, seed = 33)
+  x <- contract_gt(H)
+  task <- list(contract_task(x, TRUE))
+  task_xp <- list(contract_task(x, TRUE, pop = rep(0:1, each = 2)))
+  run <- function(...) {
+    params <- contract_params(...)
+    contract_run(x, if (params$xp) task_xp else task, params)
+  }
+  cases <- list(
+    list(stat = 0L), list(stat = 1L), list(stat = 2L),
+    list(stat = 0L, phased = FALSE), list(stat = 1L, xp = TRUE)
+  )
+  for (case in cases) {
+    r <- function(...) do.call(run, c(case, list(...)))
+    expect_type(r(), "list")
+    expect_error(r(max_extend = NaN), "max_extend should be")
+    for (v in c(0, -1, NaN)) {
+      expect_error(r(gap_scale = v), "gap_scale should be")
+    }
+    for (v in c(NaN, -0.1, 1.5)) {
+      expect_error(r(cutoff = v), "cutoff should be")
+    }
+    expect_error(r(max_gap = NaN), "max_gap should be")
+    # the limits, and infinite values, are accepted
+    for (v in list(
+      list(cutoff = 0), list(cutoff = 1), list(max_extend = Inf),
+      list(max_extend = -Inf), list(max_extend = 0), list(gap_scale = Inf),
+      list(max_gap = Inf), list(max_gap = -1)
+    )) {
+      expect_type(do.call(r, v), "list")
+    }
+  }
+  # maf is used (and checked) only for unphased iHS and nSL
+  for (v in c(NaN, -0.1, 0.6)) {
+    expect_error(run(phased = FALSE, maf = v), "maf should be")
+    expect_error(run(stat = 1L, phased = FALSE, maf = v), "maf should be")
+    expect_type(run(maf = v), "list")
+    expect_type(run(stat = 2L, maf = v), "list")
+    expect_type(run(phased = FALSE, xp = TRUE, maf = v), "list")
+  }
+  for (v in c(0, 0.5)) expect_type(run(phased = FALSE, maf = v), "list")
+})
+
+test_that("the kernel refuses positions that are not finite or decrease", {
+  H <- sim_haplotypes(8, 10, seed = 34)
+  x <- contract_gt(H)
+  pos <- 1000 * (1:10)
+  gpos <- (1:10) / 1000
+  run <- function(params, ..., pop = if (params$xp) rep(0:1, each = 2)) {
+    contract_run(x, list(contract_task(x, TRUE, pop = pop, ...)), params)
+  }
+  bad_pos <- list(
+    replace(pos, 3, NaN), replace(pos, 3, Inf), replace(pos, 10, -Inf),
+    replace(pos, 5, 500), rev(pos)
+  )
+  bad_gpos <- list(replace(gpos, 3, NA), replace(gpos, 1, -Inf),
+    replace(gpos, 5, 0))
+  for (params in list(
+    contract_params(0L), contract_params(1L), contract_params(2L),
+    contract_params(0L, phased = FALSE), contract_params(0L, xp = TRUE),
+    contract_params(1L, xp = TRUE)
+  )) {
+    for (b in bad_pos) {
+      expect_error(run(params, pos = b), "^pos should be")
+    }
+    # duplicated positions are allowed
+    expect_type(run(params, pos = replace(pos, 4, pos[3])), "list")
+    expect_type(run(params, gpos = replace(gpos, 4, gpos[3])), "list")
+    # genetic positions are ignored by nSL and XP-nSL (stat 1)
+    for (b in bad_gpos) {
+      if (params$stat == 1L) {
+        expect_type(run(params, gpos = b), "list")
+      } else {
+        expect_error(run(params, gpos = b), "^gpos should be")
+      }
+    }
+  }
+  # the message names the task
+  tasks <- list(contract_task(x, TRUE), contract_task(x, TRUE, pos = rev(pos)))
+  expect_error(
+    contract_run(x, tasks, contract_params(0L)),
+    "pos should be finite and non-decreasing in task 2"
+  )
+})
