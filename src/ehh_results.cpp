@@ -14,17 +14,6 @@ namespace ehh {
 
 namespace {
 
-// the kernel's parameters that say which statistic is computed (enough for
-// values_per_direction())
-ScanParams statistic_params(Statistic s, bool phased) {
-  ScanParams p{};
-  p.stat = (s == Statistic::NSL || s == Statistic::XPNSL) ? 1 :
-           ((s == Statistic::IHH12) ? 2 : 0);
-  p.xp = is_xp(s);
-  p.phased = (s == Statistic::IHH12) ? true : phased;
-  return p;
-}
-
 // prefix of the names of the integrals: "sl" for the statistics whose
 // distance is one per locus (nSL, XP-nSL), "ihh" otherwise
 std::string integral_prefix(Statistic s) {
@@ -63,6 +52,55 @@ bool is_xp(Statistic s) {
   return s == Statistic::XPEHH || s == Statistic::XPNSL;
 }
 
+int n_populations(Statistic s) { return is_xp(s) ? 2 : 1; }
+
+/******************************************************************************/
+// Parameters of the kernel
+/******************************************************************************/
+
+ScanParams scan_params(Statistic s, bool phased, const ScanOptions& o) {
+  ScanParams p{};
+  p.stat = (s == Statistic::NSL || s == Statistic::XPNSL) ? 1 :
+           ((s == Statistic::IHH12) ? 2 : 0);
+  p.xp = is_xp(s);
+  p.phased = (s == Statistic::IHH12) ? true : phased;
+  p.cutoff = (s == Statistic::NSL) ? 0.0 : o.cutoff;
+  p.max_extend = o.max_extend;
+  p.gap_scale = o.gap_scale;
+  p.max_gap = o.max_gap;
+  p.trunc_ok = o.trunc_ok;
+  p.alt = (s == Statistic::IHH12) ? false : o.alt;
+  p.maf = p.xp ? 0.0 : o.maf;
+  p.min_chunk = o.min_chunk;
+  return p;
+}
+
+/******************************************************************************/
+// Loci used to build haplotypes, and cores
+/******************************************************************************/
+
+double minor_allele_freq(double n_alt, double n_valid) {
+  double minor = (n_alt < n_valid - n_alt) ? n_alt : n_valid - n_alt;
+  return minor / n_valid;
+}
+
+LocusRole locus_role(Statistic s, const double* n_alt, const double* n_valid,
+                     double maf, bool keep_low_freq) {
+  LocusRole r;
+  if (is_xp(s)) {
+    double alt = n_alt[0] + n_alt[1];
+    double valid = n_valid[0] + n_valid[1];
+    r.retained = true;
+    r.core = alt > 0 && alt < valid;
+  } else {
+    // (comparisons with a NaN frequency are false)
+    double m = minor_allele_freq(n_alt[0], n_valid[0]);
+    r.retained = keep_low_freq || m >= maf;
+    r.core = r.retained && m > 0 && m >= maf;
+  }
+  return r;
+}
+
 /******************************************************************************/
 // Statuses of the loci
 /******************************************************************************/
@@ -89,7 +127,7 @@ int combine_status(int st_down, int st_up, bool values_ok) {
 /******************************************************************************/
 
 int n_integrals(Statistic s, bool phased) {
-  return values_per_direction(statistic_params(s, phased));
+  return values_per_direction(scan_params(s, phased, ScanOptions()));
 }
 
 int n_value_columns(Statistic s, bool phased) {

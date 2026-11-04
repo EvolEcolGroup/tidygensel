@@ -99,9 +99,13 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
     # as in loci_ihs(), the frequencies ignore missing genotypes, and only
     # the loci used to build haplotypes need complete data
     n_valid <- colSums(!is.na(alleles)) * if (phased) 1 else 2
-    maf_obs <- .minor_allele_freq(colSums(alleles, na.rm = TRUE), n_valid)
-    # (maf_obs is NaN in a group without individuals)
-    keep <- keep_low_freq | (!is.na(maf_obs) & maf_obs >= maf)
+    # the loci used to build haplotypes, as in loci_ihs() (ehh::locus_role(),
+    # in src/ehh_results.cpp; none in a group without individuals, unless
+    # keep_low_freq), and the focal locus
+    keep <- ehh_loci_cpp("ihs", as.matrix(colSums(alleles, na.rm = TRUE)),
+      as.matrix(n_valid),
+      cols = 1L, maf = maf, keep_low_freq = keep_low_freq
+    )$retained
     keep[i_focal] <- TRUE
     used <- which(keep)
     if (anyNA(alleles[, used])) {

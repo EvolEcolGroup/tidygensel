@@ -243,3 +243,49 @@ NumericVector ehh_standardise_cpp(SEXP score, SEXP freq, double n_bins,
   }
   return out;
 }
+
+//' Retained loci and cores (internal)
+//'
+//' ehh::locus_role() of each locus.
+//'
+//' @param stat the name of the statistic (ehh::statistic_name())
+//' @param n_alt,n_valid numeric matrices of the numbers of alternate and
+//'   valid alleles, one row per locus and one column per group
+//' @param cols the (1-based) columns of the population(s) of the scan: one,
+//'   or two for XP statistics (pop_a and pop_b)
+//' @param maf,keep_low_freq the parameters of the scan (single population
+//'   statistics only)
+//' @returns a list of two logical vectors, retained and is_core
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+List ehh_loci_cpp(std::string stat, NumericMatrix n_alt, NumericMatrix n_valid,
+                  IntegerVector cols, double maf, bool keep_low_freq) {
+  const ehh::Statistic s = get_statistic(stat);
+  const int np = ehh::n_populations(s);
+  const R_xlen_t n = n_alt.nrow();
+  if (cols.size() != np || n_valid.nrow() != n ||
+      n_valid.ncol() != n_alt.ncol()) {
+    stop("ehh_loci_cpp: inconsistent arguments");
+  }
+  std::vector<const double*> pa(np), pv(np);
+  for (int g = 0; g < np; g++) {
+    if (cols[g] == NA_INTEGER || cols[g] < 1 || cols[g] > n_alt.ncol()) {
+      stop("ehh_loci_cpp: column out of bounds");
+    }
+    pa[g] = n_alt.begin() + static_cast<R_xlen_t>(cols[g] - 1) * n;
+    pv[g] = n_valid.begin() + static_cast<R_xlen_t>(cols[g] - 1) * n;
+  }
+  LogicalVector retained(no_init(n)), is_core(no_init(n));
+  double a[2], v[2];
+  for (R_xlen_t i = 0; i < n; i++) {
+    for (int g = 0; g < np; g++) {
+      a[g] = pa[g][i];
+      v[g] = pv[g][i];
+    }
+    ehh::LocusRole r = ehh::locus_role(s, a, v, maf, keep_low_freq);
+    retained[i] = r.retained;
+    is_core[i] = r.core;
+  }
+  return List::create(_["retained"] = retained, _["is_core"] = is_core);
+}

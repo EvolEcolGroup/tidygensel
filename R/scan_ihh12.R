@@ -59,10 +59,11 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   gpos <- .map_positions(loci, map)
   rows_list <- .group_rows(.x)
   counts <- .allele_counts(.x, n_cores)
+  # (iHH12 is phased, without alt: ehh::scan_params())
   params <- list(
-    stat = 2L, phased = TRUE, cutoff = cutoff, max_extend = max_extend,
+    stat = "ihh12", phased = TRUE, cutoff = cutoff, max_extend = max_extend,
     gap_scale = gap_scale, max_gap = max_gap, trunc_ok = trunc_ok,
-    alt = FALSE, maf = maf, xp = FALSE, min_chunk = .min_chunk()
+    maf = maf, min_chunk = .min_chunk()
   )
   tasks <- list()
   task_group <- integer(0)
@@ -72,20 +73,19 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
     freq <- counts$n_alt[, k] / n_valid
     n_missing <- 2 * length(rows_list[[k]]) - n_valid
     freqs[[k]] <- freq
-    maf_obs <- .minor_allele_freq(counts$n_alt[, k], n_valid)
-    retained <- if (keep_low_freq) {
-      rep(TRUE, nrow(loci))
-    } else {
-      !is.na(maf_obs) & maf_obs >= maf
-    }
+    # loci used to build haplotypes, and cores (as in .scan_single())
+    role <- ehh_loci_cpp("ihh12", counts$n_alt, counts$n_valid,
+      cols = k,
+      maf = maf, keep_low_freq = keep_low_freq
+    )
+    retained <- role$retained
     if (any(n_missing[retained] > 0)) {
       stop(sum(n_missing[retained] > 0), " of the loci used have missing ",
         "genotypes; EHH-based statistics require complete data",
         call. = FALSE
       )
     }
-    is_core <- retained & !is.na(maf_obs) & maf_obs > 0 & maf_obs >= maf
-    grp_tasks <- .chromosome_tasks(loci, retained, is_core, gpos,
+    grp_tasks <- .chromosome_tasks(loci, retained, role$is_core, gpos,
       rows = rows_list[[k]]
     )
     tasks <- c(tasks, grp_tasks)

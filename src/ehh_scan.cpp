@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "ehh_core.h"
+#include "ehh_results.h"
 
 using namespace Rcpp;
 
@@ -30,7 +31,14 @@ using namespace Rcpp;
 //'   (1-based FBM columns), pos, gpos and is_core
 //' @param lut_phased integer matrix 256 x 2 of haplotype alleles per byte
 //' @param lut_unphased integer vector of 256 dosages per byte
-//' @param params a list of parameters
+//' @param params a list of parameters: stat, phased, cutoff, max_extend,
+//'   gap_scale, max_gap, trunc_ok, alt, maf and min_chunk (optional). With
+//'   stat the name of a statistic (ehh::statistic_name(), as the scans
+//'   do), the kernel's parameters are those of ehh::scan_params(), which
+//'   applies the fixed settings of the statistic (alt and maf are then
+//'   optional, FALSE and 0 by default). With stat the kernel's code (0, 1
+//'   or 2), they are taken as given, with xp, so that the tests can reach
+//'   the kernel's own checks (test-kernel_contract.R)
 //' @param n_cores number of threads
 //' @returns a list (one element per task) of lists with elements values
 //'   (matrix) and status (matrix, downstream and upstream)
@@ -45,20 +53,41 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
   gm.nrow = xpBM->nrow();
   gm.ncol = xpBM->ncol();
 
-  ehh::ScanParams p;
-  p.stat = as<int>(params["stat"]);
-  p.phased = as<bool>(params["phased"]);
-  p.cutoff = as<double>(params["cutoff"]);
-  p.max_extend = as<double>(params["max_extend"]);
-  p.gap_scale = as<double>(params["gap_scale"]);
-  p.max_gap = as<double>(params["max_gap"]);
-  p.trunc_ok = as<bool>(params["trunc_ok"]);
-  p.alt = as<bool>(params["alt"]);
-  p.maf = as<double>(params["maf"]);
-  p.xp = as<bool>(params["xp"]);
+  ehh::ScanOptions o;
+  o.cutoff = as<double>(params["cutoff"]);
+  o.max_extend = as<double>(params["max_extend"]);
+  o.gap_scale = as<double>(params["gap_scale"]);
+  o.max_gap = as<double>(params["max_gap"]);
+  o.trunc_ok = as<bool>(params["trunc_ok"]);
+  o.alt = params.containsElementNamed("alt") ? as<bool>(params["alt"]) : false;
+  o.maf = params.containsElementNamed("maf") ? as<double>(params["maf"]) : 0;
   // minimum number of steps in a chunk of a sweep
-  p.min_chunk = params.containsElementNamed("min_chunk") ?
+  o.min_chunk = params.containsElementNamed("min_chunk") ?
     std::max(1, as<int>(params["min_chunk"])) : 2000;
+  const bool phased = as<bool>(params["phased"]);
+  ehh::ScanParams p;
+  if (TYPEOF(params["stat"]) == STRSXP) {
+    // a statistic: the kernel's parameters, with its fixed settings
+    ehh::Statistic stat;
+    std::string stat_name = as<std::string>(params["stat"]);
+    if (!ehh::statistic_from_name(stat_name, &stat)) {
+      stop("unknown statistic \"%s\"", stat_name.c_str());
+    }
+    p = ehh::scan_params(stat, phased, o);
+  } else {
+    // the kernel's parameters as given (tests of the kernel's checks)
+    p.stat = as<int>(params["stat"]);
+    p.xp = as<bool>(params["xp"]);
+    p.phased = phased;
+    p.cutoff = o.cutoff;
+    p.max_extend = o.max_extend;
+    p.gap_scale = o.gap_scale;
+    p.max_gap = o.max_gap;
+    p.trunc_ok = o.trunc_ok;
+    p.alt = o.alt;
+    p.maf = o.maf;
+    p.min_chunk = o.min_chunk;
+  }
 
   // decoding of each byte: NA (and anything out of range) means missing
   ehh::ByteCode code;

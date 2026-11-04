@@ -53,6 +53,22 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// ehh_loci_cpp
+List ehh_loci_cpp(std::string stat, NumericMatrix n_alt, NumericMatrix n_valid, IntegerVector cols, double maf, bool keep_low_freq);
+RcppExport SEXP _tidygensel_ehh_loci_cpp(SEXP statSEXP, SEXP n_altSEXP, SEXP n_validSEXP, SEXP colsSEXP, SEXP mafSEXP, SEXP keep_low_freqSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type stat(statSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type n_alt(n_altSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type n_valid(n_validSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cols(colsSEXP);
+    Rcpp::traits::input_parameter< double >::type maf(mafSEXP);
+    Rcpp::traits::input_parameter< bool >::type keep_low_freq(keep_low_freqSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_loci_cpp(stat, n_alt, n_valid, cols, maf, keep_low_freq));
+    return rcpp_result_gen;
+END_RCPP
+}
 // ehh_scan_cpp
 List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased, IntegerVector lut_unphased, List params, int n_cores);
 RcppExport SEXP _tidygensel_ehh_scan_cpp(SEXP BMSEXP, SEXP tasksSEXP, SEXP lut_phasedSEXP, SEXP lut_unphasedSEXP, SEXP paramsSEXP, SEXP n_coresSEXP) {
@@ -74,6 +90,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_results_cpp", (DL_FUNC) &_tidygensel_ehh_results_cpp, 9},
     {"_tidygensel_ehh_status_labels_cpp", (DL_FUNC) &_tidygensel_ehh_status_labels_cpp, 0},
     {"_tidygensel_ehh_standardise_cpp", (DL_FUNC) &_tidygensel_ehh_standardise_cpp, 4},
+    {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 6},
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 6},
     {NULL, NULL, 0}
 };

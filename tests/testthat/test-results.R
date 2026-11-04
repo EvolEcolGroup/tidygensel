@@ -312,3 +312,45 @@ test_that("standardise_by_freq() checks its arguments as before", {
   # a number of bins too large for the C++ code (the R code failed too)
   expect_error(standardise_by_freq(1:3, (1:3) / 3, n_bins = 3e9), "n_bins")
 })
+
+test_that("retained loci and cores are chosen as in selscan", {
+  set.seed(5)
+  n <- 2000
+  n_valid <- matrix(sample(c(0, 1, 2, 10, 20, 40), 3 * n, replace = TRUE), n)
+  n_alt <- matrix(floor(runif(3 * n) * (n_valid + 1)), n)
+  # minor allele frequencies equal to maf, monomorphic loci, missing counts
+  n_valid[1:6, 1] <- 20
+  n_alt[1:6, 1] <- c(1, 19, 0, 20, 2, 18)
+  n_alt[7, ] <- NA
+  n_valid[8, ] <- NaN
+  # the R code used before
+  maf_ref <- function(a, v) pmin(a, v - a) / v
+  for (maf in c(0, 0.05, 0.1, 0.25)) {
+    for (klf in c(FALSE, TRUE)) {
+      for (k in 1:3) {
+        m <- maf_ref(n_alt[, k], n_valid[, k])
+        retained <- if (klf) rep(TRUE, n) else !is.na(m) & m >= maf
+        is_core <- retained & !is.na(m) & m > 0 & m >= maf
+        for (stat in c("ihs", "nsl", "ihh12")) {
+          expect_identical(
+            ehh_loci_cpp(stat, n_alt, n_valid, k, maf, klf),
+            list(retained = retained, is_core = is_core)
+          )
+        }
+      }
+    }
+  }
+  # XP: all loci, cores segregating in the pooled sample
+  for (ab in list(1:2, c(3L, 1L))) {
+    pooled_alt <- n_alt[, ab[1]] + n_alt[, ab[2]]
+    pooled_valid <- n_valid[, ab[1]] + n_valid[, ab[2]]
+    is_core <- pooled_alt > 0 & pooled_alt < pooled_valid
+    is_core[is.na(is_core)] <- FALSE
+    for (stat in c("xpehh", "xpnsl")) {
+      expect_identical(
+        ehh_loci_cpp(stat, n_alt, n_valid, ab, 0.3, TRUE),
+        list(retained = rep(TRUE, n), is_core = is_core)
+      )
+    }
+  }
+})

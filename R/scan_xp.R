@@ -180,12 +180,14 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   # as in selscan, all loci are used to build haplotypes (loci that are
   # monomorphic in the pooled sample do not split haplotypes, but they
   # change the trapezoids of the integral), but only loci that segregate in
-  # the pooled sample are cores
-  pooled_alt <- n_alt[, 1] + n_alt[, 2]
-  pooled_valid <- n_valid[, 1] + n_valid[, 2]
-  is_core <- pooled_alt > 0 & pooled_alt < pooled_valid
-  retained <- rep(TRUE, nrow(loci))
-  n_missing <- 2 * sum(lengths(rows_list)) - pooled_valid
+  # the pooled sample are cores: ehh::locus_role(), in src/ehh_results.cpp
+  role <- ehh_loci_cpp(stat, n_alt, n_valid,
+    cols = 1:2, maf = 0,
+    keep_low_freq = FALSE
+  )
+  retained <- role$retained
+  is_core <- role$is_core
+  n_missing <- 2 * sum(lengths(rows_list)) - (n_valid[, 1] + n_valid[, 2])
   if (any(n_missing > 0)) {
     stop(sum(n_missing > 0), " loci have missing ",
       "genotypes; EHH-based statistics require complete data (remove loci ",
@@ -194,17 +196,18 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
       call. = FALSE
     )
   }
-  rm(n_alt, n_valid, pooled_alt, pooled_valid, n_missing)
+  rm(n_alt, n_valid, role, n_missing)
   rows <- c(rows_list[[1]], rows_list[[2]])
   pop <- rep(c(0L, 1L), lengths(rows_list))
   tasks <- .chromosome_tasks(loci, retained,
     is_core = is_core, gpos = gpos,
     rows = rows, pop = pop
   )
+  # (XP statistics have no maf: ehh::scan_params())
   params <- list(
-    stat = if (stat == "xpehh") 0L else 1L, phased = phased,
+    stat = stat, phased = phased,
     cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
-    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = 0, xp = TRUE,
+    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt,
     min_chunk = .min_chunk()
   )
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),

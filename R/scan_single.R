@@ -165,10 +165,12 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   rows_list <- .group_rows(.x)
   counts <- .allele_counts(.x, n_cores)
 
+  # (the fixed settings of each statistic, e.g. the cutoff of 0 of nSL, are
+  # applied by ehh::scan_params(), in src/ehh_results.cpp)
   params <- list(
-    stat = if (stat == "ihs") 0L else 1L, phased = phased,
+    stat = stat, phased = phased,
     cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
-    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = maf, xp = FALSE,
+    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = maf,
     min_chunk = .min_chunk()
   )
 
@@ -181,13 +183,14 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
     freq <- counts$n_alt[, k] / n_valid
     n_missing <- 2 * length(rows_list[[k]]) - n_valid
     freqs[[k]] <- freq
-    maf_obs <- .minor_allele_freq(counts$n_alt[, k], n_valid)
-    if (keep_low_freq) {
-      retained <- rep(TRUE, nrow(loci))
-    } else {
-      # as selscan (v3, and its manual), remove loci with MAF below maf
-      retained <- !is.na(maf_obs) & maf_obs >= maf
-    }
+    # the loci used to build haplotypes (as selscan v3, and its manual: not
+    # those with a minor allele frequency below maf, unless keep_low_freq)
+    # and the cores: ehh::locus_role(), in src/ehh_results.cpp
+    role <- ehh_loci_cpp(stat, counts$n_alt, counts$n_valid,
+      cols = k,
+      maf = maf, keep_low_freq = keep_low_freq
+    )
+    retained <- role$retained
     if (any(n_missing[retained] > 0)) {
       grp <- names(rows_list)[k]
       stop(sum(n_missing[retained] > 0), " of the loci used ",
@@ -198,8 +201,7 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
         call. = FALSE
       )
     }
-    is_core <- retained & !is.na(maf_obs) & maf_obs > 0 & maf_obs >= maf
-    grp_tasks <- .chromosome_tasks(loci, retained, is_core, gpos,
+    grp_tasks <- .chromosome_tasks(loci, retained, role$is_core, gpos,
       rows = rows_list[[k]]
     )
     tasks <- c(tasks, grp_tasks)

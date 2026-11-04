@@ -55,6 +55,24 @@ ehh_standardise_cpp <- function(score, freq, n_bins, min_n) {
     .Call(`_tidygensel_ehh_standardise_cpp`, score, freq, n_bins, min_n)
 }
 
+#' Retained loci and cores (internal)
+#'
+#' ehh::locus_role() of each locus.
+#'
+#' @param stat the name of the statistic (ehh::statistic_name())
+#' @param n_alt,n_valid numeric matrices of the numbers of alternate and
+#'   valid alleles, one row per locus and one column per group
+#' @param cols the (1-based) columns of the population(s) of the scan: one,
+#'   or two for XP statistics (pop_a and pop_b)
+#' @param maf,keep_low_freq the parameters of the scan (single population
+#'   statistics only)
+#' @returns a list of two logical vectors, retained and is_core
+#' @keywords internal
+#' @noRd
+ehh_loci_cpp <- function(stat, n_alt, n_valid, cols, maf, keep_low_freq) {
+    .Call(`_tidygensel_ehh_loci_cpp`, stat, n_alt, n_valid, cols, maf, keep_low_freq)
+}
+
 #' Scan for EHH-based statistics (internal)
 #'
 #' @param BM the FBM.code256 (an environment)
@@ -63,7 +81,14 @@ ehh_standardise_cpp <- function(score, freq, n_bins, min_n) {
 #'   (1-based FBM columns), pos, gpos and is_core
 #' @param lut_phased integer matrix 256 x 2 of haplotype alleles per byte
 #' @param lut_unphased integer vector of 256 dosages per byte
-#' @param params a list of parameters
+#' @param params a list of parameters: stat, phased, cutoff, max_extend,
+#'   gap_scale, max_gap, trunc_ok, alt, maf and min_chunk (optional). With
+#'   stat the name of a statistic (ehh::statistic_name(), as the scans
+#'   do), the kernel's parameters are those of ehh::scan_params(), which
+#'   applies the fixed settings of the statistic (alt and maf are then
+#'   optional, FALSE and 0 by default). With stat the kernel's code (0, 1
+#'   or 2), they are taken as given, with xp, so that the tests can reach
+#'   the kernel's own checks (test-kernel_contract.R)
 #' @param n_cores number of threads
 #' @returns a list (one element per task) of lists with elements values
 #'   (matrix) and status (matrix, downstream and upstream)

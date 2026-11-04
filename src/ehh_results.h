@@ -11,7 +11,10 @@
 // The kernel (ehh_core.h) returns, for each core and each direction, only
 // integrals and a status (ehh::ScanStatus). This file holds what both
 // programs do around it:
-//   - the statistics (ehh::Statistic);
+//   - the statistics (ehh::Statistic), and the kernel's parameters of each
+//     (ehh::scan_params());
+//   - which loci are used to build haplotypes and which are cores
+//     (ehh::locus_role());
 //   - the statuses of the loci in the outputs, and how the statuses of the
 //     two directions are combined;
 //   - the output columns of each statistic, and the result of a locus (its
@@ -61,6 +64,82 @@ bool statistic_from_name(const std::string& name, Statistic* s);
 
 // cross-population statistic (XP-EHH, XP-nSL)
 bool is_xp(Statistic s);
+
+// number of populations of a statistic: 2 for XP-EHH and XP-nSL (pop_a
+// and pop_b, i.e. populations 0 and 1 of ScanTask::pop), 1 otherwise
+int n_populations(Statistic s);
+
+/******************************************************************************/
+// Parameters of the kernel
+/******************************************************************************/
+
+// The choices of the user that reach the kernel (tidygensel's arguments,
+// gensel's options). Every field must be set: the defaults of the R
+// functions and of gensel's options are their own (except min_chunk, as in
+// ScanParams). The ranges are checked by the callers (both are stricter
+// than validate_tasks()).
+struct ScanOptions {
+  double maf = 0;        // minimum minor allele frequency (iHS, nSL, iHH12;
+                         // the kernel uses it for the "hets" rule of
+                         // unphased iHS and nSL)
+  double cutoff = 0;     // EHH cutoff (not used by nSL)
+  double max_extend = 0; // in bp (iHS, XP-EHH, iHH12) or in loci (nSL,
+                         // XP-nSL); <= 0 for no limit (see ScanParams)
+  double gap_scale = 0;  // in bp
+  double max_gap = 0;    // in bp
+  bool trunc_ok = false;
+  bool alt = false;      // not used by iHH12
+  int min_chunk = 2000;  // minimum loci per parallel chunk of a sweep
+};
+
+// The kernel's parameters for statistic s (phased or not), with the fixed
+// settings of each statistic, as selscan's:
+//   - nSL: cutoff = 0, so that EHH is integrated until all haplotypes are
+//     distinct (XP-nSL keeps the cutoff, applied to the pooled EHH);
+//   - XP-EHH and XP-nSL: maf = 0 (they have no maf: see locus_role());
+//   - iHH12: phased = true (it is only defined for phased data: the callers
+//     refuse unphased data, or use phased statistics) and alt = false.
+// stat (0 for iHS and XP-EHH, 1 for nSL and XP-nSL, 2 for iHH12) and xp
+// are set from s; the other fields are copied from o.
+ScanParams scan_params(Statistic s, bool phased, const ScanOptions& o);
+
+/******************************************************************************/
+// Loci used to build haplotypes, and cores
+/******************************************************************************/
+
+// Minor allele frequency from allele counts, min(n_alt, n_valid - n_alt) /
+// n_valid (NaN if n_valid is 0). It is computed from the counts, rather
+// than as min(f, 1 - f), so that a frequency equal to maf is compared
+// exactly (a locus at maf is kept, as in selscan v3).
+double minor_allele_freq(double n_alt, double n_valid);
+
+// The role of a locus in a scan, from its allele counts:
+//   retained: used to build haplotypes (it must then have no missing
+//     genotype in the individuals of the task: the callers check it, and
+//     the kernel stops on a missing genotype);
+//   core: a score is computed there (a core is always retained).
+struct LocusRole {
+  bool retained;
+  bool core;
+};
+
+// The role of a locus for statistic s. n_alt and n_valid hold the numbers
+// of alternate and of valid (non-missing) alleles of the locus in each
+// population (n_populations(s) values: the population of the task, or
+// populations 0 and 1 for XP), and m = minor_allele_freq() of each:
+//   - iHS, nSL, iHH12: retained if m >= maf, or always if keep_low_freq
+//     (selscan's --keep-low-freq); a core if retained, m > 0 and m >= maf.
+//     A locus without valid alleles (m is NaN) is neither, unless
+//     keep_low_freq makes it retained;
+//   - XP-EHH, XP-nSL: always retained (as selscan: loci that do not
+//     segregate in the pooled sample do not split haplotypes, but they
+//     change the trapezoids of the integrals); a core if it segregates in
+//     the two populations pooled: 0 < n_alt[0] + n_alt[1] < n_valid[0] +
+//     n_valid[1]. maf and keep_low_freq are not used.
+// (The kernel itself skips the cores that do not segregate in the sample
+// of their task: see "Core loci" in ehh_core.h.)
+LocusRole locus_role(Statistic s, const double* n_alt, const double* n_valid,
+                     double maf, bool keep_low_freq);
 
 /******************************************************************************/
 // Statuses of the loci

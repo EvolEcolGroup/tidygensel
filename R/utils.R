@@ -139,12 +139,6 @@
   )
 }
 
-# minor allele frequency from allele counts (computed from the counts, rather
-# than as 1 - freq, so that frequencies equal to maf are compared exactly)
-.minor_allele_freq <- function(n_alt, n_valid) {
-  pmin(n_alt, n_valid - n_alt) / n_valid
-}
-
 # maf must leave some loci: loci are kept when their minor allele frequency
 # is at least maf, so that with maf = 0.5 only loci with a minor allele
 # frequency of exactly 0.5 would be kept (almost all loci would silently be
