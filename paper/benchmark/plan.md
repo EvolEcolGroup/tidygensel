@@ -45,15 +45,14 @@ Everything is in `paper/benchmark/` (excluded from the R package build by
 `^paper$` in `.Rbuildignore`). Nothing has been run at scale: this directory
 holds the design and the scripts, tested end to end on small data (section 9).
 
-**One piece is missing, and it now blocks only tidygensel.** tidypopgen
-cannot yet read a phased VCF into a phased `gen_tibble`, so
-`lib/phased_vcf.R::read_phased_vcf_stub()` stops with an explicit message:
-tidygensel cannot be timed on the real data until the importer lands, and
-replacing the body of that one function is the only change needed. **gensel
-reads the VCFs directly**, so every other tool, and the whole comparison with
-selscan, can be run on the real data now — and gensel's outputs are
-tidygensel's (section 6.3), so the accuracy comparison with selscan is
-available before the importer is.
+**Every tool can now be run on the real data.** The last missing piece was
+reading a phased VCF into a phased `gen_tibble`, which tidypopgen does from
+0.4.4.9011 (the `phased_tibble` branch, which tidygensel's `Remotes` points
+at): `lib/phased_vcf.R::read_phased_vcf()` wraps
+`tidypopgen::gen_tibble_phased()`. The import is a one-off per dataset and is
+timed on its own row (`table_preparation`), because that is the difference
+between the two front ends: gensel and selscan parse the VCF on every run,
+tidygensel reads a `gen_tibble` that already exists.
 
 ---
 

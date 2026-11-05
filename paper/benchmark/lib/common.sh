@@ -347,13 +347,18 @@ mem_tree() {
   local root=$1 pid key val rss=0 anon=0 file=0
   while read -r pid; do
     [ -r "/proc/$pid/status" ] || continue
-    while read -r key val _; do
-      case $key in
-        VmRSS:) rss=$((rss + val)) ;;
-        RssAnon:) anon=$((anon + val)) ;;
-        RssFile:) file=$((file + val)) ;;
-      esac
-    done < "/proc/$pid/status"
+    # a process can exit between the test above and the read below, and then
+    # the read fails with "No such process"; that sample is simply lost, so
+    # keep the noise out of the log rather than out of the measurement
+    {
+      while read -r key val _; do
+        case $key in
+          VmRSS:) rss=$((rss + val)) ;;
+          RssAnon:) anon=$((anon + val)) ;;
+          RssFile:) file=$((file + val)) ;;
+        esac
+      done < "/proc/$pid/status"
+    } 2> /dev/null
   done < <(descendants "$root")
   printf '%s %s %s\n' "$rss" "$anon" "$file"
 }
