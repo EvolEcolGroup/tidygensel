@@ -56,7 +56,9 @@ test_that("gen_tibble_phased validates its input", {
   indiv <- data.frame(id = "a")
   expect_error(gen_tibble_phased(matrix(0, 3, 2), indiv, loci), "two rows")
   expect_error(gen_tibble_phased(matrix(2, 2, 2), indiv, loci), "0, 1 or NA")
-  expect_error(gen_tibble_phased("a", indiv, loci), "numeric matrix")
+  # a string is a path to a phased VCF since the constructor moved to
+  # tidypopgen, so "a" is a bad file name rather than a bad matrix
+  expect_error(gen_tibble_phased("a", indiv, loci), "vcf")
   # ploidy used to be passed on to gen_tibble(), writing phased bytes into a
   # haploid gen_tibble
   expect_error(gen_tibble_phased(matrix(0, 2, 2), indiv, loci, ploidy = 1),
