@@ -59,9 +59,19 @@ samples_file() {
 
 # Filter one source VCF into one output VCF.
 # filter_vcf <in.vcf.gz> <samples file> <out.vcf.gz> [extra bcftools view args]
-# The extra arguments are applied *after* `+fill-tags`, because a filter on
+#
+# Every filter is in its own `bcftools view`, after the one that subsets the
+# samples, because `bcftools view` applies the filters *before* it subsets
+# ("filtering comes (usually) first", `bcftools view --help`): with `-S` and a
+# filter in the same command, the filter sees the samples that are about to be
+# dropped. `-g ^miss` is the one that bites. On a partial subset it rejects
+# every site, whatever the data -- the 99 CEU individuals of chr1, and equally
+# the first 99 individuals of chr19, come out as an empty VCF -- while the
+# whole-file "subset" of chr19 passes, so the mistake is invisible on the
+# single-population datasets and silently empties every XP one. The extra
+# arguments are applied *after* `+fill-tags` as well, because a filter on
 # allele counts (`-c 1:minor`) reads INFO/AC, which is stale until the tags
-# have been recomputed for the subset of individuals kept.
+# have been recomputed for the individuals kept.
 filter_vcf() {
   local src=$1 samples=$2 out=$3
   shift 3
@@ -71,8 +81,8 @@ filter_vcf() {
   fi
   local -a post=(--threads "$IO_THREADS" -Ou)
   [ $# -gt 0 ] && post=(--threads "$IO_THREADS" "$@" -Ou)
-  bcftools view --threads "$IO_THREADS" -S "$samples" --force-samples \
-    -m2 -M2 -v snps -g ^miss -p -Ou "$src" \
+  bcftools view --threads "$IO_THREADS" -S "$samples" --force-samples -Ou "$src" \
+    | bcftools view --threads "$IO_THREADS" -m2 -M2 -v snps -g ^miss -p -Ou - \
     | bcftools norm --rm-dup snps -Ou - \
     | bcftools +fill-tags -Ou - -- -t AC,AN,AF \
     | bcftools view "${post[@]}" - \
@@ -88,6 +98,11 @@ summarise() {
   bcftools query -f '%CHROM\t%POS\t%ID\n' "$vcf" > "$FILT_DIR/$name.sites.tsv"
   local n_sites n_maf n_indiv
   n_sites=$(wc -l < "$FILT_DIR/$name.sites.tsv")
+  # An empty result is always a mistake (a region that names the chromosome
+  # differently from the VCF, a filter that rejected everything), and one that
+  # otherwise only shows up much later as a tool scoring no loci.
+  [ "$n_sites" -gt 0 ] || die "$name: $vcf has no sites; remove it and the" \
+    "files beside it in $FILT_DIR, then look at the filters in 02_filter.sh"
   n_maf=$(bcftools view -H -q "$P_MAF:minor" "$vcf" | wc -l)
   n_indiv=$(bcftools query -l "$vcf" | wc -l)
   record "$SUMMARY" $'dataset\tn_indiv\tn_hap\tn_sites\tn_sites_maf\tvcf' \
@@ -176,6 +191,22 @@ filter_xp() { # two populations, identical site lists
 # individuals as the parent, the sites of the window only. The parent is
 # filtered first if needed. Cross population windows get a pooled VCF and one
 # VCF per population, with the same sites, as filter_xp() writes.
+# The chromosome names of datasets.tsv are the ones in the file names of the
+# release ("chr1"), which are not always the ones inside the VCF: the NYGC
+# 30x panel says "chr19", the phase 3 GRCh38 VCFs say "1". Return <region>
+# with the name the source VCF uses, so that `-r` matches.
+region_in_vcf() { # region_in_vcf <in.vcf.gz> <chrom:start-end>
+  local src=$1 chrom=${2%%:*} span=${2#*:} name
+  for name in "$chrom" "${chrom#chr}" "chr${chrom#chr}"; do
+    if bcftools index --stats "$src" | cut -f1 | grep -qxF -- "$name"; then
+      printf '%s:%s' "$name" "$span"
+      return 0
+    fi
+  done
+  die "no chromosome matching '$chrom' in $src (it has:" \
+    "$(bcftools index --stats "$src" | cut -f1 | head -3 | tr '\n' ' '))"
+}
+
 cut_region() { # cut_region <in.vcf.gz> <chrom:start-end> <out.vcf.gz>
   local src=$1 region=$2 out=$3
   if [ -s "$out" ]; then msg "have $(basename "$out")"; return 0; fi
@@ -183,6 +214,7 @@ cut_region() { # cut_region <in.vcf.gz> <chrom:start-end> <out.vcf.gz>
     printf 'DRY: cut %s from %s -> %s\n' "$region" "$src" "$out" >&2
     return 0
   fi
+  region=$(region_in_vcf "$src" "$region")
   bcftools view --threads "$IO_THREADS" -r "$region" -Oz -o "$out" "$src"
   bcftools index -f --csi --threads "$IO_THREADS" "$out"
 }

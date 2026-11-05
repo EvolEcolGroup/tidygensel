@@ -53,14 +53,20 @@ write_map <- function(df, path) {
 bare_chrom <- function(x) sub("^chr", "", as.character(x))
 
 # Find the map file of one chromosome in `dir` (either layout).
+#
+# plink.GRCh38.map.zip holds two copies of every chromosome, which differ only
+# in how they name it: plink.chr19.GRCh38.map says "19" in column 1 and
+# plink.chrchr19.GRCh38.map says "chr19". The anchors are the same, and only
+# the positions and the cM are read here, so either will do; "chr<N>" preceded
+# by a letter is dropped so that chromosome 19 does not match chrchr19 as well.
 find_map_file <- function(dir, chrom) {
   cc <- bare_chrom(chrom)
   files <- list.files(dir, full.names = TRUE)
   # Beagle:  plink.chr<N>.GRCh38.map ; SHAPEIT: chr<N>.b38.gmap.gz
-  pat <- paste0("(^|[^0-9])chr", cc, "([^0-9]|$)")
+  pat <- paste0("(^|[^A-Za-z0-9])chr", cc, "([^0-9]|$)")
   hit <- files[grepl(pat, basename(files))]
   if (!length(hit)) {
-    pat2 <- paste0("(^|[^0-9])", cc, "([^0-9]|$)")
+    pat2 <- paste0("(^|[^A-Za-z0-9])", cc, "([^0-9]|$)")
     hit <- files[grepl(pat2, basename(files))]
   }
   if (!length(hit)) {

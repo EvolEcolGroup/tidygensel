@@ -251,20 +251,21 @@ through exactly the same filters, individuals and genetic map:
 
 | dataset | parent | window | what it is |
 |---|---|---|---|
-| `chr19_small` | `chr19` | chr19:10,000,001-15,000,000 | 5 Mb, all 3,202 individuals (6,404 haplotypes); iHS, nSL, iHH12, phased and unphased |
-| `xp_chr1_small` | `xp_chr1` | chr1:10,000,001-15,000,000 | 5 Mb, CEU (99) against CHB (103); XP-EHH and XP-nSL |
+| `chr19_small` | `chr19` | chr19:10,000,001-15,000,000 | 5 Mb, all 3,202 individuals (6,404 haplotypes); 117,157 sites, 12,123 with MAF ≥ 0.05; iHS, nSL, iHH12, phased and unphased |
+| `xp_chr1_small` | `xp_chr1` | chr1:10,000,001-60,000,000 | 50 Mb, CEU (99) against CHB (103); 294,251 sites; XP-EHH and XP-nSL |
 
-Every tool runs every cell of these two (12 cells for rehh, 6 for hapbin, all
-of them for the others), at every thread count. 5 Mb of chr19 holds roughly
-130,000 sites, about 17,000 of them with MAF ≥ 0.05 — about a tenth of the
-whole chromosome. From the paper's chr19 numbers that is of the order of
-minutes for rehh at 16 threads and less for hapbin, but the extrapolation is
-rough: **run one pilot cell of rehh before launching the rest**
-(`make rehh DATASETS=chr19_small STATS=ihs THREADS=16`) and shrink the window
-if it is slower than expected. The window is one number in `datasets.tsv`.
+Every tool runs every cell of these two (8 cells for rehh, 4 for hapbin, all
+of them for the others), at every thread count.
+
+The two windows are deliberately of different physical size, because what
+costs time is haplotypes × sites, and the XP window has 404 haplotypes where
+chr19 has 6,404. The sizes were **calibrated by measurement** (section 9), not
+guessed: at 5 Mb the XP window ran gensel in 0.21 s, which is below the
+resolution of the memory sampler, let alone a useful time; at 50 Mb the two
+windows cost the tools about the same.
 
 The windows are also where the cross-tool accuracy comparison (section 6.2)
-has all five tools at once.
+has all six tools at once.
 
 ### 2.6 Summary of the datasets
 
@@ -680,7 +681,81 @@ axis).
 
 ## 9. What has been tested, and what it found
 
-Without downloading data or running anything at scale:
+### 9.1 The pilot on real data (5 November 2026)
+
+The small datasets were built and every tool was run on them, on a 24-core
+Intel i9-13900 with 125 GB, GCC 13.3.0, R 4.5.2, bcftools 1.23.1, everything
+under `nice -n 19` (so these are wall clocks on a shared desktop, not the
+numbers the paper will report). This is what the two tiers cost, at 4 threads,
+one cell per dataset:
+
+| tool | chr19_small total / scan | allocated | xp_chr1_small total / scan | allocated |
+|---|---|---|---|---|
+| gensel | 3.5 s / 0.15 s | 0.05 GB | 1.3 s / 0.43 s | 0.14 GB |
+| hapbin | 24.6 s / 24.3 s | 0.04 GB | 8.7 s / 8.0 s | 0.11 GB |
+| selscan v3.0.1 | 43.0 s / 39.9 s | 0.03 GB | 43.2 s / 42.3 s | 0.21 GB |
+| selscan v2.1.1 | 48.4 s / 39.6 s | 0.03 GB | 46.5 s / 43.7 s | 0.21 GB |
+| rehh | 350 s / 68 s | **21.7 GB** | 185 s / 125 s | 2.4 GB |
+
+rehh's whole tier (8 cells, 1 and 4 threads, phased and unphased) took about
+45 minutes, its slowest cell being chr19_small iHS at 1 thread (628 s). Nothing
+came near the 4 h cap, and the gap the tier exists to show is there: a hundred
+fold in total time between gensel and rehh, and rehh needing 22 GB where the
+others need tens of megabytes. **Q26 is settled** — chr19 stays at 5 Mb; chr1
+moved from 5 Mb to 50 Mb, because 202 individuals at 5 Mb ran gensel in 0.21 s,
+too short to measure (one repeat's peak memory fell between two samples of the
+0.2 s sampler). **Q27 is settled**: hapbin keeps the MAF-pre-filtered input.
+Given the full window instead, as the paper does, it takes 143 s instead of
+24.6 s and a 1.5 GB hap file instead of 155 MB, for 24 more loci — and it is
+then doing strictly more haplotype work than selscan and gensel, which build
+haplotypes from the MAF ≥ 0.05 sites only (`--skip-low-freq`).
+
+The agreement on real data (`accuracy_crosstool.tsv`, Pearson on the
+unstandardised scores) is what section 6 predicts:
+
+| pair | chr19_small iHS | xp_chr1_small XP-EHH |
+|---|---|---|
+| gensel vs selscan v2.1.1 | 0.999999999999 | 0.999999999999 |
+| hapbin vs gensel | 0.999999997 (102 fewer loci) | 0.99988 (210 fewer) |
+| selscan v3.0.1 vs v2.1.1 | 1.000000 | 0.99997 (32 fewer loci) |
+| rehh vs gensel | 0.955 | — |
+
+rehh's 0.955 is the genetic/physical map mismatch of section 4.4, not a
+disagreement about the statistic. selscan v3.0.1's missing XP loci are
+finding 1 below.
+
+**Four bugs the pilot found**, none of which the dry runs or the example data
+could have shown:
+
+1. **Every cross-population dataset filtered to nothing.** `filter_vcf` passed
+   `-S` and `-g ^miss` to one `bcftools view`, and bcftools applies the
+   filters *before* it subsets the samples ("filtering comes (usually) first",
+   `bcftools view --help`), so `-g ^miss` tested the individuals about to be
+   dropped and rejected every site. It is invisible on `chr19`, whose sample
+   "subset" is the whole file, and empties CEU and CHB completely. The filters
+   now run in a second `bcftools view`; checked to be byte-identical on chr19,
+   where the subset is a no-op.
+2. **The region cut matched no chromosome.** `datasets.tsv` names chromosomes
+   as the file names of the release do (`chr1`), but the phase 3 GRCh38 VCFs
+   call that chromosome `1`. `cut_region` now resolves the name against the
+   source VCF's index.
+3. **Nothing noticed an empty VCF.** `summarise()` now stops on zero sites,
+   instead of leaving it to show up much later as a tool scoring no loci.
+4. **Two genetic maps per chromosome.** `plink.GRCh38.map.zip` holds both
+   `plink.chr19.GRCh38.map` (which says `19` in column 1) and
+   `plink.chrchr19.GRCh38.map` (which says `chr19`); the anchors are the same.
+   `find_map_file` matched both and stopped as ambiguous.
+
+One more thing the R drivers needed: `config.local.sh` can put bcftools and
+bgzip on the `PATH`, but only the shell runners were seeing it, so
+`lib/dump_config.sh` now passes `PATH` through and `read_config()` applies it.
+
+Still blocked, as expected: **tidygensel cannot be timed on the real VCFs**
+until tidypopgen can import a phased VCF (Q13). gensel is not affected — it
+reads the VCF itself — so everything above has gensel standing in for the
+shared kernel.
+
+### 9.2 Before any data was downloaded
 
 * `make check` (`bash -n`, `py_compile`, R `parse()` on every script) and
   `make datasets` (the cells each tool will run: on the full profile with
@@ -852,15 +927,12 @@ the SLURM submission, selscan v2.0.3, and anything at full scale.
   are depressed by the map, not the algorithm. Suggestion: one extra, cheap
   pass of the cross-tool comparison with `MAP_MODE=physical` on chr19 and
   xp_chr1 at 16 threads (the paper's own setting).
-* **Q26. The small datasets.** 5 Mb windows at 10-15 Mb of chr19 and chr1,
-  which is a guess: big enough that the fast tools are not measuring their
-  own startup, small enough that rehh finishes. Run one pilot cell of rehh
-  (section 2.5) and adjust the window, and decide whether the paper reports
-  the two tiers as one table or two.
-* **Q27. hapbin's input on the small datasets.** It still gets the
-  MAF-pre-filtered hap file (`HAPBIN_PREFILTER=1`, our default), so that its
-  haplotypes are the ones selscan and tidygensel use. Keep that, or match the
-  paper's choice (the full data) now that these are small?
+* **Q26. The small datasets. Answered by the pilot** (section 9): chr19 stays
+  at 5 Mb, chr1 went from 5 Mb to 50 Mb. What is left to decide is
+  presentation, not size: whether the paper reports the two tiers as one
+  table or two.
+* **Q27. hapbin's input on the small datasets. Answered by the pilot**
+  (section 9): keep `HAPBIN_PREFILTER=1`.
 * **Q13.** The phased VCF importer: the benchmark needs it to stream 6.2 M
   sites × 3,202 samples into a backing file. Its time is reported on its own
   row; should it also be shown amortised over the statistics computed from
