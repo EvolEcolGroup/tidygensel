@@ -806,11 +806,13 @@ We also compare two other implementations, rehh [@gautier2017] and hapbin
 [@maclean2015], as @rahman2025 do. Both are one to several orders of
 magnitude slower than selscan, and several of their analyses in @rahman2025
 did not finish within 48 hours. We therefore time all six programs on two
-5 Mb windows of the real data (chromosome 19 with all individuals, and CEU
-against CHB on chromosome 1), which places them relative to the others at a
-cost of hours rather than node-weeks, and compare only the fast programs on
-the full-size data. [**TODO:** hardware, compiler and flags (tidygensel built
-with default optimisation, not a debug build; gensel's release build).]{.todo}
+windows of the real data: 5 Mb of chromosome 19 with all 3,202 individuals,
+and 50 Mb of chromosome 1 for CEU against CHB, the wider window compensating
+for the sixteen-fold smaller sample. This places the six relative to one
+another at a cost of hours rather than node-weeks, and we compare only the
+fast programs on the full-size data. [**TODO:** hardware, compiler and flags
+(tidygensel built with default optimisation, not a debug build; gensel's
+release build).]{.todo}
 
 # Results
 
