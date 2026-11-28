@@ -28,6 +28,19 @@ remotes::install_github("EvolEcolGroup/tidypopgen@speed_to_merge")
 remotes::install_github("EvolEcolGroup/tidygensel")
 ```
 
+## Documentation
+
+The website of tidygensel (its help pages and articles) is built by GitHub
+Actions from the branch `main`. While the repository is private, the website
+is not published on GitHub Pages: read it with
+[privatesite](https://github.com/EvolEcolGroup/privatesite), which uses the
+same GitHub token as the installation of tidygensel:
+
+``` r
+pak::pak("EvolEcolGroup/privatesite")
+privatesite::browse_site("EvolEcolGroup/tidygensel")
+```
+
 ## Phased data
 
 Phased genotypes are stored in the usual file backed matrix, with one byte
