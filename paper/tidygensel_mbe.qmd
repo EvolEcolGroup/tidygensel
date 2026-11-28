@@ -130,7 +130,7 @@ Notes for the authors
   benchmark (paper/benchmark/); text flagged PRELIMINARY uses timings
   measured during development, to be replaced.
 - Every technical statement about the algorithm was checked against
-  src/ehh_core.cpp, src/ehh_results.cpp and dev/implementation.md at
+  src/ehh_core.cpp, src/ehh_results.cpp and dev_notes/implementation.md at
   tidygensel commit 3e85e10 (main, after the merge of the standalone
   branch), and the statements about gensel against gensel commit ae07eae
   (main, submodule at tidygensel e39ae17, the same kernel and results

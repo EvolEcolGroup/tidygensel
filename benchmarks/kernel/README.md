@@ -1,10 +1,11 @@
 # Tools for working on the kernel without R
 
 These tools measure and check `src/ehh_core.cpp` alone, outside R. They were
-used for the performance work of November 2026 (see `dev/handover.md`).
-Whole-process timings of an R scan are dominated by R itself and by the
-allele counting in tidypopgen. Here `perf stat` counts the kernel only, and
-two versions of the kernel can be compared bit for bit.
+used for the performance work of November 2026 (see
+`dev_notes/standalone_review_2026-11.md`). Whole-process timings of an R
+scan are dominated by R itself and by the allele counting in tidypopgen.
+Here `perf stat` counts the kernel only, and two versions of the kernel can
+be compared bit for bit.
 
 | file | what it does |
 |---|---|
@@ -48,7 +49,7 @@ benchmarks/kernel/build_fuzz.sh <work>/ref/src src <work>/fuzz_san \
   `-Wa,-mbranches-within-32B-boundaries`. On CPUs affected by the JCC
   erratum (Skylake derivatives, such as the development laptop's i7-10510U),
   code alignment alone can change the cycles of the hot loops by about 8%
-  (`dev/implementation.md`, section 3.1). Compare instructions as well as
+  (`dev_notes/implementation.md`, section 3.1). Compare instructions as well as
   cycles.
 - **Profiling.** To split the time between the kernel's functions, which
   are inlined at -O2, profile a scratch copy where they are marked

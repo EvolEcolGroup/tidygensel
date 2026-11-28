@@ -47,7 +47,7 @@ and a change to the rules around the kernel (the choice of retained and
 core loci, the per-statistic parameters, the scores, the combination of the
 statuses of the two directions, the standardisation) only `ehh_results.*`,
 so that both reach gensel without any porting (see
-`dev/implementation.md`, section 3).
+`dev_notes/implementation.md`, section 3).
 
 The public interfaces of the kernel (`ehh::ScanParams`, `ehh::ScanTask`,
 `ehh::GenotypeMatrix`, `ehh::ByteCode`, `ehh::values_per_direction()`,
@@ -61,5 +61,5 @@ status and a label in `ehh_results.h` (its `static_assert`s check the
 codes it knows).
 
 The algorithms, the data layout and how gensel compiles the shared code
-are described in `dev/implementation.md`; the statistical definitions, and
-where they differ between selscan versions, in `DECISIONS.md`.
+are described in `dev_notes/implementation.md`; the statistical definitions, and
+where they differ between selscan versions, in `dev_notes/decisions.md`.

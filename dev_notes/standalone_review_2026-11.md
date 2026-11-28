@@ -2,9 +2,10 @@
 
 Written on 4 November 2026, at the end of a session that ran from 3 to 4
 November 2026, so that the work can be picked up later by another Claude
-instance or by anyone else. It complements the project-wide `HANDOVER.md` at
-the root of the repository (read that first). This file only covers what
-this session did, the state it left, and what is still open.
+instance or by anyone else. It complements the project overview,
+`dev_notes/project.md` (then the root `HANDOVER.md`; read that first). This
+file only covers what this session did, the state it left, and what is still
+open.
 
 Andrea asked for the following, in order:
 
@@ -12,7 +13,7 @@ Andrea asked for the following, in order:
    agents, looking hard for performance gains, and keeping the C++ kernel
    reusable by gensel;
 2. merging the performance work into `standalone` and updating
-   `dev/implementation.md`;
+   `dev_notes/implementation.md`;
 3. this handover document;
 4. implementing the approved review fixes on `standalone`, with several
    agents and one commit per fix;
@@ -32,7 +33,7 @@ Andrea asked for the following, in order:
 | where | state |
 |---|---|
 | tidygensel `standalone` | All the work below, **pushed** to `origin/standalone`. Pull request into `main`: https://github.com/EvolEcolGroup/tidygensel/pull/1 |
-| tidygensel `main` | Unchanged (71f0b7f). Its last commit (`HANDOVER.md`) is merged into `standalone` (a23957d). |
+| tidygensel `main` | Unchanged (71f0b7f). Its last commit (the root `HANDOVER.md`, now `dev_notes/project.md`) is merged into `standalone` (a23957d). |
 | gensel `kernel-update` | From gensel `main` (377e0c4), **pushed**, with a pull request into gensel `main`. It moves gensel onto tidygensel's shared results layer (`ehh_results`) and removes gensel's own copies of those rules (net -237 lines in `src/`). It removes the obsolete placeholder core (`GENSEL_PLACEHOLDER_CORE`), updates the README, and points the submodule `external/tidygensel` at e39ae17 on the pushed `standalone` (it was f49241a; the only later tidygensel commit adds the pull request links to this file), with `tests/data/expected` regenerated for the `too_few` rule. Pull request into `main`: https://github.com/EvolEcolGroup/gensel/pull/1 |
 | tidypopgen | Reinstalled on 4 November into the default library (`~/R/x86_64-pc-linux-gnu-library`) from `origin/dev` (d53025b3, "Code review fixes and performance work (#216)", 0.4.4.9010), at -O2. It replaces an old -O0 build (0.4.4.9008) that made `loci_alt_freq()` dominate total scan times. |
 
@@ -48,7 +49,7 @@ both repositories):
 In gensel's main checkout, `build-placeholder/` is an ignored build
 directory of the removed placeholder mode, which can be deleted.
 
-The old `worktree-agent-*` branches predate this session (see `HANDOVER.md`).
+The old `worktree-agent-*` branches predate this session (see `dev_notes/project.md`).
 
 Checks on the final `standalone` (7bafe6d, before this file was updated):
 
@@ -69,7 +70,7 @@ Checks on the final `standalone` (7bafe6d, before this file was updated):
 Ten commits, 570b423 to 487a460, changed only `src/ehh_core.cpp`, with
 outputs bit-identical to the previous kernel. Each commit message gives its
 own `perf stat` counts. The algorithms are described in
-`dev/implementation.md`, sections 2.2 to 2.8.
+`dev_notes/implementation.md`, sections 2.2 to 2.8.
 
 Kernel-only cycles on dataset L (two populations of 500 individuals, 100,000
 loci; 1 thread; driver of `benchmarks/kernel/` built with the JCC mitigation):
@@ -91,7 +92,7 @@ dataset L). The cap on the edges comes from the previous core.
 - For XP (pooled EHH) and iHH12 (EHH1) the cap is a proven bound.
 - For the alleles of a single population it is a guess, enlarged and retried
   until EHH decays or the cap reaches `t_cap`, so it changes only the work
-  done (`dev/implementation.md`, section 2.6).
+  done (`dev_notes/implementation.md`, section 2.6).
 
 The other gains:
 
@@ -139,13 +140,13 @@ The numbering is that of the summary given to Andrea on 4 November.
 | 3 | `test-parallel.R` needed 4 cores; its grouped case never chunked; its comments were wrong; it passed trivially without OpenMP | fixed, 8a1f642, 6286d1a, 1c49d7a, 75f90af; three other tests with 2 threads, a717eb9 |
 | 4 | R peak memory with many groups (about 215 B per locus per group) | fixed, 655fa1c: R heap peak per locus per extra group 198 to 82 B (phased), 286 to 125 B (unphased); outputs `identical()` in 207 cases; see below |
 | 5 | NA group keys broke `windows_extreme_scores()` and XP scans; a `""` key could not be selected | fixed, 1553728, eb54544: `pop_a`/`pop_b = NA` now selects the NA group, and `""` is selectable |
-| 6 | Score formulas, statuses, standardisation and core rules are written twice (R and gensel) | fixed (Andrea's decision, "option A"), 4e99547, bee2e06, ba8f28f, 538f8c0, 659aed4, e330256: shared `src/ehh_results.{h,cpp}`, used by R through `src/ehh_results_rcpp.cpp`; outputs `identical()`; gensel ported on `kernel-update`. See section 4 and `dev/implementation.md` section 3 |
+| 6 | Score formulas, statuses, standardisation and core rules are written twice (R and gensel) | fixed (Andrea's decision, "option A"), 4e99547, bee2e06, ba8f28f, 538f8c0, 659aed4, e330256: shared `src/ehh_results.{h,cpp}`, used by R through `src/ehh_results_rcpp.cpp`; outputs `identical()`; gensel ported on `kernel-update`. See section 4 and `dev_notes/implementation.md` section 3 |
 | 7 | The kernel did not build with MSVC (GCC builtins, OpenMP tasks) | fixed, f28b599, a46d615. Fallbacks tested here with forcing macros; never built with MSVC |
 | 8 | Header contract: monomorphic cores, ByteCode tables, numeric parameters, undocumented conventions | fixed, 3498835, 844b1ff, 65b5996, f5f4d75 (plus 36ce05b, an unused variable) |
 | 9 | gensel's placeholder header was out of date | fixed on gensel `kernel-update` (d898900), then the placeholder core was removed altogether (5f8579a) |
-| 10 | XP standardisation includes `freq_a == 1`; selscan `norm` leaves it out | decided: follow the paper (Rahman et al. 2026, Eq. 15, genome-wide over all scored loci), which is what tidygensel does; documented in the help and `DECISIONS.md` |
+| 10 | XP standardisation includes `freq_a == 1`; selscan `norm` leaves it out | decided: follow the paper (Rahman et al. 2026, Eq. 15, genome-wide over all scored loci), which is what tidygensel does; documented in the help and `dev_notes/decisions.md` |
 | 11 | `ehh_decay(alt = TRUE)` normalises by n², selscan by C(n,2) + n | documented, d7663a3 |
-| 12 | Stale docs (`DECISIONS.md`, implementation notes, vignettes, README, DESCRIPTION, `src/README.md`) | fixed, eebf39c to d7663a3, 3d4d871, 9fe6d0f, 897ed54, d89f8cd, e06682a; gensel README on `kernel-update`, 08881e1 |
+| 12 | Stale docs (`dev_notes/decisions.md`, implementation notes, vignettes, README, DESCRIPTION, `src/README.md`) | fixed, eebf39c to d7663a3, 3d4d871, 9fe6d0f, 897ed54, d89f8cd, e06682a; gensel README on `kernel-update`, 08881e1 |
 | 13 | Kernel paths never executed by the tests | fixed, 905059f, d37a5cb, b648fb9, c53782e, a3b4cf1 (see below for what remains) |
 | 14 | Weak selscan checks (iHH12 tolerance applies to the whole vector; iHS v2 allows 3% mismatches; no `skip_on_cran()`) | **open**, not in the approved list |
 
@@ -295,11 +296,11 @@ new status `too_few` (code 5, so `zero_ihh` is now 6) to:
 
 With `alt = TRUE` the threshold is 1, since the sum of squared frequencies
 is defined for a single member. This was a judgement call, recorded in
-`DECISIONS.md` section 10; changing it is one line. Its effect:
+`dev_notes/decisions.md` section 10; changing it is one line. Its effect:
 
 - on unphased scans of small samples it is large: 51% of the scored cores
   of dataset tiny (50 individuals) at the default maf, 19% on M (250
-  individuals). The full table is in `DECISIONS.md` section 10;
+  individuals). The full table is in `dev_notes/decisions.md` section 10;
 - phased scans at the default maf are unchanged;
 - on selscan's example data, unphased iHS now scores 2200 cores instead of
   5546. selscan v2 scores 1309 cores that tidygensel skips, and v3 3172;
@@ -322,12 +323,12 @@ old character result gives a character column.
    either keep `branch = standalone` or point it at `main`.
 2. **`ehh_decay()` and classes with fewer than 2 members.** It still
    reports EHH 0 for such a class; under the `too_few` decision NA would be
-   consistent (`DECISIONS.md` section 6).
+   consistent (`dev_notes/decisions.md` section 6).
 3. **Further output slimming.** `group` as a factor (another 4 B per row),
    or an option to return core loci only.
 4. **Sabeti et al. 2007.** Its standardisation of XP-EHH was not checked:
    PubMed Central refused automated access. The selscan paper (Eq. 15) and
-   selscan's code were checked (`DECISIONS.md`, section 2).
+   selscan's code were checked (`dev_notes/decisions.md`, section 2).
 5. **Finding 14 and the smaller items** in section 3: weak selscan checks,
    `skip_on_cran()` before CRAN, and the R messages.
 6. **The paper draft** describes the kernel as it was at 4c9e40e (section 3,
@@ -349,7 +350,7 @@ old character result gives a character column.
   For any change to `ehh_core.cpp`, use `check.sh` and the fuzzer against
   the previous commit, and compare instructions as well as cycles. On this
   i7-10510U, code alignment alone moves cycles by up to about 8%
-  (`dev/implementation.md`, section 3.1).
+  (`dev_notes/implementation.md`, section 3.1).
 - **Datasets.** The benchmark datasets (tiny, M, L) come from
   `benchmarks/make_data.R`. The copies used in this session are in another
   session's scratch directory and should be considered lost.

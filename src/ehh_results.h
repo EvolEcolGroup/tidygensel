@@ -29,9 +29,9 @@
 // the value that stands for "missing" from the caller (`na`: NA_REAL in R,
 // a quiet NaN in gensel), and write exactly that value.
 //
-// The definitions of the statistics follow selscan (see DECISIONS.md); how
-// the two programs use this file is described in dev/implementation.md,
-// section 3.
+// The definitions of the statistics follow selscan (see
+// dev_notes/decisions.md); how the two programs use this file is described
+// in dev_notes/implementation.md, section 3.
 /******************************************************************************/
 
 #ifndef EHH_RESULTS_H

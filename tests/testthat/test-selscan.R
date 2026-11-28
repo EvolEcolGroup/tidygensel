@@ -1,6 +1,6 @@
 # Comparison with selscan v2.0.0 and v3.0.1 on selscan's example data
-# (fixtures built by data-raw/selscan/make_fixtures.R; see DECISIONS.md for
-# the expected differences)
+# (fixtures built by data-raw/selscan/make_fixtures.R; see
+# dev_notes/decisions.md for the expected differences)
 
 fix <- readRDS(test_path("fixtures", "selscan.rds"))
 
@@ -76,7 +76,7 @@ test_that("unphased nSL matches selscan v2", {
   out <- fix$outputs$nsl_unphased_v2
   # v2 skips the cores without individuals homozygous for one of the
   # alleles, and scores those with a single one, whose EHH is undefined
-  # (DECISIONS.md, section 10): tidygensel skips both ("too_few")
+  # (dev_notes/decisions.md, section 10): tidygensel skips both ("too_few")
   scored <- which(res$status == "ok")
   expect_true(all(scored %in% out$scored))
   only_v2 <- setdiff(out$scored, scored)

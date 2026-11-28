@@ -1,8 +1,8 @@
 # Cores where a class of haplotypes used by the statistic has fewer than 2
 # members (1 with alt = TRUE) are skipped, with status "too_few": EHH (the
 # fraction of identical pairs, C(n_h, 2) / C(n_c, 2)) is undefined there
-# (Rahman, Smith & Szpiech 2026, Eq. 1, 3 and 9; DECISIONS.md, section 10).
-# selscan scores them, since it sets EHH to 1 at the core.
+# (Rahman, Smith & Szpiech 2026, Eq. 1, 3 and 9; dev_notes/decisions.md,
+# section 10). selscan scores them, since it sets EHH to 1 at the core.
 
 # haplotypes of 10 individuals (rows 2i - 1 and 2i) with chosen genotypes at
 # locus `at`: g gives the genotype of each individual (0, 1 or 2; a

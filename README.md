@@ -105,9 +105,9 @@ than 2 (selscan sets EHH to 1 at the core). With the default `maf = 0.05`
 this only affects phased data with at most 20 haplotypes, but many
 unphased cores in small samples: 3360 of the 5574 unphased cores of the
 example (25 individuals). These differences between selscan versions, and
-the choices made, are discussed in `DECISIONS.md`. In addition, a slow but transparent,
-independent R implementation of selscan's rules (in the tests) agrees with
-`tidygensel` to 1e-10 over a range of parameters.
+the choices made, are discussed in `dev_notes/decisions.md`. In addition, a
+slow but transparent, independent R implementation of selscan's rules (in the
+tests) agrees with `tidygensel` to 1e-10 over a range of parameters.
 
 ## Acknowledgements
 

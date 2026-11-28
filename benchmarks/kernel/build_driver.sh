@@ -9,8 +9,8 @@
 # Flags: those of R's own -O2 build on Debian/Ubuntu (frame pointers,
 # hardening), plus the assembler's mitigation of the JCC erratum, so that
 # two builds compare by their code, not by where the hot loops happen to
-# fall relative to 32-byte boundaries (dev/implementation.md, section 3.1).
-# Override with CXXFLAGS_KERNEL.
+# fall relative to 32-byte boundaries (dev_notes/implementation.md,
+# section 3.1). Override with CXXFLAGS_KERNEL.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src=$1; out=$2

@@ -402,8 +402,8 @@ runs are compared too. The script aligns the outputs by locus name and
 reports the loci scored by each, the fraction of common loci whose values are
 **identical to the six digits selscan prints** (both integrals and the
 score), and Pearson and Spearman correlations. What counts as success is
-fixed in advance from `DECISIONS.md` section 2, which makes this a test
-rather than a description:
+fixed in advance from `dev_notes/decisions.md` section 2, which makes this a
+test rather than a description:
 
 | statistic | expectation against v3.0.1 | why |
 |---|---|---|
