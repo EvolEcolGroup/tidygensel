@@ -3,7 +3,6 @@
 \docType{import}
 \name{reexports}
 \alias{reexports}
-\alias{gen_tibble_phased}
 \alias{is_phased}
 \alias{show_haplotypes}
 \alias{code_phased}
@@ -15,6 +14,6 @@ These objects are imported from other packages. Follow the links
 below to see their documentation.
 
 \describe{
-  \item{tidypopgen}{\code{\link[tidypopgen:code_phased]{code_phased}}, \code{\link[tidypopgen:gen_tibble_phased]{gen_tibble_phased()}}, \code{\link[tidypopgen:is_phased]{is_phased()}}, \code{\link[tidypopgen:phased_bytes]{phased_bytes}}, \code{\link[tidypopgen:show_haplotypes]{show_haplotypes()}}}
+  \item{tidypopgen}{\code{\link[tidypopgen:code_phased]{code_phased}}, \code{\link[tidypopgen:is_phased]{is_phased()}}, \code{\link[tidypopgen:phased_bytes]{phased_bytes}}, \code{\link[tidypopgen:show_haplotypes]{show_haplotypes()}}}
 }}
 

@@ -50,9 +50,8 @@ matrix, `code_phased` (`c(0, 1, 2, NA, 1, NA, ...)`), translates bytes into
 dosages, so that all `tidypopgen` functions treat phased data as ordinary
 genotypes. `is_phased()` recognises phased data from their `code256`.
 
-Reading phased VCF files will be added to `tidypopgen`; for now,
-`gen_tibble_phased()` creates a phased `gen_tibble` from a matrix of
-haplotypes.
+`tidypopgen::gen_tibble()` with `phased = TRUE` creates a phased
+`gen_tibble` from a phased VCF file or from a matrix of haplotypes.
 
 ## Example
 

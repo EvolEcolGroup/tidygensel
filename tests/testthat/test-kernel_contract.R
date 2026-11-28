@@ -16,7 +16,9 @@ contract_gt <- function(H) {
   indiv <- data.frame(
     id = paste0("ind", seq_len(nrow(H) / 2)), population = "pop1"
   )
-  gen_tibble_phased(H, indiv_meta = indiv, loci = loci, quiet = TRUE)
+  tidypopgen::gen_tibble(H,
+    indiv_meta = indiv, loci = loci, phased = TRUE, quiet = TRUE
+  )
 }
 
 # the parameters of ehh_scan_cpp() (trunc_ok, so that every core is scored)

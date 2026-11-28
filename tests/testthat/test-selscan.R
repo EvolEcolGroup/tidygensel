@@ -19,21 +19,22 @@ fix_loci <- function(map) {
 
 pop_gt <- local({
   H <- unpack(fix$pop$haps)
-  gen_tibble_phased(H, data.frame(id = paste0("i", seq_len(nrow(H) / 2))),
+  tidypopgen::gen_tibble(H,
+    data.frame(id = paste0("i", seq_len(nrow(H) / 2))),
     fix_loci(fix$pop$map),
-    quiet = TRUE
+    phased = TRUE, quiet = TRUE
   )
 })
 xp_gt <- local({
   H <- rbind(unpack(fix$xp$haps1), unpack(fix$xp$haps2))
   n <- nrow(H) / 4
-  x <- gen_tibble_phased(H,
+  x <- tidypopgen::gen_tibble(H,
     data.frame(
       id = paste0("i", seq_len(2 * n)),
       population = rep(c("a", "b"), each = n)
     ),
     fix_loci(fix$xp$map),
-    quiet = TRUE
+    phased = TRUE, quiet = TRUE
   )
   dplyr::group_by(x, population)
 })

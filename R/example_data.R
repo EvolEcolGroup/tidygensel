@@ -21,8 +21,8 @@ example_phased_gt <- function(backingfile = NULL) {
   ))
   haps <- ex$haplotypes
   storage.mode(haps) <- "integer"
-  gen_tibble_phased(haps,
+  tidypopgen::gen_tibble(haps,
     indiv_meta = ex$indiv_meta, loci = ex$loci,
-    backingfile = backingfile, quiet = TRUE
+    backingfile = backingfile, phased = TRUE, quiet = TRUE
   )
 }

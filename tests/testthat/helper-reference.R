@@ -267,7 +267,9 @@ sim_phased_gt <- function(H, loci, pops = NULL) {
     id = paste0("ind", seq_len(n_ind)),
     population = if (is.null(pops)) "pop1" else pops
   )
-  gen_tibble_phased(H, indiv_meta = indiv, loci = loci, quiet = TRUE)
+  tidypopgen::gen_tibble(H,
+    indiv_meta = indiv, loci = loci, phased = TRUE, quiet = TRUE
+  )
 }
 
 # genotypes of individuals from haplotypes (rows 2i-1 and 2i)

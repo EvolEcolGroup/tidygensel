@@ -3,7 +3,6 @@
 export(code_phased)
 export(ehh_decay)
 export(example_phased_gt)
-export(gen_tibble_phased)
 export(is_phased)
 export(loci_ihh12)
 export(loci_ihs)
@@ -18,7 +17,6 @@ importFrom(Rcpp,sourceCpp)
 importFrom(bigstatsr,FBM.code256)
 importFrom(tidypopgen,
   code_phased,
-  gen_tibble_phased,
   is_phased,
   phased_bytes,
   show_haplotypes
