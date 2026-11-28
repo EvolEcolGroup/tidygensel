@@ -1,0 +1,14 @@
+# Developer notes: what is where
+
+Notes for developers and coding assistants. They are not part of the built
+package (`.Rbuildignore`), nor of its website.
+
+| file | what it holds |
+|---|---|
+| `summary.md` | For the maintainer: the status, and the next steps copied into dramanica/claude_jobs#6. |
+| `handover.md` | The branches, the next tasks, the desktop queue and the backlog. Read it first. |
+| `progress.md` | The log of the sessions, newest first. |
+| `project.md` | tidygensel, gensel and the MBE paper: what they are, where their parts are, how to build and test them, the conventions agreed with Andrea (the root `HANDOVER.md` until 2026-11-28). |
+| `decisions.md` | Every design choice and every difference from selscan (v2.0 and v3), with the items that need Andrea's decision (the root `DECISIONS.md` until 2026-11-28). |
+| `implementation.md` | How the PBWT, the pair counting, selscan's rules, XP, unphased data and iHH12 are implemented, and how genotypes are read from the backing file. |
+| `standalone_review_2026-11.md` | The review, optimisation and fixes of the `standalone` branch on 3 and 4 November 2026 (formerly `dev/handover.md`). |
