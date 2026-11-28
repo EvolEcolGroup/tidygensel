@@ -215,7 +215,16 @@
 .allele_counts <- function(.x, n_cores) {
   n_loci <- tidypopgen::count_loci(.x)
   n_groups <- if (dplyr::is_grouped_df(.x)) dplyr::n_groups(.x) else 1L
-  cnt <- tidypopgen::loci_alt_freq(.x, as_counts = TRUE, n_cores = n_cores)
+  if (dplyr::is_grouped_df(.x)) {
+    # type = "matrix": a list of two matrices, n_alt and n_valid (the default
+    # for grouped data is a tidy tibble, with one row per locus and group)
+    cnt <- tidypopgen::loci_alt_freq(.x,
+      as_counts = TRUE, n_cores = n_cores,
+      type = "matrix"
+    )
+  } else {
+    cnt <- tidypopgen::loci_alt_freq(.x, as_counts = TRUE, n_cores = n_cores)
+  }
   if (!is.list(cnt)) {
     # ungrouped: n_alt and n_valid side by side
     cnt <- matrix(as.numeric(cnt), nrow = n_loci, ncol = 2)
