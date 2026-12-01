@@ -132,11 +132,14 @@
 
 # number of threads: a whole number, at most the number of cores that
 # bigstatsr allows (asking OpenMP for a huge number of threads aborts R)
+# (bigparallelr sets the option to parallel::detectCores(), which is NA
+# when the cores cannot be counted, e.g. in some containers: no bound then)
 .check_n_cores <- function(n_cores) {
-  .check_number(n_cores, "n_cores", 1,
-    getOption("bigstatsr.ncores.max", .Machine$integer.max),
-    whole = TRUE
-  )
+  max_cores <- getOption("bigstatsr.ncores.max")
+  if (length(max_cores) != 1 || is.na(max_cores)) {
+    max_cores <- .Machine$integer.max
+  }
+  .check_number(n_cores, "n_cores", 1, max_cores, whole = TRUE)
 }
 
 # maf must leave some loci: loci are kept when their minor allele frequency
