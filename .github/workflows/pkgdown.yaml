@@ -36,6 +36,8 @@ jobs:
   check:
     if: github.event_name == 'pull_request' && github.event.repository.private
     runs-on: ubuntu-latest
+    env:
+      MAKEFLAGS: -j2
     steps:
       - uses: actions/checkout@v4
 
@@ -45,6 +47,7 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
+          Ncpus: 4
 
       - name: Check the configuration of the website
         run: |
@@ -60,6 +63,7 @@ jobs:
       group: pkgdown-${{ github.event_name != 'pull_request' || github.run_id }}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      MAKEFLAGS: -j2
     permissions:
       contents: write
     steps:
@@ -70,6 +74,7 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
+          Ncpus: 4
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
