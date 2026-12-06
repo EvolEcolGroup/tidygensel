@@ -204,7 +204,7 @@ stack gives, in O(n_hap), how many pairs stop matching at each distance; EHH
 is a step function with < n_hap steps, and its trapezoid integral with all of
 selscan's rules (cutoff freezing, gaps, max extension, edge) is computed from
 the steps and cumulative scaled distances. Cost (sections 2.6 and 2.7 of
-`dev/implementation.md`): O(n_hap) per locus per direction (decoding and
+`dev_notes/implementation.md`): O(n_hap) per locus per direction (decoding and
 PBWT update); per core, O(n_hap) to select the edges up to where EHH decays
 (a cap guessed from the previous core, enlarged if too small; the later
 edges never change the result), then the stack and the steps over those
@@ -351,7 +351,7 @@ the same R-callable function as before). The standalone command line
 program `gensel`, which reads VCF files directly, includes tidygensel as a
 git submodule and compiles `ehh_core.cpp` unchanged, so the two programs
 compute the integrals with exactly the same code (`ehh_core.h` is its
-interface: see `src/README.md` and section 3 of `dev/implementation.md`).
+interface: see `src/README.md` and section 3 of `dev_notes/implementation.md`).
 
 With this split, the outputs of the R package were unchanged
 (bit-identical on the benchmark datasets), and so was its speed overall
@@ -361,7 +361,7 @@ faster, from GCC inlining a helper of the XP sweep now that it has
 internal linkage). On the development laptop the speed of the kernel
 turned out to depend on code alignment (up to 8% on iHS, in either
 direction, after unrelated edits): see section 3.1 of
-`dev/implementation.md` before comparing builds.
+`dev_notes/implementation.md` before comparing builds.
 
 What the two programs do around the kernel was at first written twice, in
 R and in gensel's C++, and kept in agreement by hand: which loci are
@@ -371,7 +371,7 @@ a second shared file, `src/ehh_results.{h,cpp}` (pure C++17, no R), which
 gensel compiles next to the kernel: `ehh::scan_params()`,
 `ehh::locus_role()`, `ehh::LocusStatus` and `ehh::combine_status()`,
 `ehh::locus_result()` and `ehh::standardise_by_freq()` (section 3 of
-`dev/implementation.md`). The R package calls them through thin Rcpp
+`dev_notes/implementation.md`). The R package calls them through thin Rcpp
 wrappers (`src/ehh_results_rcpp.cpp`) and keeps only what is R's own (the
 argument checks and messages, tidypopgen, groups and tibbles). Its outputs
 are `identical()` to those of the R code it replaced (every scan, phased
@@ -391,7 +391,7 @@ the scans were 18-40% faster; with a single group the R heap peak about
 halved. The kernel itself is unchanged (same instructions), but the new
 code moved it within the shared library: on the development laptop
 unphased iHS then takes about 3% more cycles, an effect of code alignment
-(section 3.1 of `dev/implementation.md`), within the noise for the other
+(section 3.1 of `dev_notes/implementation.md`), within the noise for the other
 statistics.
 
 Three of the known issues of section 6 were fixed in the process, since the
@@ -422,7 +422,7 @@ With `alt = TRUE`, homozygosity is the sum of squared frequencies, which is
 defined (equal to 1) for a single haplotype, so the threshold is 1.
 
 **The rule** (`ST_TOO_FEW = 5` in `src/ehh_core.h`, label `too_few`, code 5;
-`zero_ihh` becomes code 6; `dev/implementation.md`, section 2.4):
+`zero_ihh` becomes code 6; `dev_notes/implementation.md`, section 2.4):
 
 - phased iHS and nSL: fewer than 2 haplotypes carry the derived, or the
   ancestral, allele (a singleton; never with `alt`, since a core carries

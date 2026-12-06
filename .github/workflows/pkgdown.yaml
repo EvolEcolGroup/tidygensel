@@ -1,0 +1,140 @@
+# Builds the pkgdown website and deploys it to the branch pkgdown-site.
+# Written by privatesite::use_private_site(), from the pkgdown workflow of
+# https://github.com/r-lib/actions/tree/v2/examples
+#
+# The website goes to a branch that is not called gh-pages: GitHub switches
+# on Pages, a public website even for a private repository, when someone
+# pushes a branch called gh-pages by hand, but not for pushes by this
+# workflow or for a branch with another name. Collaborators read the website
+# with privatesite::browse_site("EvolEcolGroup/tidygensel").
+#
+# Websites follow the development mode of pkgdown (`development: mode: auto`
+# in _pkgdown.yml): a development version (e.g. 0.1.0.9000) is built from
+# main into dev/, a release (e.g. 0.1.0) from main at
+# the root. Other branches (manual runs) build the website without deploying it.
+#
+# When the repository becomes public, point GitHub Pages at pkgdown-site
+# (Settings > Pages), or set `branch: gh-pages` in both deploy steps, switch
+# Pages on from gh-pages and delete pkgdown-site.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+name: pkgdown
+
+permissions: read-all
+
+jobs:
+  # Pull requests of a private repository only check the configuration of the
+  # website (pkgdown::check_pkgdown(): its url, and that the reference and
+  # articles indexes list every topic and article), which takes a minute,
+  # rather than building it: GitHub Actions minutes are paid for private
+  # repositories. A public repository builds the website.
+  check:
+    if: github.event_name == 'pull_request' && github.event.repository.private
+    runs-on: ubuntu-latest
+    env:
+      MAKEFLAGS: -j2
+    steps:
+      - uses: actions/checkout@v4
+
+      # check_pkgdown() renders the descriptions of the indexes with pandoc
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+          Ncpus: 4
+
+      - name: Check the configuration of the website
+        run: |
+          install.packages("pkgdown")
+          pkgdown::check_pkgdown()
+        shell: Rscript {0}
+
+  pkgdown:
+    if: github.event_name != 'pull_request' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    # deploys run one at a time, as each replaces the whole branch
+    concurrency:
+      group: pkgdown-${{ github.event_name != 'pull_request' || github.run_id }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      MAKEFLAGS: -j2
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+          Ncpus: 4
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::pkgdown, local::.
+          needs: website
+
+      # A push to main or main deploys the website:
+      # into dev/ for a development version, at the root for a release. A
+      # development version on main, or a release on
+      # main, would replace the website of the other branch, so it
+      # stops the workflow instead.
+      - name: Check the version against the branch
+        id: site
+        run: |
+          pkg <- pkgdown::as_pkgdown(".")
+          in_dev <- isTRUE(pkg$development$in_dev)
+          branch <- Sys.getenv("GITHUB_REF_NAME")
+          dev_branch <- "main"
+          release_branch <- "main"
+          deploy <- Sys.getenv("GITHUB_EVENT_NAME") != "pull_request" &&
+            branch %in% c(dev_branch, release_branch)
+          if (deploy && dev_branch != release_branch) {
+            if (branch == dev_branch && !in_dev) {
+              stop("Version ", pkg$version, " on ", branch, " is a release: ",
+                   "the website of a release is built from ", release_branch,
+                   ". Give ", branch, " a development version (e.g. x.y.z.9000).")
+            }
+            if (branch == release_branch && in_dev) {
+              stop("Version ", pkg$version, " on ", branch, " is a ",
+                   "development version: its website is built from ",
+                   dev_branch, ". Give ", branch, " a release version (x.y.z).")
+            }
+          }
+          cat("deploy=", tolower(deploy), "\n", "in_dev=", tolower(in_dev), "\n",
+              sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
+        shell: Rscript {0}
+
+      - name: Build the website
+        run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)
+        shell: Rscript {0}
+
+      # Each deploy replaces its own website and keeps the other: the release
+      # keeps dev/, the development version replaces only dev/. A single
+      # commit keeps the branch from growing with each deploy.
+      - name: Deploy the website of the release
+        if: steps.site.outputs.deploy == 'true' && steps.site.outputs.in_dev == 'false'
+        uses: JamesIves/github-pages-deploy-action@v4.9.0
+        with:
+          branch: pkgdown-site
+          folder: docs
+          clean: true
+          clean-exclude: dev
+          single-commit: true
+
+      - name: Deploy the website of the development version
+        if: steps.site.outputs.deploy == 'true' && steps.site.outputs.in_dev == 'true'
+        uses: JamesIves/github-pages-deploy-action@v4.9.0
+        with:
+          branch: pkgdown-site
+          folder: docs/dev
+          target-folder: dev
+          clean: true
+          single-commit: true

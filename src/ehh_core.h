@@ -12,10 +12,11 @@
 // VCF files and calls the same functions. All R specific code (conversion
 // of R objects, allocation of the outputs, R errors) lives in the thin
 // wrapper src/ehh_scan.cpp, which is compiled only as part of the R
-// package. See src/README.md and dev/implementation.md.
+// package. See src/README.md and dev_notes/implementation.md.
 //
-// The algorithms are described in dev/implementation.md; the definitions of
-// the statistics follow selscan v2.0 (see DECISIONS.md).
+// The algorithms are described in dev_notes/implementation.md; the
+// definitions of the statistics follow selscan v2.0 (see
+// dev_notes/decisions.md).
 /******************************************************************************/
 
 #ifndef EHH_CORE_H

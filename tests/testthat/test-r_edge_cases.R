@@ -49,6 +49,12 @@ test_that("n_cores and n_bins should be whole numbers", {
   old <- options(bigstatsr.ncores.max = 2)
   on.exit(options(old), add = TRUE)
   expect_s3_class(loci_ihs(x, n_cores = 2), "tbl_df")
+  # the option is NA where parallel::detectCores() cannot count the cores:
+  # no bound then (it used to fail with "missing value where TRUE/FALSE
+  # needed")
+  options(bigstatsr.ncores.max = NA_integer_)
+  expect_s3_class(loci_ihs(x, n_cores = 2), "tbl_df")
+  expect_error(loci_ihs(x, n_cores = 1e10), "n_cores")
 })
 
 test_that("groups without individuals are handled", {

@@ -9,8 +9,8 @@ defined:
 }
 \details{
 \itemize{
-\item \code{\link[tidypopgen:gen_tibble_phased]{tidypopgen::gen_tibble_phased()}} builds one, from a phased VCF file or
-from a matrix of haplotypes;
+\item \code{\link[tidypopgen:gen_tibble]{tidypopgen::gen_tibble()}}, with \code{phased = TRUE}, builds one, from a
+phased VCF file or from a matrix of haplotypes;
 \item \code{\link[tidypopgen:is_phased]{tidypopgen::is_phased()}} tests whether a \code{gen_tibble} holds phased
 genotypes;
 \item \code{\link[tidypopgen:show_haplotypes]{tidypopgen::show_haplotypes()}} returns the haplotypes as a matrix;

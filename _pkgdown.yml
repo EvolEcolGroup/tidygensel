@@ -1,0 +1,19 @@
+url: https://evolecolgroup.github.io/tidygensel/
+template:
+  bootstrap: 5
+development:
+  mode: auto
+reference:
+  - title: "Haplotype-based scans"
+    contents:
+      - ehh_decay
+      - loci_ihs
+      - loci_ihh12
+      - loci_xpehh
+  - title: "Standardising and summarising scores"
+    contents:
+      - standardise_by_freq
+      - windows_extreme_scores
+  - title: "Data"
+    contents:
+      - example_phased_gt

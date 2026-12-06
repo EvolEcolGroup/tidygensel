@@ -28,6 +28,19 @@ remotes::install_github("EvolEcolGroup/tidypopgen@speed_to_merge")
 remotes::install_github("EvolEcolGroup/tidygensel")
 ```
 
+## Documentation
+
+The website of tidygensel (its help pages and articles) is built by GitHub
+Actions from the branch `main`. While the repository is private, the website
+is not published on GitHub Pages: read it with
+[privatesite](https://github.com/EvolEcolGroup/privatesite), which uses the
+same GitHub token as the installation of tidygensel:
+
+``` r
+pak::pak("EvolEcolGroup/privatesite")
+privatesite::browse_site("EvolEcolGroup/tidygensel")
+```
+
 ## Phased data
 
 Phased genotypes are stored in the usual file backed matrix, with one byte
@@ -37,9 +50,8 @@ matrix, `code_phased` (`c(0, 1, 2, NA, 1, NA, ...)`), translates bytes into
 dosages, so that all `tidypopgen` functions treat phased data as ordinary
 genotypes. `is_phased()` recognises phased data from their `code256`.
 
-Reading phased VCF files will be added to `tidypopgen`; for now,
-`gen_tibble_phased()` creates a phased `gen_tibble` from a matrix of
-haplotypes.
+`tidypopgen::gen_tibble()` with `phased = TRUE` creates a phased
+`gen_tibble` from a phased VCF file or from a matrix of haplotypes.
 
 ## Example
 
@@ -93,9 +105,9 @@ than 2 (selscan sets EHH to 1 at the core). With the default `maf = 0.05`
 this only affects phased data with at most 20 haplotypes, but many
 unphased cores in small samples: 3360 of the 5574 unphased cores of the
 example (25 individuals). These differences between selscan versions, and
-the choices made, are discussed in `DECISIONS.md`. In addition, a slow but transparent,
-independent R implementation of selscan's rules (in the tests) agrees with
-`tidygensel` to 1e-10 over a range of parameters.
+the choices made, are discussed in `dev_notes/decisions.md`. In addition, a
+slow but transparent, independent R implementation of selscan's rules (in the
+tests) agrees with `tidygensel` to 1e-10 over a range of parameters.
 
 ## Acknowledgements
 

@@ -6,7 +6,7 @@
 # Counts user-space instructions, cycles and branch misses at 1 thread,
 # averaged over <reps> runs, and prints the load average at the start, since
 # the machine may be shared. On CPUs affected by the JCC erratum, compare
-# instructions as well as cycles (dev/implementation.md, section 3.1).
+# instructions as well as cycles (dev_notes/implementation.md, section 3.1).
 drv=$1; r=$2; shift 2
 [ -x "$drv" ] && [ $# -gt 0 ] || { echo "usage: $0 <driver> <reps> <args.bin...>"; exit 2; }
 for a in "$@"; do

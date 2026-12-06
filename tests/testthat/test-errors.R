@@ -23,9 +23,9 @@ test_that("scans check their input", {
   # tidypopgen::is_loci_table_ordered())
   loci_dup <- loci
   loci_dup$position[3] <- loci_dup$position[2]
-  x_dup <- suppressWarnings(gen_tibble_phased(H,
+  x_dup <- suppressWarnings(tidypopgen::gen_tibble(H,
     indiv_meta = data.frame(id = paste0("i", 1:10)), loci = loci_dup,
-    allow_duplicates = TRUE, quiet = TRUE
+    allow_duplicates = TRUE, phased = TRUE, quiet = TRUE
   ))
   expect_error(loci_ihs(x_dup), "find_duplicated_loci")
   loci_map <- loci

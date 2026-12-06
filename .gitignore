@@ -9,3 +9,4 @@ Meta
 /inst/doc
 .claude/
 data-raw/*.pdf
+docs

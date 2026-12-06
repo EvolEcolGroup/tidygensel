@@ -1,4 +1,4 @@
-test_that("gen_tibble_phased stores haplotypes with code_phased", {
+test_that("phased gen_tibbles store haplotypes with code_phased", {
   H <- matrix(c(
     0, 1, 1, 0, NA,
     1, 1, 0, 0, 1,
@@ -51,16 +51,15 @@ test_that("unphased data are not phased", {
   expect_error(loci_ihs(x, phased = TRUE), "not phased")
 })
 
-test_that("gen_tibble_phased validates its input", {
+test_that("gen_tibble(phased = TRUE) validates its matrix of haplotypes", {
   loci <- sim_loci(2)
   indiv <- data.frame(id = "a")
-  expect_error(gen_tibble_phased(matrix(0, 3, 2), indiv, loci), "two rows")
-  expect_error(gen_tibble_phased(matrix(2, 2, 2), indiv, loci), "0, 1 or NA")
-  # a string is a path to a phased VCF since the constructor moved to
-  # tidypopgen, so "a" is a bad file name rather than a bad matrix
-  expect_error(gen_tibble_phased("a", indiv, loci), "vcf")
-  # ploidy used to be passed on to gen_tibble(), writing phased bytes into a
-  # haploid gen_tibble
-  expect_error(gen_tibble_phased(matrix(0, 2, 2), indiv, loci, ploidy = 1),
-    "diploid")
+  phased_gt <- function(h, ...) {
+    tidypopgen::gen_tibble(h, indiv, loci, ..., phased = TRUE, quiet = TRUE)
+  }
+  expect_error(phased_gt(matrix(0, 3, 2)), "two rows")
+  expect_error(phased_gt(matrix(2, 2, 2)), "0, 1 or NA")
+  # phased gen_tibbles are diploid: phased bytes in a haploid gen_tibble
+  # would be misread
+  expect_error(phased_gt(matrix(0, 2, 2), ploidy = 1), "diploid")
 })

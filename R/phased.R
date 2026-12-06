@@ -1,7 +1,7 @@
 # Phased `gen_tibble`s live in tidypopgen.
 #
-# The encoding (`code_phased`, `phased_bytes`), the constructor
-# (`gen_tibble_phased()`), the test (`is_phased()`) and the accessor
+# The encoding (`code_phased`, `phased_bytes`), the constructor (now
+# `gen_tibble(phased = TRUE)`), the test (`is_phased()`) and the accessor
 # (`show_haplotypes()`) were first written here, and have since moved to
 # tidypopgen, which is where they belong: they describe how a `gen_tibble`
 # stores genotypes, not how a selection statistic is computed. tidypopgen
@@ -9,15 +9,16 @@
 # package never could.
 #
 # They are re-exported so that `library(tidygensel)` alone is still enough to
-# build a phased `gen_tibble` and look at its haplotypes.
+# test whether a `gen_tibble` is phased and look at its haplotypes; phased
+# `gen_tibble`s are built with tidypopgen's `gen_tibble(phased = TRUE)`.
 
 #' Phased `gen_tibble`s
 #'
 #' These are re-exported from tidypopgen, where phased `gen_tibble`s are
 #' defined:
 #'
-#' * [tidypopgen::gen_tibble_phased()] builds one, from a phased VCF file or
-#'   from a matrix of haplotypes;
+#' * [tidypopgen::gen_tibble()], with `phased = TRUE`, builds one, from a
+#'   phased VCF file or from a matrix of haplotypes;
 #' * [tidypopgen::is_phased()] tests whether a `gen_tibble` holds phased
 #'   genotypes;
 #' * [tidypopgen::show_haplotypes()] returns the haplotypes as a matrix;
@@ -30,10 +31,6 @@
 #' @name phased
 #' @keywords internal
 NULL
-
-#' @importFrom tidypopgen gen_tibble_phased
-#' @export
-tidypopgen::gen_tibble_phased
 
 #' @importFrom tidypopgen is_phased
 #' @export

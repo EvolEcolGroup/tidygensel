@@ -1,6 +1,6 @@
 Package: tidygensel
 Title: Tidy Scans for Positive Selection
-Version: 0.0.0.9000
+Version: 0.0.0.9001
 Authors@R: 
     person("Andrea", "Manica", email = "am315@cam.ac.uk",
            role = c("aut", "cre", "cph"),
@@ -18,6 +18,9 @@ Description: Haplotype-based statistics to detect positive selection (EHH,
     number of haplotypes times the number of loci, and depends little on how
     far haplotype homozygosity extends.
 License: GPL (>= 3)
+URL: https://evolecolgroup.github.io/tidygensel/,
+    https://github.com/EvolEcolGroup/tidygensel
+BugReports: https://github.com/EvolEcolGroup/tidygensel/issues
 Encoding: UTF-8
 Language: en-GB
 Roxygen: list(markdown = TRUE)
@@ -42,6 +45,6 @@ LinkingTo:
     bigstatsr,
     rmio
 Remotes:
-    EvolEcolGroup/tidypopgen@phased_tibble
+    EvolEcolGroup/tidypopgen@dev
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.0

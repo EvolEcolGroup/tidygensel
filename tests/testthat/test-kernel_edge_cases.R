@@ -10,9 +10,9 @@ edge_gt <- function(H, loci, pops = NULL) {
     id = paste0("ind", seq_len(n_ind)),
     population = if (is.null(pops)) "pop1" else pops
   )
-  suppressWarnings(gen_tibble_phased(H,
+  suppressWarnings(tidypopgen::gen_tibble(H,
     indiv_meta = indiv, loci = loci,
-    quiet = TRUE, allow_duplicates = TRUE
+    quiet = TRUE, allow_duplicates = TRUE, phased = TRUE
   ))
 }
 

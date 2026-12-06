@@ -7,7 +7,7 @@ C++ kernel (`src/ehh_core.cpp`, called through the thin Rcpp wrapper
 around the kernel in `src/ehh_results.cpp`, and how the standalone program
 gensel compiles the same code). The definitions of the
 statistics, and the places where they differ from selscan, are in
-`DECISIONS.md` and in the help pages; here we focus on how they are
+`dev_notes/decisions.md` and in the help pages; here we focus on how they are
 computed.
 
 ## 1. Data: the tidypopgen backing file
@@ -289,7 +289,7 @@ then, for unphased data, too many heterozygotes (`ST_HETS`, so that an
 all-heterozygous core gets it when `maf > 0`), then too few. For XP, a
 population with fewer than `k` haplotypes (unphased data from a single
 individual) makes every core `ST_TOO_FEW`. iHH12 uses all the haplotypes
-and is not affected. See `DECISIONS.md`, section 10.
+and is not affected. See `dev_notes/decisions.md`, section 10.
 
 ### 2.5 selscan's rules, applied to step functions
 
@@ -324,7 +324,7 @@ The result is the same as selscan's sum of trapezoids (to rounding, about
 pair counts are integers, exact in doubles, and EHH is computed as a single
 ratio of integers, so ties between EHH and the cutoff are decided exactly
 (selscan v2 sums floating point quotients, which can tip an exact tie the
-other way; see `DECISIONS.md`).
+other way; see `dev_notes/decisions.md`).
 
 ### 2.6 Only the edges up to the decay of EHH
 
@@ -376,7 +376,7 @@ threads and with small chunks, and a differential fuzzer linking both
 kernels into one program (about 423,000 random cases, 20,000 of them under
 AddressSanitizer and UndefinedBehaviorSanitizer, counting the cores that
 needed a second attempt; deliberately broken caps were all detected). See
-`dev/handover.md`.
+`dev_notes/standalone_review_2026-11.md`.
 
 ### 2.7 Cost
 
@@ -639,7 +639,7 @@ either direction; `main` had the same sensitivity. Hence:
 - `tests/testthat/test-selscan.R`: comparison with selscan v2.0.0 and v3.0.1
   outputs on selscan's example data (fixtures built by the scripts in
   `data-raw/selscan/`); tidygensel gives the same scored loci and values
-  wherever the two selscan versions agree (see `DECISIONS.md`).
+  wherever the two selscan versions agree (see `dev_notes/decisions.md`).
 
 ## References
 

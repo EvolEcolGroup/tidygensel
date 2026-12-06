@@ -7,8 +7,8 @@
 // wrapper ehh_scan.cpp) and by the standalone program gensel.
 //
 // The definitions follow selscan (v2.0, Szpiech & Hernandez 2014; Szpiech
-// 2024 for unphased data). See DECISIONS.md and the vignette for the few
-// places where selscan versions differ.
+// 2024 for unphased data). See dev_notes/decisions.md and the vignette for
+// the few places where selscan versions differ.
 //
 // Algorithm
 // ---------
@@ -79,7 +79,8 @@ namespace ehh {
 // boundaries. Two builds with the same instructions can differ by ~8% on
 // iHS, and an unrelated edit anywhere in the package (even cold code, which
 // the linker places before the hot code) can flip the alignment. Compare
-// builds with perf counters, not only wall clock: see dev/implementation.md.
+// builds with perf counters, not only wall clock: see
+// dev_notes/implementation.md.
 
 namespace {
 

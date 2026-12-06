@@ -24,7 +24,7 @@
 #      equals the string selscan printed; Pearson and Spearman correlations
 #      and the largest relative difference are reported as well.
 #    Written to $RES_DIR/accuracy.tsv. What counts as success is fixed in
-#    advance (EXPECT below, from DECISIONS.md section 2):
+#    advance (EXPECT below, from dev_notes/decisions.md section 2):
 #      v3.0.1  ihs, ihh12, xpehh, xpnsl phased   identical, same loci
 #              nsl phased                        same loci, values differ (v3
 #                                                stops phased nSL at --cutoff)

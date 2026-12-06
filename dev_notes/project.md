@@ -1,8 +1,11 @@
-# Handover: tidygensel, gensel and the MBE paper
+# tidygensel, gensel and the MBE paper
 
-Written on 2026-11-03 for the next Claude instance (or anyone) picking up this
-work. Read this first, then `DECISIONS.md`, `dev/implementation.md` and
-`paper/benchmark/plan.md`.
+What the project is, where its parts are, how to build and test it, and the
+conventions agreed with Andrea. Written on 2026-11-03 as the handover of the
+project (the root `HANDOVER.md` until 2026-11-28): sections 3 and 4 give the
+state on that date. The current branches and next steps are in
+`dev_notes/handover.md`. Read this first, then `dev_notes/decisions.md`,
+`dev_notes/implementation.md` and `paper/benchmark/plan.md`.
 
 ## 1. What this project is
 
@@ -10,7 +13,7 @@ work. Read this first, then `DECISIONS.md`, `dev/implementation.md` and
 statistics (EHH decay, iHS, nSL, XP-EHH, XP-nSL, iHH12; phased and unphased)
 on the `gen_tibble` objects of
 [tidypopgen](https://github.com/EvolEcolGroup/tidypopgen) (branch
-`speed_to_merge`). It reproduces selscan's results, but computes them with a
+`dev`). It reproduces selscan's results, but computes them with a
 positional Burrows-Wheeler transform (PBWT) swept once along each chromosome,
 so that the cost per core does not depend on how far EHH extends: it is
 14-156x faster than selscan v3.0.1 on a 1000-haplotype x 100k-locus dataset
@@ -29,20 +32,20 @@ the benchmark of the selscan 2.1 paper (Rahman, Smith & Szpiech 2025, MBE
 
 | where | what |
 |-------|------|
-| tidygensel `main` | the package (R/, src/, tests/, vignettes/), `DECISIONS.md`, `dev/implementation.md` (algorithms, use of the backing file), `paper/` (manuscript and benchmark plan), `benchmarks/` (speed harness used during optimisation), `data-raw/` (scripts that build the selscan fixtures and the example data) |
+| tidygensel `main` | the package (R/, src/, tests/, vignettes/), `dev_notes/decisions.md`, `dev_notes/implementation.md` (algorithms, use of the backing file), `paper/` (manuscript and benchmark plan), `benchmarks/` (speed harness used during optimisation), `data-raw/` (scripts that build the selscan fixtures and the example data) |
 | tidygensel `standalone` | the kernel split into a pure C++ core (`src/ehh_core.h`, `src/ehh_core.cpp`, no R dependencies) and a thin Rcpp wrapper (`src/ehh_scan.cpp`), plus input validation and safer error handling in the kernel; `main` merged into it at `f49241a` (pushed; gensel is pinned to this commit). To be reviewed, then merged into `main` (see section 4) |
 | gensel `main` | CMake project; `external/tidygensel` is a submodule pinned to tidygensel's `standalone` branch; streaming VCF reader adapted from tidypopgen's parser; CLI (`gensel ihs|nsl|ihh12|xpehh|xpnsl ...`); TSV outputs; CTest tests comparing with tidygensel |
-| tidypopgen `speed_to_merge` | the version of tidypopgen that tidygensel is developed against |
+| tidypopgen `dev` | the version of tidypopgen that tidygensel is developed against (`Remotes:` since 2026-11-28; `speed_to_merge`, then `phased_tibble`, before): phased `gen_tibble`s, `gen_tibble(phased = TRUE)`, merged in EvolEcolGroup/tidypopgen#228 |
 
 Other local branches named `worktree-agent-*` in tidygensel were used by
 helper agents; their work is merged, and they can be deleted.
 
 Important files:
 
-- `DECISIONS.md`: every design choice and every difference from selscan
+- `dev_notes/decisions.md`: every design choice and every difference from selscan
   (v2.0 vs v3), with the items that need Andrea's input marked
   **[needs you]**.
-- `dev/implementation.md`: how the PBWT, the pair counting, the integration
+- `dev_notes/implementation.md`: how the PBWT, the pair counting, the integration
   with selscan's rules, XP, unphased and iHH12 work, and how genotypes are
   read from the tidypopgen backing file.
 - `vignettes/tidygensel.Rmd` (getting started) and
@@ -53,20 +56,20 @@ Important files:
   the PDF needs the LaTeX package `lineno` for line numbers).
 - `paper/benchmark/plan.md` and scripts `01_...` to `08_...`: the benchmark.
 
-## 3. Status (what is done and verified)
+## 3. Status on 2026-11-03 (what was done and verified)
 
 - Phased encoding in tidypopgen's FBM: `0|0` = 0, `0|1` = 1, `1|1` = 2,
   missing = 3, `1|0` = 4; `code256 = code_phased = c(0, 1, 2, NA, 1, NA...)`
-  identifies phased data (`is_phased()`). `gen_tibble_phased()` builds phased
-  gen_tibbles from a haplotype matrix (phased VCF import is for tidypopgen,
-  not done yet).
+  identifies phased data (`is_phased()`). `gen_tibble_phased()` built phased
+  gen_tibbles from a haplotype matrix (since 2026-11-28,
+  `tidypopgen::gen_tibble(phased = TRUE)`, which also reads phased VCFs).
 - Statistics: `loci_ihs()`, `loci_nsl()`, `loci_xpehh()`, `loci_xpnsl()`,
   `loci_ihh12()`, `ehh_decay()`, `standardise_by_freq()`,
   `windows_extreme_scores()` (selscan `norm --bp-win`).
 - Validation: a slow, independent R implementation of selscan's rules in the
   tests agrees to 1e-10 (grids of parameters, random small datasets); outputs
   match selscan v2.0.0 and v3.0.1 on selscan's example data wherever the two
-  versions agree or are not buggy (tables in `DECISIONS.md` and README;
+  versions agree or are not buggy (tables in `dev_notes/decisions.md` and README;
   fixtures in `tests/testthat/fixtures/selscan.rds`).
 - Code review (two review agents plus my own fixes) and speed optimisation
   (counting-sort event accumulation, single-pass stacks, checkpointed parallel
@@ -77,7 +80,7 @@ Important files:
   unchanged overall (-1.6% total kernel time; XP-EHH about 3% slower, XP-nSL
   about 7% faster, others within 1%). On this laptop's Intel CPU the speed of
   the hot loops depends on code alignment (JCC erratum): compare perf counters
-  rather than wall times when benchmarking changes (`dev/implementation.md`,
+  rather than wall times when benchmarking changes (`dev_notes/implementation.md`,
   section 3.1, on that branch).
 - gensel: pushed to GitHub (`main`, 11 commits); a fresh
   `git clone --recurse-submodules` builds and passes its 11 CTest tests;
@@ -90,9 +93,13 @@ Important files:
   recommendations or methods are used; selscan's code was not copied (the
   user allows adapting selscan code only with proper attribution).
 
-## 4. Next steps
+## 4. Next steps on 2026-11-03
 
-1. **Review `DECISIONS.md` with Andrea** (phased encoding, choice of selscan
+Superseded by `dev_notes/handover.md`: items 2 (phased data in tidypopgen,
+EvolEcolGroup/tidypopgen#228) and 3 (`standalone` merged into `main`) are
+done.
+
+1. **Review `dev_notes/decisions.md` with Andrea** (phased encoding, choice of selscan
    rules, API naming, missing data, output `group` column, unphased cores...).
 2. **tidypopgen: phased data** (details in section 7). Import phased VCF
    into a gen_tibble with `code_phased`, write phased VCF, and make the
@@ -120,7 +127,7 @@ Important files:
      peak RSS alongside with a footnote (memory-mapped page cache);
      `--trunc-ok` in all timing runs; 48-hour cap as in the paper;
    - accuracy: reference selscan v3.0.1 on `--thap` input (its XP results
-     from VCF input differ, see `DECISIONS.md`), with and without
+     from VCF input differ, see `dev_notes/decisions.md`), with and without
      `--trunc-ok`; cross-tool correlations including rehh and hapbin;
    - per-tool grids (`paper_grid.tsv`): about 16 node-days in total; the
      `PROFILE=ws` subset fits a 4-core workstation (see plan.md 7.4);
@@ -149,7 +156,7 @@ Important files:
 tidygensel:
 
 ```r
-remotes::install_github("EvolEcolGroup/tidypopgen@speed_to_merge")
+remotes::install_github("EvolEcolGroup/tidypopgen@dev")
 devtools::test()   # ~2-3 minutes; all tests must pass
 ```
 
@@ -180,7 +187,10 @@ cmake -S gensel -B build && cmake --build build && ctest --test-dir build
 
 ## 7. What tidypopgen needs to read (and keep) phased data
 
-Encoding (decided, see `DECISIONS.md` item 1): one byte per diploid
+Done in EvolEcolGroup/tidypopgen#228 (merged into tidypopgen `dev` on
+2026-11-13): the specification it followed is kept here.
+
+Encoding (decided, see `dev_notes/decisions.md` item 1): one byte per diploid
 genotype, `0|0` = 0, `0|1` = 1, `1|1` = 2, missing = 3 (the value tidypopgen
 already writes for missing diploid genotypes, `max_ploidy + 1`), `1|0` = 4;
 `code256 = c(0, 1, 2, NA, 1, rep(NA, 251))`. Data are phased if and only if
@@ -260,7 +270,7 @@ Once this exists, tidygensel's `gen_tibble_phased()` becomes a thin wrapper
   `loci_alt_freq()`, `is_loci_table_ordered()`, `show_genotypes()`,
   `windows_stats_generic()`).
 - selscan is the reference for results; v2.0 rules unless a v3 difference is
-  a deliberate improvement (see `DECISIONS.md`); acknowledge Rahman, Smith &
+  a deliberate improvement (see `dev_notes/decisions.md`); acknowledge Rahman, Smith &
   Szpiech (2026) properly.
 - The laptop is shared with other Claude instances: check `uptime` before
   timing anything, use `nice`, and do not download or run anything large
