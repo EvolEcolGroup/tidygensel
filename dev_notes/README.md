@@ -12,3 +12,4 @@ package (`.Rbuildignore`), nor of its website.
 | `decisions.md` | Every design choice and every difference from selscan (v2.0 and v3), with the items that need Andrea's decision (the root `DECISIONS.md` until 2026-11-28). |
 | `implementation.md` | How the PBWT, the pair counting, selscan's rules, XP, unphased data and iHH12 are implemented, and how genotypes are read from the backing file. |
 | `standalone_review_2026-11.md` | The review, optimisation and fixes of the `standalone` branch on 3 and 4 November 2026 (formerly `dev/handover.md`). |
+| `paper_review_2026-12.md` | Review of `paper/tidygensel_mbe.qmd` and `paper/R/fig_schematic.R` (maths, complexity, code consistency, Figure 1, and MBE edits) to apply once benchmarks finish. |
