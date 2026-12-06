@@ -109,46 +109,72 @@ def simulate_chunks(args, msprime):
         yield ts, offset
 
 
+class _VcfStream:
+    """Stream ts.write_vcf() straight into bgzip without an uncompressed file."""
+
+    def __init__(self, sink, total_length, keep_header):
+        self.sink = sink
+        self.total_length = total_length
+        self.keep_header = keep_header
+        self.in_header = True
+        self.buf = ""
+
+    def write(self, data):
+        if not self.in_header:
+            self.sink.write(data.encode("ascii"))
+            return len(data)
+        self.buf += data
+        while "\n" in self.buf:
+            line, self.buf = self.buf.split("\n", 1)
+            if line.startswith("#"):
+                if self.keep_header:
+                    if line.startswith("##contig="):
+                        line = "##contig=<ID=1,length=%d>" % self.total_length
+                    self.sink.write((line + "\n").encode("ascii"))
+            else:
+                self.in_header = False
+                self.sink.write((line + "\n").encode("ascii"))
+                if self.buf:
+                    self.sink.write(self.buf.encode("ascii"))
+                    self.buf = ""
+                break
+        return len(data)
+
+    def flush(self):
+        if self.buf:
+            if not self.in_header or self.keep_header:
+                self.sink.write(self.buf.encode("ascii"))
+            self.buf = ""
+
+
 def write_raw_vcf(args, msprime, path):
     """Write all the pieces into one bgzipped VCF, offsetting the positions."""
     import numpy as np
 
     total = int(args.length)
-    tmpdir = tempfile.mkdtemp(prefix="sim_", dir=os.path.dirname(path))
-    try:
-        with subprocess.Popen(["bgzip", "-c", "-@", "2"], stdin=subprocess.PIPE,
-                              stdout=open(path, "wb")) as bgz:
-            first = True
-            for ts, offset in simulate_chunks(args, msprime):
-                piece = os.path.join(tmpdir, "piece.vcf")
-                with open(piece, "w") as fh:
-                    ts.write_vcf(
-                        fh,
-                        contig_id="1",
-                        # integer positions, strictly positive, offset into
-                        # the concatenated "chromosome"
-                        position_transform=lambda p: np.maximum(
-                            1, np.round(p).astype(np.int64) + offset
-                        ),
-                    )
-                with open(piece, "rb") as fh:
-                    for line in fh:
-                        if line.startswith(b"#"):
-                            if not first:
-                                continue
-                            if line.startswith(b"##contig="):
-                                line = (
-                                    "##contig=<ID=1,length=%d>\n" % total
-                                ).encode()
-                        bgz.stdin.write(line)
-                first = False
-                os.remove(piece)
-                del ts
-            bgz.stdin.close()
-            if bgz.wait() != 0:
-                raise RuntimeError("bgzip failed")
-    finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+    with open(path, "wb") as out_fh, subprocess.Popen(
+        ["bgzip", "-c", "-@", str(args.io_threads)],
+        stdin=subprocess.PIPE,
+        stdout=out_fh,
+    ) as bgz:
+        first = True
+        for ts, offset in simulate_chunks(args, msprime):
+            stream = _VcfStream(bgz.stdin, total, keep_header=first)
+            ts.write_vcf(
+                stream,
+                contig_id="1",
+                # integer positions, strictly positive, offset into
+                # the concatenated "chromosome"
+                position_transform=lambda p: np.maximum(
+                    1, np.round(p).astype(np.int64) + offset
+                ),
+            )
+            stream.flush()
+            first = False
+            del ts
+        bgz.stdin.close()
+        if bgz.wait() != 0:
+            raise RuntimeError("bgzip failed")
 
 
 def filter_vcf(raw, out, io_threads=2):
