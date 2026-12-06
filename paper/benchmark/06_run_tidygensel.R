@@ -83,12 +83,19 @@ load_tidygensel <- function(cfg) {
       "set TG_LIB.", call. = FALSE)
   }
   if (nzchar(cfg$TG_LIB)) {
+    # on .libPaths(), not just lib.loc=: lib.loc says where to find tidygensel
+    # but not where to find what it imports, and the tidypopgen it needs (the
+    # one that reads a phased VCF) is usually installed in TG_LIB beside it,
+    # not in the default library
+    .libPaths(c(cfg$TG_LIB, .libPaths()))
     library(tidygensel, lib.loc = cfg$TG_LIB)
   } else {
     library(tidygensel)
   }
   message("tidygensel ", utils::packageVersion("tidygensel"), " from ",
-    dirname(system.file(package = "tidygensel")))
+    dirname(system.file(package = "tidygensel")),
+    "; tidypopgen ", utils::packageVersion("tidypopgen"), " from ",
+    dirname(system.file(package = "tidypopgen")))
 }
 
 # ------------------------------------------------------------------ the scans
@@ -248,8 +255,8 @@ driver_accuracy <- function(cfg, ds) {
 # ----------------------------------------------------------------- self test
 # Build a tiny phased gen_tibble from selscan's example data and run every
 # statistic, to check that this script, lib/phased_vcf.R and
-# 07_compare_outputs.R work end to end while read_phased_vcf_stub() does not
-# exist. Nothing here is timed or reported.
+# 07_compare_outputs.R work end to end without a VCF (and without the
+# filtered data). Nothing here is timed or reported.
 self_test <- function(cfg, inputs_rds, out_dir, trunc_ok = flag(cfg$P_TRUNC_OK)) {
   load_tidygensel(cfg)
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)

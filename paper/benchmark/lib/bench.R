@@ -9,7 +9,11 @@
 read_config <- function() {
   out <- system2("bash", shQuote(file.path(bench_dir, "lib", "dump_config.sh")),
     stdout = TRUE)
-  setNames(as.list(sub("^[^=]*=", "", out)), sub("=.*$", "", out))
+  cfg <- setNames(as.list(sub("^[^=]*=", "", out)), sub("=.*$", "", out))
+  # config.local.sh may put the tools the R drivers shell out to (bgzip,
+  # bcftools) on the PATH; give this process the same one the shell runners get.
+  if (!is.null(cfg$PATH) && nzchar(cfg$PATH)) Sys.setenv(PATH = cfg$PATH)
+  cfg
 }
 
 num <- function(x) as.numeric(x)

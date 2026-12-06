@@ -74,7 +74,13 @@ do_vcf() {
   local seen=""
   local name kind release chrom rest
   while IFS=$'\t' read -r name kind release chrom rest; do
-    [ "$kind" = real ] || continue
+    if [ "$kind" = region ]; then
+      # a window of another dataset: fetch the parent's chromosome
+      chrom=$(dataset_field "$release" 4)
+      release=$(dataset_field "$release" 3)
+    elif [ "$kind" != real ]; then
+      continue
+    fi
     case " $seen " in *" $release.$chrom "*) continue ;; esac
     seen="$seen $release.$chrom"
     local url dest

@@ -41,7 +41,8 @@
 #    A run that misses its expectation is reported as FAILURE.
 #
 # 2. All the tools against each other, for iHS and XP-EHH (what rehh and
-#    hapbin implement), as the selscan 2.1 paper's Table 7 (Pearson
+#    hapbin implement; they run on the small datasets only, by default), as
+#    the selscan 2.1 paper's Table 7 (Pearson
 #    correlation of unstandardised iHS on chr19) and its section 3.7
 #    (correlation of standardised scores, "over 0.96" for hapbin and rehh2).
 #    Each tool's score is put on a common scale before comparing:
@@ -60,6 +61,17 @@
 #    fewer cores at the ends). These comparisons are expected to give high
 #    but not perfect correlations: the tools differ in documented ways
 #    (plan.md section 4).
+#
+# 3. gensel against tidygensel, for every output of gensel (its timing runs,
+#    with --trunc-ok): the two programs compile the same C++ code (the kernel
+#    and the results layer) and differ only in how they read the data (a VCF
+#    file, a gen_tibble), so the expectation is identity: the same scored
+#    loci, and every value column (frequencies, integrals, unstandardised and
+#    standardised scores) equal to the 10 significant digits gensel prints
+#    (relative difference at most 1e-8, the tolerance of gensel's own
+#    end-to-end tests). Anything else is a FAILURE. Written to
+#    $RES_DIR/accuracy_gensel.tsv. Together with comparison 1, this extends
+#    the agreement with selscan to gensel.
 #
 # Map modes. With MAP_MODE=physical selscan (--pmap) and tidygensel
 # (map = "physical") both use the position in Mb. MAP_SCALE can be set to 1e6
@@ -314,6 +326,7 @@ parse_tag <- function(tag) {
 find_output <- function(cfg, tool, dataset, stat, phasing, trunc) {
   ext <- switch(tool,
     tidygensel = ".rds", rehh = ".rds", hapbin = ".out",
+    gensel = paste0(".", stat, ".tsv"),
     paste0(".", stat, ".out")
   )
   stem <- gsub(".", "\\.", sprintf("%s.%s.%s.tr%s.t", dataset, stat, phasing, trunc),
@@ -399,6 +412,15 @@ common_scores <- function(tool, file, stat) {
     return(data.frame(name = d$name, freq = NA_real_, score = d$xpehh,
       native_std = d$xpehh_std))
   }
+  if (tool == "gensel") {
+    d <- read_gensel(file)
+    if (stat == "ihs") {
+      return(data.frame(name = d$name, freq = d$freq, score = d$ihs,
+        native_std = d$ihs_std))
+    }
+    return(data.frame(name = d$name, freq = NA_real_, score = d$xpehh,
+      native_std = d$xpehh_std))
+  }
   if (tool == "rehh") {
     d <- readRDS(file)
     # rehh: ln(REF/ALT) for iHS, ln(a/b) for XP-EHH; common: log10(ALT/REF),
@@ -427,6 +449,100 @@ common_scores <- function(tool, file, stat) {
   stop("unknown tool ", tool, call. = FALSE)
 }
 
+# A gensel output (a TSV with a header; only the scored loci unless it was
+# run with --all-loci), with the value columns as numbers.
+read_gensel <- function(path) {
+  d <- if (has_dt) {
+    data.table::fread(path, header = TRUE, data.table = FALSE,
+      colClasses = list(character = c("name", "chromosome")), na.strings = c("NA", ""))
+  } else {
+    utils::read.delim(path, stringsAsFactors = FALSE, na.strings = c("NA", ""))
+  }
+  if ("status" %in% names(d)) d <- d[is.na(d$status) | d$status == "ok", , drop = FALSE]
+  d
+}
+
+# ------------------------------------------------ 3. gensel against tidygensel
+GENSEL_TOL <- 1e-8
+
+compare_gensel <- function(tsv, rds) {
+  gs <- read_gensel(tsv)
+  tg <- readRDS(rds)
+  tg <- tg[!is.na(tg$status) & tg$status == "ok", , drop = FALSE]
+  i <- match(gs$name, tg$name)
+  keep <- !is.na(i)
+  cols <- setdiff(intersect(names(gs), names(tg)),
+    c("name", "chromosome", "position", "status"))
+  cols <- cols[vapply(cols, function(cc) is.numeric(tg[[cc]]), logical(1))]
+  worst <- 0
+  worst_col <- NA_character_
+  n_diff <- 0L
+  for (cc in cols) {
+    a <- as.numeric(gs[[cc]][keep])
+    b <- as.numeric(tg[[cc]][i[keep]])
+    both_na <- is.na(a) & is.na(b)
+    rel <- abs(a - b) / pmax(abs(b), 1e-300)
+    rel[abs(a - b) <= 1e-300] <- 0
+    rel[both_na] <- 0
+    rel[is.na(rel)] <- Inf # NA in one program only
+    m <- max(c(0, rel))
+    n_diff <- n_diff + sum(rel > GENSEL_TOL)
+    if (m > worst) {
+      worst <- m
+      worst_col <- cc
+    }
+  }
+  res <- list(n_gensel = nrow(gs), n_tidygensel = nrow(tg), n_common = sum(keep),
+    n_only_gensel = sum(!keep), n_only_tidygensel = nrow(tg) - sum(keep),
+    n_columns = length(cols), n_values_differ = n_diff, max_rel = worst,
+    worst_column = worst_col)
+  res$verdict <- if (res$n_only_gensel == 0 && res$n_only_tidygensel == 0 &&
+    n_diff == 0) {
+    sprintf("OK (identical: same %d loci, %d columns, max rel. diff. %.2g)",
+      res$n_common, length(cols), worst)
+  } else {
+    sprintf("FAILURE (%d only in gensel, %d only in tidygensel, %d values differ; worst %s %.3g)",
+      res$n_only_gensel, res$n_only_tidygensel, n_diff, worst_col, worst)
+  }
+  res
+}
+
+driver_gensel <- function(cfg) {
+  files <- list.files(out_dir_of(cfg, "gensel"), pattern = "\\.tsv$", full.names = TRUE)
+  files <- files[!grepl("^scratch\\.", basename(files))]
+  rows <- list()
+  for (f in files) {
+    base <- sub("\\.[a-z0-9]+\\.tsv$", "", basename(f))
+    tg <- parse_tag(base)
+    if (is.null(tg)) next
+    rds <- find_output(cfg, "tidygensel", tg$dataset, tg$stat, tg$phasing, tg$trunc)
+    if (is.null(rds)) {
+      message("no tidygensel output for gensel ", base, " (skipping)")
+      next
+    }
+    r <- compare_gensel(f, rds)
+    rows[[length(rows) + 1]] <- data.frame(dataset = tg$dataset, stat = tg$stat,
+      phasing = tg$phasing, trunc_ok = tg$trunc, threads = tg$threads,
+      n_gensel = r$n_gensel, n_tidygensel = r$n_tidygensel, n_common = r$n_common,
+      n_only_gensel = r$n_only_gensel, n_only_tidygensel = r$n_only_tidygensel,
+      n_columns = r$n_columns, n_values_differ = r$n_values_differ,
+      max_rel = r$max_rel, verdict = r$verdict, stringsAsFactors = FALSE)
+    cat(sprintf("gensel     %-10s %-6s %-9s tr%s t%-3s | %s\n", tg$dataset, tg$stat,
+      tg$phasing, tg$trunc, tg$threads, r$verdict))
+  }
+  if (!length(rows)) {
+    message("nothing to compare (gensel)")
+    return(invisible(NULL))
+  }
+  flat <- do.call(rbind, rows)
+  out <- file.path(cfg$RES_DIR, "accuracy_gensel.tsv")
+  utils::write.table(flat, out, sep = "\t", quote = FALSE, row.names = FALSE)
+  message("gensel against tidygensel written to ", out)
+  bad <- grepl("^FAILURE", flat$verdict)
+  if (any(bad)) message(sum(bad), " gensel output(s) differ from tidygensel's")
+  invisible(flat)
+}
+
 # The common standardisation: 100 bins of ALT frequency (selscan norm,
 # tidygensel standardise_by_freq), sample sd, bins with < 20 loci give NA;
 # genome-wide if there are no frequencies (XP-EHH).
@@ -446,14 +562,15 @@ std_common <- function(score, freq, n_bins = 100, min_n = 20) {
 }
 
 driver_crosstool <- function(cfg) {
-  tools <- c("selscan21", "selscan3", "selscan3_thap", "tidygensel", "rehh", "hapbin")
+  tools <- c("selscan21", "selscan3", "selscan3_thap", "tidygensel", "gensel",
+    "rehh", "hapbin")
   # every (dataset, iHS/XP-EHH, phasing) that some tool produced
   cells <- list()
   for (tool in tools) {
     f <- list.files(out_dir_of(cfg, tool), full.names = FALSE)
     f <- f[!grepl("^scratch\\.", f)]
     for (x in f) {
-      tg <- parse_tag(sub("(\\.[a-z0-9]+)?\\.(out|rds)$", "", x))
+      tg <- parse_tag(sub("(\\.[a-z0-9]+)?\\.(out|rds|tsv)$", "", x))
       if (!is.null(tg) && tg$stat %in% c("ihs", "xpehh")) {
         cells[[paste(tg$dataset, tg$stat, tg$phasing)]] <- tg
       }
@@ -471,7 +588,7 @@ driver_crosstool <- function(cfg) {
     if (length(sc) < 2) next
     # ALT frequencies, from the first tool that reports them exactly
     freq_ref <- NULL
-    for (tool in c("tidygensel", "selscan3", "selscan21", "rehh")) {
+    for (tool in c("tidygensel", "gensel", "selscan3", "selscan21", "rehh")) {
       if (!is.null(sc[[tool]]) && !all(is.na(sc[[tool]]$freq))) {
         freq_ref <- sc[[tool]][, c("name", "freq")]
         break
@@ -537,6 +654,7 @@ if (length(args) >= 4) {
   dir.create(file.path(cfg$RES_DIR, "accuracy"), showWarnings = FALSE,
     recursive = TRUE)
   driver_pairwise(cfg)
+  driver_gensel(cfg)
   driver_crosstool(cfg)
 } else {
   stop("usage: 07_compare_outputs.R [<selscan.out> <tidygensel.rds> <stat> <phasing> [map] [ref]]",

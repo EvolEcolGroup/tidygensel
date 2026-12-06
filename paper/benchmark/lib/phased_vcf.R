@@ -1,59 +1,43 @@
-# The one piece of the benchmark that does not exist yet.
+# Reading a phased VCF into a phased `gen_tibble`.
 #
 # tidygensel works on a phased `gen_tibble`: a tidypopgen gen_tibble whose
 # file backed matrix holds one byte per genotype, with 0|0 = 0, 0|1 = 1,
-# 1|1 = 2, missing = 3 and 1|0 = 4, and whose `code256` is
-# `tidygensel::code_phased` (see DECISIONS.md section 1). tidypopgen cannot
-# yet *read* a phased VCF into such an object: its VCF parser drops the phase
-# and writes the unphased codes. That import will be added to tidypopgen;
-# until then `read_phased_vcf_stub()` below stops with an explicit message
-# and everything around it is ready to run.
-#
-# Everything else in the benchmark is written as if the function existed, so
-# that the day it does, `make tidygensel` runs with no other change.
+# 1|1 = 2, missing = 3 and 1|0 = 4, and whose `code256` is `code_phased`
+# (see dev_notes/decisions.md section 1). tidypopgen reads one with
+# `gen_tibble(..., phased = TRUE)` (tidypopgen >= 0.4.4.9011 / dev);
+# until it did, this file held a stub and the benchmark could time every
+# tool but tidygensel.
 
 # ---------------------------------------------------------------------------
-#' Read a phased VCF into a phased gen_tibble  [NOT IMPLEMENTED YET]
+#' Read a phased VCF into a phased gen_tibble
 #'
-#' This is the only missing piece of the benchmark. When tidypopgen gains
-#' phased VCF import, replace the body of this function with the one line
-#' that calls it, for example
+#' A thin wrapper on [tidypopgen::gen_tibble()] with `phased = TRUE`, kept so
+#' that the benchmark has one place to set the parser and to check what it got
+#' back.
 #'
-#'   tidypopgen::gen_tibble(vcf, backingfile = backingfile, phased = TRUE,
-#'                          quiet = quiet, ...)
-#'
-#' What the import has to do (DECISIONS.md section 1, dev/implementation.md
-#' section 1.2):
-#'  - write one byte per genotype: 0|0 = 0, 0|1 = 1, 1|1 = 2, missing = 3,
-#'    1|0 = 4 (so bytes 0-3 keep their unphased meaning);
-#'  - set the FBM's `code256` to `tidygensel::code_phased`, which is what
-#'    `tidygensel::is_phased()` tests;
-#'  - keep the loci in file order with `chromosome`, `position`, `name`,
-#'    `genetic_dist`, `allele_ref`, `allele_alt`;
-#'  - refuse (or record) unphased or missing genotypes: the EHH statistics
-#'    need complete, phased data;
-#'  - stream the file: these VCFs have up to 6.2 M sites and 3,202 samples,
-#'    so nothing larger than one locus may be held in memory at a time.
+#' The importer writes one byte per genotype (0|0 = 0, 0|1 = 1, 1|1 = 2,
+#' missing = 3, 1|0 = 4, so bytes 0-3 keep their unphased meaning), sets the
+#' FBM's `code256` to `code_phased` -- which is what `is_phased()` tests --
+#' keeps the loci in file order, and streams the file, which matters here:
+#' the largest of these VCFs has 6.2 M sites and 3,202 samples.
 #'
 #' @param vcf path to a bgzipped (or plain) VCF, phased, biallelic SNPs only.
 #' @param backingfile path of the .bk/.rds backing files to create.
 #' @param quiet logical, passed on to the importer.
-#' @param ... further arguments for the importer (chunk size, ...).
+#' @param ... further arguments for the importer (`chunk_size`, ...).
 #' @return a phased `gen_tibble`.
-read_phased_vcf_stub <- function(vcf, backingfile, quiet = FALSE, ...) {
-  stop(
-    "not implemented yet: needs tidypopgen phased VCF import.\n",
-    "  tidypopgen cannot yet read a phased VCF into a phased gen_tibble ",
-    "(code256 = tidygensel::code_phased, with 1|0 stored as byte 4).\n",
-    "  Everything else in paper/benchmark/ is ready; replace the body of ",
-    "read_phased_vcf_stub() in paper/benchmark/lib/phased_vcf.R with the ",
-    "call to the new importer.\n",
-    "  Wanted: ", vcf, " -> ", backingfile, "\n",
-    "  To check the pipeline meanwhile, run 06_run_tidygensel.R self-test, ",
-    "which builds a tiny phased gen_tibble with ",
-    "tidygensel::gen_tibble_phased() instead.",
-    call. = FALSE
+read_phased_vcf <- function(vcf, backingfile, quiet = FALSE, ...) {
+  x <- tidypopgen::gen_tibble(vcf,
+    backingfile = backingfile, parser = "cpp", phased = TRUE,
+    quiet = quiet, ...
   )
+  # the statistics read the raw bytes, so a gen_tibble that came back
+  # unphased would be scored as unphased data without saying so
+  if (!tidypopgen::is_phased(x)) {
+    stop("tidypopgen::gen_tibble(phased = TRUE) returned an unphased ",
+      "gen_tibble for ", vcf, call. = FALSE)
+  }
+  x
 }
 
 # ---------------------------------------------------------------------------
@@ -72,7 +56,7 @@ read_phased_vcf_stub <- function(vcf, backingfile, quiet = FALSE, ...) {
 # integrate over exactly the same distances.
 build_phased_gt <- function(vcf, backingfile, map_file = NULL,
                             populations = NULL, quiet = FALSE) {
-  x <- read_phased_vcf_stub(vcf, backingfile = backingfile, quiet = quiet)
+  x <- read_phased_vcf(vcf, backingfile = backingfile, quiet = quiet)
   x <- add_genetic_map(x, map_file)
   x <- add_populations(x, populations)
   x
@@ -126,9 +110,9 @@ read_selscan_map <- function(path) {
 
 # ---------------------------------------------------------------------------
 # The sanity check: a phased gen_tibble built from a haplotype matrix, with
-# `tidygensel::gen_tibble_phased()`. This is what `06_run_tidygensel.R
-# self-test` uses to exercise every other part of the pipeline on tiny data
-# (selscan's example dataset) while read_phased_vcf_stub() is missing.
+# `gen_tibble(..., phased = TRUE)`'s matrix method. This is what
+# `06_run_tidygensel.R self-test` uses to exercise every other part of the
+# pipeline on tiny data (selscan's example dataset), without a VCF.
 build_phased_gt_from_haplotypes <- function(haplotypes, map, backingfile,
                                             populations = NULL, quiet = TRUE) {
   n_hap <- nrow(haplotypes)
@@ -149,9 +133,9 @@ build_phased_gt_from_haplotypes <- function(haplotypes, map, backingfile,
     stringsAsFactors = FALSE
   )
   storage.mode(haplotypes) <- "integer"
-  tidygensel::gen_tibble_phased(
+  tidypopgen::gen_tibble(
     haplotypes,
     indiv_meta = data.frame(id = ids, population = pop, stringsAsFactors = FALSE),
-    loci = loci, backingfile = backingfile, quiet = quiet
+    loci = loci, backingfile = backingfile, phased = TRUE, quiet = quiet
   )
 }

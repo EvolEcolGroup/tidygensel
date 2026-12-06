@@ -7,10 +7,11 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=20
 #SBATCH --mem=@MEM@
-# A node like the paper's (20 cores, 512 GB). selscan, tidygensel and hapbin
-# stay well under 64 GB; rehh needed 275-734 GB in the paper (its vcfR
-# reader); it is given most of a 512 GB node, and a run that exceeds it is
-# recorded as "killed".
+# A node like the paper's (20 cores, 512 GB). selscan, tidygensel, gensel and
+# hapbin stay well under 64 GB, and so does rehh on the small datasets (its
+# default grid); on whole chromosomes (GRID_rehh=paper) rehh needed 275-734 GB
+# in the paper (its vcfR reader): it is then given most of a 512 GB node, and
+# a run that exceeds it is recorded as "killed".
 # The wall time covers every cell of one (tool, dataset, statistic) with its
 # repeats; each single run is stopped at TIME_LIMIT_S (48 h, as in the paper)
 # by lib/common.sh, and recorded with status "timeout".
@@ -41,6 +42,9 @@ export NICE=0
 case "@TOOL@" in
   selscan21 | selscan3)
     TOOLS=@TOOL@ bash "$BENCH_DIR/05_run_selscan.sh" @DATASET@
+    ;;
+  gensel)
+    bash "$BENCH_DIR/05d_run_gensel.sh" @DATASET@
     ;;
   hapbin)
     bash "$BENCH_DIR/05b_run_hapbin.sh" @DATASET@

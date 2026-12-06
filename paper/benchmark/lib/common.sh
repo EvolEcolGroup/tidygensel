@@ -65,13 +65,13 @@ dataset_has_stat() {
 
 # ------------------------------------------------------ tools and their grids
 # Which (statistic, phasing) each tool implements (plan.md section 4).
-#   selscan, tidygensel: everything (iHH12 is phased only)
+#   selscan, tidygensel, gensel: everything (iHH12 is phased only)
 #   rehh:   iHS and XP-EHH, phased and unphased (its own unphased EHH, which
 #           is not selscan's multilocus-genotype definition); no nSL, iHH12
 #   hapbin: iHS and XP-EHH, phased only
 tool_supports() { # tool_supports <tool> <stat> <phasing>
   case $1 in
-    selscan21 | selscan3 | selscan3_thap | selscan203 | tidygensel)
+    selscan21 | selscan3 | selscan3_thap | selscan203 | tidygensel | gensel)
       if [ "$2" = ihh12 ] && [ "$3" = unphased ]; then return 1; fi
       return 0
       ;;
@@ -95,20 +95,31 @@ reps_of() { local v="REPS_$1"; printf '%s' "${!v:-$REPS}"; }
 
 # The cells a tool runs, one per line: dataset<TAB>stat<TAB>phasing<TAB>threads
 # restricted to the datasets of the profile (or DATASETS), to STATS and
-# PHASINGS, and to what the tool implements. GRID_<tool> is one of
-#   full       the full factorial: datasets.tsv statistics x PHASINGS x THREADS
-#   paper      the cells of the selscan 2.1 paper (paper_grid.tsv) that the
-#              paper ran this tool in (selscan v3.0.1: those of v2.1)
-#   paper+max  paper, plus the full factorial at the largest thread count only
+# PHASINGS, and to what the tool implements. GRID_<tool> is a "+"-separated
+# union of
+#   full   the full factorial: datasets.tsv statistics x PHASINGS x THREADS
+#   paper  the cells of the selscan 2.1 paper (paper_grid.tsv) that the
+#          paper ran this tool in (selscan v3.0.1 and gensel: those of v2.1)
+#   max    the full factorial at the largest thread count only
+#   small  the full factorial on the datasets of SMALL_DATASETS only (the
+#          all-tools comparison)
+# e.g. "paper+max+small" (selscan v3.0.1) or "small" (rehh, hapbin).
 grid_cells() {
   local tool=$1 mode_var="GRID_$1"
   local mode=${!mode_var:-full}
-  local names
+  local names small parts part
   names=" $(dataset_names | tr '\n' ' ') "
+  small=" ${SMALL_DATASETS:-} "
+  parts=" ${mode//+/ } "
+  for part in $parts; do
+    case $part in full | paper | max | small) ;;
+      *) die "unknown grid mode '$part' in GRID_$tool=$mode" ;;
+    esac
+  done
   local paper_tool=$tool
-  case $tool in selscan3 | selscan203) paper_tool=selscan21 ;; esac
+  case $tool in selscan3 | selscan203 | gensel) paper_tool=selscan21 ;; esac
   {
-    if [ "$mode" = paper ] || [ "$mode" = "paper+max" ]; then
+    case $parts in *" paper "*)
       awk -F'\t' -v tool="$paper_tool" -v max="$(max_threads)" -v all="${REHH_ALL_CELLS:-0}" '
         /^#/ || /^table\t/ || NF < 6 { next }
         {
@@ -119,11 +130,19 @@ grid_cells() {
           th = ($5 == "max") ? max : $5
           print $2 "\t" $3 "\t" $4 "\t" th
         }' "$BENCH_DIR/paper_grid.tsv"
-    fi
-    if [ "$mode" = full ] || [ "$mode" = "paper+max" ]; then
-      local name stat phasing th threads=$THREADS
-      [ "$mode" = "paper+max" ] && threads=$(max_threads)
+      ;;
+    esac
+    local name stat phasing th threads
+    for part in $parts; do
+      case $part in
+        full | small) threads=$THREADS ;;
+        max) threads=$(max_threads) ;;
+        *) continue ;;
+      esac
       for name in $names; do
+        if [ "$part" = small ]; then
+          case $small in *" $name "*) ;; *) continue ;; esac
+        fi
         for stat in $STATS; do
           dataset_has_stat "$name" "$stat" || continue
           for phasing in $PHASINGS; do
@@ -133,7 +152,7 @@ grid_cells() {
           done
         done
       done
-    fi
+    done
   } | awk -F'\t' -v names="$names" -v stats=" $STATS " -v phasings=" $PHASINGS " '
       index(names, " " $1 " ") && index(stats, " " $2 " ") &&
         index(phasings, " " $3 " ") && !seen[$0]++' |
@@ -160,6 +179,11 @@ tool_version() {
     selscan3 | selscan3_thap) printf '%s' "$SELSCAN3_VERSION" ;;
     selscan203) printf '2.0.3' ;;
     hapbin) printf '%s' "${HAPBIN_TAG#v}" ;;
+    gensel) # "gensel 0.1.0 (tidygensel core e39ae17)" -> 0.1.0+core.e39ae17
+      "$GENSEL" --version 2> /dev/null |
+        awk 'NR == 1 { c = $NF; sub(/\)$/, "", c); printf "%s+core.%s", $2, c }' ||
+        printf 'NA'
+      ;;
     *) printf 'NA' ;;
   esac
 }
@@ -232,12 +256,25 @@ run_timed() {
   if [ "${TIME_LIMIT_S:-0}" -gt 0 ] 2> /dev/null; then
     cap=(timeout --kill-after=300 "$TIME_LIMIT_S")
   fi
+  local -a pin=()
+  local -a omp_env=()
+  if [[ "$tag" =~ \.t([0-9]+)$ ]]; then
+    local th="${BASH_REMATCH[1]}"
+    local var="PIN_CPUS_${th}"
+    local cpus="${!var:-}"
+    if [ -n "$cpus" ] && command -v taskset > /dev/null 2>&1; then
+      pin=(taskset -c "$cpus")
+    fi
+    if [ -n "${PIN_OMP_BIND:-}" ]; then
+      omp_env=(env "OMP_PROC_BIND=${PIN_OMP_BIND}" OMP_PLACES=cores)
+    fi
+  fi
   if [ "${DRY_RUN:-0}" = 1 ]; then
-    printf 'DRY: [%s] /usr/bin/time -v -o %s nice -n %s %s %s\n' \
-      "$tag" "$timefile" "${NICE:-19}" "${cap[*]}" "$*" >&2
+    printf 'DRY: [%s] /usr/bin/time -v -o %s nice -n %s %s %s %s %s\n' \
+      "$tag" "$timefile" "${NICE:-19}" "${pin[*]}" "${omp_env[*]}" "${cap[*]}" "$*" >&2
     return 0
   fi
-  /usr/bin/time -v -o "$timefile" nice -n "${NICE:-19}" "${cap[@]}" "$@" \
+  /usr/bin/time -v -o "$timefile" nice -n "${NICE:-19}" "${pin[@]}" "${omp_env[@]}" "${cap[@]}" "$@" \
     > "$timefile.out" 2>&1 &
   local root=$!
   mem_sample "$root" "$memfile" &
@@ -323,13 +360,18 @@ mem_tree() {
   local root=$1 pid key val rss=0 anon=0 file=0
   while read -r pid; do
     [ -r "/proc/$pid/status" ] || continue
-    while read -r key val _; do
-      case $key in
-        VmRSS:) rss=$((rss + val)) ;;
-        RssAnon:) anon=$((anon + val)) ;;
-        RssFile:) file=$((file + val)) ;;
-      esac
-    done < "/proc/$pid/status"
+    # a process can exit between the test above and the read below, and then
+    # the read fails with "No such process"; that sample is simply lost, so
+    # keep the noise out of the log rather than out of the measurement
+    {
+      while read -r key val _; do
+        case $key in
+          VmRSS:) rss=$((rss + val)) ;;
+          RssAnon:) anon=$((anon + val)) ;;
+          RssFile:) file=$((file + val)) ;;
+        esac
+      done < "/proc/$pid/status"
+    } 2> /dev/null
   done < <(descendants "$root")
   printf '%s %s %s\n' "$rss" "$anon" "$file"
 }
@@ -361,6 +403,22 @@ parse_selscan_log() {
     /Input file loaded in/ { for (i = 1; i <= NF; i++) if ($i == "in") load = $(i + 1) }
     /Program took/ { for (i = 1; i <= NF; i++) if ($i == "took") total = $(i + 1) }
     END { printf "%s %s\n", load + 0, total + 0 }' "$1" 2> /dev/null
+}
+
+# gensel prints, for each chromosome, "[gensel] chromosome <c>: ... (<s> s)"
+# with the time of the scan of that chromosome alone (after it has been read
+# from the VCF), and its log ends with "finished: <date> (<total> s)".
+# Prints "load_seconds scan_seconds": the scan is the sum over chromosomes,
+# and "load" is the rest (parsing the VCF, standardising, writing).
+# parse_gensel <captured output> <log>
+parse_gensel() {
+  local scan total
+  scan=$(awk '/^\[gensel\] chromosome / {
+      v = $NF; s = $(NF - 1); sub(/^\(/, "", s); if (v == "s)") t += s
+    } END { printf "%.3f", t + 0 }' "$1" 2> /dev/null)
+  total=$(awk '/^finished: / { v = $(NF - 1); sub(/^\(/, "", v); t = v } END { print t + 0 }' \
+    "$2" 2> /dev/null)
+  awk -v t="${total:-0}" -v s="${scan:-0}" 'BEGIN { l = t - s; if (l < 0) l = 0; printf "%.3f %.3f\n", l, s }'
 }
 
 # Record one run in $RES_DIR/timings.tsv from its time and memory files.
