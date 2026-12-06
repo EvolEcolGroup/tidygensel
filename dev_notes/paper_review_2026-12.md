@@ -137,8 +137,14 @@ can be applied in one pass once the formal benchmark results are ready.
    TODO.
 2. **Table 2 (`@tbl-validation`, L850–853, L866, L893):** Row 7 currently prints
    `2,200 / 2,200 identical^a^` while the text and footnote say only 234 of the
-   2,200 loci (from the 600-locus fixture) were checked. Re-run on the full
-   selscan v3.0.1 unphased output (or report `234 / 234 checked^a^`). Also state
+   2,200 loci (from the 600-locus fixture) were checked. **Confirmed on
+   2026-12-06 via `make test-pipeline` on the full selscan example output
+   (`--trunc-ok` off):**
+   - unphased iHS vs selscan v3.0.1: **2,200 / 2,200 (100.00%) identical**
+     ($r = 1.00000$; selscan v3.0.1 scores 5,372, i.e. 3,172 undefined cores);
+   - unphased nSL vs selscan v3.0.1: **46.18% identical** ($r = 0.99802$;
+     selscan v3.0.1 scores 5,409 vs tidygensel's 2,181).
+   Footnote `^a^` and the TODO at L850–853 can therefore be removed! Also state
    which input format (`.hap`/`.tped` vs `.vcf`) was used for selscan in Table 2,
    and change L848 to *"Every unphased iHS or nSL locus scored by selscan..."*
    (so it does not contradict the 35 pooled-monomorphic XP loci).

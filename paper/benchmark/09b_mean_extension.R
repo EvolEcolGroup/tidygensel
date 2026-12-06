@@ -186,6 +186,13 @@ if (mode == "datasets") {
   }
   if (length(rows_out)) {
     res <- do.call(rbind, rows_out)
+    if (file.exists(out_path) && file.info(out_path)$size > 0) {
+      old <- utils::read.table(out_path, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+      key_cols <- c("dataset", "stat", "phasing", "cutoff", "max_extend", "trunc_ok")
+      key_old <- do.call(paste, c(old[key_cols], sep = "|"))
+      key_new <- do.call(paste, c(res[key_cols], sep = "|"))
+      res <- rbind(old[!(key_old %in% key_new), , drop = FALSE], res)
+    }
     utils::write.table(res, out_path, sep = "\t", quote = FALSE, row.names = FALSE)
     message("wrote ", out_path)
   }
