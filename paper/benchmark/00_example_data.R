@@ -23,10 +23,9 @@
 # real data (bgzipped phased VCFs with IDs, selscan map files, site and sample
 # lists, the pooled VCF of the cross population dataset, the Table 1 counts),
 # plus what bcftools would otherwise make for hapbin (05b_run_hapbin.sh): the
-# IMPUTE hap files, with the iHS input restricted to MAF >= P_MAF. And, since
-# tidypopgen cannot read phased VCFs yet, the haplotype matrices from which
-# 06_run_tidygensel.R builds the gen_tibbles of these two datasets with
-# tidygensel::gen_tibble_phased() (the real datasets go through the stub).
+# IMPUTE hap files, with the iHS input restricted to MAF >= P_MAF. It also
+# writes the haplotype matrices from which `06_run_tidygensel.R self-test`
+# can build phased gen_tibbles with `tidypopgen::gen_tibble(phased = TRUE)`.
 
 bench_dir <- local({
   a <- commandArgs(trailingOnly = FALSE)

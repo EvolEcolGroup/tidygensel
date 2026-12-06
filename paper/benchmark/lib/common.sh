@@ -256,12 +256,25 @@ run_timed() {
   if [ "${TIME_LIMIT_S:-0}" -gt 0 ] 2> /dev/null; then
     cap=(timeout --kill-after=300 "$TIME_LIMIT_S")
   fi
+  local -a pin=()
+  local -a omp_env=()
+  if [[ "$tag" =~ \.t([0-9]+)$ ]]; then
+    local th="${BASH_REMATCH[1]}"
+    local var="PIN_CPUS_${th}"
+    local cpus="${!var:-}"
+    if [ -n "$cpus" ] && command -v taskset > /dev/null 2>&1; then
+      pin=(taskset -c "$cpus")
+    fi
+    if [ -n "${PIN_OMP_BIND:-}" ]; then
+      omp_env=(env "OMP_PROC_BIND=${PIN_OMP_BIND}" OMP_PLACES=cores)
+    fi
+  fi
   if [ "${DRY_RUN:-0}" = 1 ]; then
-    printf 'DRY: [%s] /usr/bin/time -v -o %s nice -n %s %s %s\n' \
-      "$tag" "$timefile" "${NICE:-19}" "${cap[*]}" "$*" >&2
+    printf 'DRY: [%s] /usr/bin/time -v -o %s nice -n %s %s %s %s %s\n' \
+      "$tag" "$timefile" "${NICE:-19}" "${pin[*]}" "${omp_env[*]}" "${cap[*]}" "$*" >&2
     return 0
   fi
-  /usr/bin/time -v -o "$timefile" nice -n "${NICE:-19}" "${cap[@]}" "$@" \
+  /usr/bin/time -v -o "$timefile" nice -n "${NICE:-19}" "${pin[@]}" "${omp_env[@]}" "${cap[@]}" "$@" \
     > "$timefile.out" 2>&1 &
   local root=$!
   mem_sample "$root" "$memfile" &

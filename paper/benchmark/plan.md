@@ -47,12 +47,11 @@ holds the design and the scripts, tested end to end on small data (section 9).
 
 **Every tool can now be run on the real data.** The last missing piece was
 reading a phased VCF into a phased `gen_tibble`, which tidypopgen does from
-0.4.4.9011 (the `phased_tibble` branch, which tidygensel's `Remotes` points
-at): `lib/phased_vcf.R::read_phased_vcf()` wraps
-`tidypopgen::gen_tibble_phased()`. The import is a one-off per dataset and is
-timed on its own row (`table_preparation`), because that is the difference
-between the two front ends: gensel and selscan parse the VCF on every run,
-tidygensel reads a `gen_tibble` that already exists.
+`dev` (0.4.4.9011 or later, PR #228): `lib/phased_vcf.R::read_phased_vcf()`
+wraps `tidypopgen::gen_tibble(..., phased = TRUE)`. The import is a one-off
+per dataset and is timed on its own row (`table_preparation`), because that
+is the difference between the two front ends: gensel and selscan parse the
+VCF on every run, tidygensel reads a `gen_tibble` that already exists.
 
 ---
 
