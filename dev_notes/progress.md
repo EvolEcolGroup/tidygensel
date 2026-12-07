@@ -2,6 +2,21 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-07 (laptopX1): selscan v3.1.0 becomes the reference
+
+- **Done:** Ran selscan v3.1.0 (and v2.0.0, v3.0.1) on the example data and
+  variants (gaps, `--alt`, `--keep-low-freq` with monomorphic loci, maf
+  ties, XP from VCF). v3.1.0 adopted most of tidygensel's choices. Andrea
+  decided to follow it on the three rules where it still differed: iHH12
+  stops on EHH12; XP drops pooled-monomorphic loci; unphased nSL integrates
+  the complementary curves until all individuals are distinct. tidygensel
+  now matches v3.1.0 at every locus where EHH is defined. Fixtures and
+  `test-selscan.R` include v3.1.0; full suite 1925 pass, 0 fail.
+- **Where:** branch `selscan-3.1` (from `origin/main`): `236a0bf`, `1040a67`;
+  paper on `paper/math-and-clarity`: `7c3eab0`. Nothing pushed (Andrea's request).
+- **Open:** unphased `--alt` (selscan stops at all-distinct) not followed yet.
+- **Notes changed:** `decisions.md` (section 2 update, section 7), `implementation.md`.
+
 ## 2026-12-06 to 2026-12-07 (laptopX1gen14 + manica01): paper review, #2 merged, manica01 benchmark launched
 
 - **Done:** Full mathematical, code-consistency, Figure 1, and MBE editorial review of `paper/tidygensel_mbe.qmd` stored in `dev_notes/paper_review_2026-12.md`. Merged `main` into `benchmark`, ported `paper/benchmark/lib/phased_vcf.R` to `tidypopgen::gen_tibble(phased = TRUE)`, added optional CPU pinning (`PIN_CPUS_*`), added the $\bar{T}$ extension experiment (`09_extension.sh`, `09b_mean_extension.R`, `lib/mean_extension.cpp`), fixed `04_simulate.py` to stream `ts.write_vcf()` directly into `bgzip`, passed `make test-pipeline` (all 28 accuracy checks OK, confirming 2,200/2,200 unphased iHS identical to selscan v3.0.1), and merged `benchmark` into `main` (`64cc5cc`). Built all 6 tools and conda env on `manica01`, downloaded `PROFILE=ws` data, ran `sim_sweep`/`scale_10k`/`scale_50k`, and launched `dev_notes/benchmark/run_desktop.sh` in tmux `tidygensel_bench` (waits for `tidypopgen`'s overnight P-core benchmark to finish first).

@@ -11,7 +11,12 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 
 **Status (2026-12-07).** PR #2 (`benchmark`) is ported to `tidypopgen::gen_tibble(phased = TRUE)`, validated end-to-end (`make test-pipeline`, 28/28 accuracy checks OK), and merged into `main`. All tools (`tidygensel`, `gensel`, `selscan` v2.1.1 & v3.0.1, `hapbin`, `rehh`, `bcftools`/`msprime`) are built on `manica01` and the unattended benchmark + $\bar{T}$ extension runner (`dev_notes/benchmark/run_desktop.sh`) is running in tmux `tidygensel_bench`. Full mathematical and editorial review comments on the paper are stored in `dev_notes/paper_review_2026-12.md`. Handover: `dev_notes/handover.md`.
 
+**Update 2026-12-07 (laptopX1).** selscan v3.1.0 is now the reference: on branch `selscan-3.1` (local, not pushed) tidygensel matches it at every locus where EHH is defined (iHH12 stops on EHH12, XP drops pooled-monomorphic loci, unphased nSL complementary curves run until all individuals are distinct; tests 1925/0); the paper on `paper/math-and-clarity` (`7c3eab0`, not pushed) reports it.
+
 **Next steps**
+- [ ] **P1** [review] Review branch `selscan-3.1` (236a0bf, 1040a67), push it and merge into `main`; then update gensel's pin and its tests: blocks the benchmark accuracy checks.
+- [ ] **P2** [desktop] Full benchmark with selscan v3.1.0 added as the accuracy reference, tidygensel/gensel from `selscan-3.1`.
+- [ ] **P3** [decide] Unphased statistics with `alt = TRUE`: also stop when all individuals are distinct, as selscan v3.1.0? (recommend yes).
 - [ ] **P2** [desktop] Monitor and collect the `manica01` benchmark + $\bar{T}$ experiment results (`dev_notes/benchmark/desktop_2026-12/`, tmux `tidygensel_bench`): unblocks finalising the paper.
 - [ ] **P2** [claude] Apply all edits from `dev_notes/paper_review_2026-12.md` and plug in the `manica01` benchmark tables and figures (`paper/tidygensel_mbe.qmd`, `paper/R/fig_schematic.R`), after the desktop run finishes.
 - [ ] **P2** [decide] The remaining items of `dev_notes/decisions.md` marked **[needs you]** (selscan reference, function names, missing data, the `group` column, reporting selscan's VCF results) plus paper submission TODOs (co-authors, funding, Zenodo DOIs).

@@ -7,6 +7,12 @@ listed in `README.md`.
 
 ## Branches
 
+New on 2026-12-07 (local only, not pushed, at Andrea's request):
+`selscan-3.1` (from `origin/main`; worktree
+`/media/andrea/annex/tmp/claude/tidygensel/wt_selscan31` on laptopX1): the
+kernel follows selscan v3.1.0 (`236a0bf`, `1040a67`). `paper/math-and-clarity`
+has the matching paper update (`7c3eab0`), one commit ahead of origin.
+
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
 | `main` | the package, paper, benchmark scripts, and `dev_notes/paper_review_2026-12.md` | none | yes | n/a |
@@ -17,6 +23,18 @@ listed in `README.md`.
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
 ## Next tasks
+
+**New, 2026-12-07:** (a) review `selscan-3.1`, push it and open a PR into
+`main`, then update gensel's submodule pin and rerun gensel's tests (its
+regression outputs on the example data change for iHH12, XP and unphased
+nSL); (b) tomorrow's full benchmark should add selscan v3.1.0
+(`gh release download v3.1.0 -R szpiech/selscan -p
+'selscan-3.1.0-linux-x86_64.tar.gz'`), use it as the accuracy reference,
+and run tidygensel/gensel from `selscan-3.1`; (c) [decide] follow selscan's
+all-distinct stop for unphased statistics with `alt = TRUE`? (decisions.md,
+section 2). Re-run the comparison with `data-raw/selscan/run_selscan.sh <dir>
+v2=... v3=... v31=...` then `Rscript data-raw/selscan/compare_versions.R
+<dir>`.
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
