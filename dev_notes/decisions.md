@@ -60,8 +60,11 @@ differed from tidygensel:
   longer on the EHH of all haplotypes (v2.0 to v3.0.1; section 7). The cap
   from the previous core is still a bound: the groups at offset t from core
   q refine those at offset t - (q - q') from q', and EHH12 = (sum C(n,2) +
-  n1 n2) / C(M,2) never increases under refinement (merging two groups of a
-  refinement gives a partition that still refines the coarser one). EHH12
+  n1 n2) / C(M,2) never increases under refinement: its numerator counts the
+  pairs within groups after merging the two largest; if these lie in one
+  coarser group, the result still refines the coarser grouping (at most
+  P'), and if they lie in two coarser groups A and B, it refines the coarser
+  grouping with A and B merged (at most P' + |A||B| <= P' + n1' n2'). EHH12
   never falls below 1 / C(M, 2), so with very small samples (C(M,2) <= 20,
   M <= 6 at the default cutoff) or cutoff = 0 every core reaches the end of
   the chromosome (as in v3.1.0).

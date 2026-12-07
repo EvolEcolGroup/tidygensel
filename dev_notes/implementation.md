@@ -355,9 +355,12 @@ starts directly from `t_cap`).
   decays there or earlier: that cap is a bound, never too small, and every
   core needs a single attempt. For EHH12 = (sum C(n,2) + n1 n2) / C(M,2),
   the same holds because the groups at offset `t` from `q` refine those at
-  `t - (q - q')` from `q'`, and EHH12 never increases under refinement
-  (merging the two groups whose sizes give n1 n2 yields a partition that
-  still refines the coarser one).
+  `t - (q - q')` from `q'`, and EHH12 never increases under refinement: its
+  numerator counts the pairs within groups after merging the two largest;
+  if these lie in one coarser group the result still refines the coarser
+  grouping (at most P'), otherwise it refines the coarser grouping with
+  their two coarser groups A and B merged (at most P' + |A||B| <=
+  P' + n1' n2').
 - **Alleles of a single population (iHS, nSL)**: the curve of an allele
   covers the haplotypes carrying it at the core, a different set at each
   core, so the cap is only a guess, `T' + T'/4 + 8` for each allele from the
