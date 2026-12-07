@@ -228,7 +228,7 @@ panel_order <- function(sd) {
     theme(axis.text.y = element_blank())
 }
 
-# Panel B: match length of every pair (minimum of the adjacent lengths
+# Panel C: match length of every pair (minimum of the adjacent lengths
 # between them) and the rectangles of pairs attributed to each edge
 panel_pairs <- function(sd) {
   M <- sd$M
@@ -248,9 +248,8 @@ panel_pairs <- function(sd) {
     geom_rect(data = e, aes(xmin = u - 0.5, xmax = r - 0.5,
       ymin = p - 0.5, ymax = u - 0.5, colour = allele),
       fill = NA, linewidth = 0.7) +
-    # w of each edge, below the corner cell of its rectangle (the pair of
-    # adjacent haplotypes u - 1 and u)
-    geom_text(data = e, aes(x = u - 1, y = u, label = paste0("w=", w),
+    # w of each edge, on the diagonal directly below the corner cell (u - 1, u)
+    geom_text(data = e, aes(x = u, y = u, label = paste0("w=", w),
       colour = allele), size = 2.1, fontface = "bold") +
     scale_colour_manual(values = allele_col) +
     scale_y_reverse(breaks = 0:(M - 1), labels = ids,
@@ -259,13 +258,13 @@ panel_pairs <- function(sd) {
       position = "top", expand = expansion(add = 0.55)) +
     coord_fixed(clip = "off") +
     labs(x = NULL, y = NULL,
-      title = "B  Match length of every pair",
+      title = "C  Match length of every pair",
       subtitle = "minimum of the adjacent \u2113 between the two haplotypes") +
     theme_schematic() +
     theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0))
 }
 
-# Panel C: groups of identical haplotypes as a function of the offset: each
+# Panel B: groups of identical haplotypes as a function of the offset: each
 # edge splits its group at offset len + 1 into its left and right parts
 panel_splits <- function(sd) {
   e <- sd$edges
@@ -305,8 +304,8 @@ panel_splits <- function(sd) {
       expand = expansion(add = c(0.4, 0.1))) +
     coord_cartesian(xlim = c(-0.4, sd$n_off - 0.4)) +
     labs(x = "offset t", y = NULL,
-      title = "C  Groups of identical haplotypes",
-      subtitle = "edge u splits a group at t = ℓ + 1 into (u − p) | (r − u)") +
+      title = "B  Groups of identical haplotypes",
+      subtitle = "edge u splits a group at t = \u2113 + 1 into (u \u2212 p) \u00d7 (r \u2212 u)") +
     theme_schematic() +
     theme(axis.text.y = element_blank())
 }
@@ -333,8 +332,8 @@ panel_ehh <- function(sd) {
       expand = expansion(add = c(0.03, 0.02))) +
     coord_cartesian(xlim = c(-0.4, sd$n_off - 0.4)) +
     labs(x = "offset t", y = "EHH(t)",
-      title = "D  EHH, a step function of the offset",
-      subtitle = "drops by w / C(m, 2) at t = \u2113 + 1; shaded area: iHH") +
+      title = "D  EHH decay and trapezoid integral",
+      subtitle = "drops by w / C(m, 2) at t = \u2113 + 1; trapezoid area = iHH") +
     theme_schematic() +
     theme(panel.grid.major.y = element_line(colour = "#ecebe7", linewidth = 0.3))
 }

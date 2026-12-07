@@ -2,8 +2,17 @@
 
 Reviewed on 2026-12-06 (at `main` commit `c67cd4e`), against `src/ehh_core.cpp`,
 `src/ehh_core.h`, `src/ehh_results.cpp`, `R/`, and `paper/R/fig_schematic.R`.
-Kept here so that every mathematical, figure, consistency and editorial edit
-can be applied in one pass once the formal benchmark results are ready.
+
+**Status (2026-12-07, branch `paper/math-and-clarity`):** All items in
+sections 1, 2, 3 (items 1–4), 4 (all Figure 1 edits), and 5 (abstract trim
+to 236 words, Introduction phrasing and literature-check TODO) have been
+applied and verified (`knitr::knit()` clean, zero missing citations or
+unreferenced equations). Remaining items awaiting the formal `manica01`
+benchmark and author sign-off: replacing `@tbl-prelim` and the dev-history
+narrative in `@sec-res-perf` with the formal benchmark tables/figures +
+decay-cap ablation, updating `paper/references.bib` release version/DOIs,
+and resolving metadata TODOs (co-authors, funding, Zenodo DOIs, reporting
+selscan v3 bugs, future directions).
 
 ## 1. Mathematics and algorithm (must fix)
 
