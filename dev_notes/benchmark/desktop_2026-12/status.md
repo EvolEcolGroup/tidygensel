@@ -20,3 +20,6 @@
 - Mon 07 Dec 18:31: done ws_rehh (47 min, free 40G)
 - Mon 07 Dec 18:34: start ws_selscan_fast (load 0.96 6.55 6.13, free 40G)
 - Mon 07 Dec 18:52: reporting (free G)
+- Mon 07 Dec 19:04: run started on manica01 at commit ca72c05 (threads: 1 16, free 38G)
+- Mon 07 Dec 19:07: start ws_selscan_fast (load 0.39 4.13 6.18, free 38G)
+- Mon 07 Dec 19:08: reporting (free G)
