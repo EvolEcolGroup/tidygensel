@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-11-28 (laptopX1). For the next session: read this and
+Updated 2026-12-07 (laptopX1gen14 + manica01). For the next session: read this and
 `summary.md` first. History is in `progress.md`; the project, its parts and
 its conventions are in `project.md`, and the designs in the topic documents
 listed in `README.md`.
@@ -9,82 +9,48 @@ listed in `README.md`.
 
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
-| `main` | the package; points at tidypopgen `dev` | none | yes | n/a |
-| `benchmark` | the benchmark scripts (`paper/benchmark/`), reading the real VCFs with tidypopgen's phased import | `main` | yes | no (PR #2) |
-| `phased_tibble` | an earlier move to tidypopgen's phased `gen_tibble`s (3 commits, 2026-11-05), superseded on `main` | `main` | yes | no: check, then delete |
-| `ccr-b9133e3a-zzy7vf` | a cloud review branch (1 commit, also on `phased_tibble`) | `main` | yes | no: delete |
-| `standalone` | the pure C++ core for gensel | `main` | yes | yes (into `main`) |
+| `main` | the package, paper, benchmark scripts, and `dev_notes/paper_review_2026-12.md` | none | yes | n/a |
+| `benchmark` | PR #2 (merged into `main` at `64cc5cc`) | `main` | yes | yes: delete |
+| `phased_tibble` | an earlier move to tidypopgen's phased `gen_tibble`s (superseded on `main`) | `main` | yes | no: check, then delete |
+| `ccr-b9133e3a-zzy7vf` | a cloud review branch | `main` | yes | no: delete |
+| `standalone` | the pure C++ core for gensel | `main` | yes | yes (into `main`): delete |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
-
-Local only (from the sessions of 3 to 5 November, their work merged):
-`feat/shared-results`, `fix/docs`, `fix/kernel`, `fix/r`, `fix/tests`,
-`perf-review`, and five `worktree-agent-*`, with worktrees under
-`/tmp/claude-1000/-media-andrea-annex-git-tidygensel/` (prunable) and
-`.claude/worktrees/`.
 
 ## Next tasks
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P2** [review] Merge `main` into `benchmark`, then review and merge #2
+### 1. **P2** [desktop] Monitor and collect the `manica01` benchmark + $\bar{T}$ experiment results
 
-- **Branch:** `benchmark` (PR #2).
-- **Read first:** `paper/benchmark/plan.md`.
-- **Do:** merge `main` (tidypopgen `dev`, the website, the notes moved to
-  `dev_notes/`; a trial merge had no conflicts). Then port
-  `paper/benchmark/lib/phased_vcf.R`, which still calls
-  `tidypopgen::gen_tibble_phased()` and `tidygensel::gen_tibble_phased()`
-  (gone since 2026-11-28): use `tidypopgen::gen_tibble(<vcf or matrix>,
-  phased = TRUE)`, and fix its path to `dev_notes/decisions.md` (left out on
-  `main` to keep the merge clean). Then run `make test-pipeline` in
-  `paper/benchmark/` (136 runs on two tiny datasets).
-- **Done when:** #2 is merged.
+- **Where:** `manica01`, tmux session `tidygensel_bench`, work dir `~/project_temp/claude/tidygensel/bench`.
+- **Script:** `dev_notes/benchmark/run_desktop.sh` (`THREADS="1 16"`, pinned `PIN_CPUS_1=2`, `PIN_CPUS_16=0-15`, `OMP_PROC_BIND=close`).
+- **Status file:** `~/project_temp/claude/tidygensel/bench/status.md` (and phase logs in `~/project_temp/claude/tidygensel/bench/logs/desktop/`).
+- **What it runs:**
+  1. Waits until `tidypopgen`'s overnight P-core benchmark (`overnight_dec6`) finishes and 5-min load < 1.0 for 15 min.
+  2. `PROFILE=ws` (`chr19`, `xp_chr1`, `chr19_small`, `xp_chr1_small`, `sim_sweep`, `scale_10k`, `scale_50k`) across all 6 tools (`tidygensel`, `gensel`, `selscan` v2.1.1 & v3.0.1, `hapbin`, `rehh`), exact $\bar{T}$ + decay-cap stats (`09b_mean_extension.R`), and the cost-vs-$\bar{T}$ experiment (`09_extension.sh`), then pushes an interim snapshot to `dev_notes/benchmark/desktop_2026-12/`.
+  3. Remaining `PROFILE=full` datasets (`scale_100k`, `scale_500k`, `chr10`, `chr6`, `chr1`, `sim_neutral`) one at a time (deleting each large `.gt`/`.bk` and raw VCF after finishing its runs so disk stays under `manica01`'s ~54 GB free space), then pushes final summaries and posts a comment to `dramanica/claude_jobs#6`.
+- **Done when:** `dev_notes/benchmark/desktop_2026-12/` has `timings.tsv`, `extension_timings.tsv`, `extension_tbar.tsv`, `mean_extension.tsv`, `accuracy*.tsv`, and `tables/` for all datasets.
 
-### 2. **P2** [desktop] Run the full-scale benchmark
+### 2. **P2** [claude] Apply paper review edits and plug in benchmark results
 
-- After #2. See the desktop queue.
+- **Read first:** `dev_notes/paper_review_2026-12.md`, `paper/tidygensel_mbe.qmd`, `paper/R/fig_schematic.R`, and `dev_notes/benchmark/desktop_2026-12/`.
+- **Do:** Apply all mathematical, Table 1, Table 2 (including the confirmed 2,200/2,200 full-dataset unphased iHS check), Figure 1, `tidypopgen` phased-VCF, and MBE editorial edits listed in `dev_notes/paper_review_2026-12.md`; replace the preliminary timings and placeholder tables/figures with the `manica01` results; render `quarto render paper/tidygensel_mbe.qmd` to verify HTML, PDF, and docx.
+- **Done when:** `paper/tidygensel_mbe.qmd` renders cleanly with no unresolved technical TODOs.
 
-### 3. **P2** [claude] Review the maths of the paper again, then [decide] whether to finalise it
+### 3. **P2** [decide] Decisions and paper submission metadata
 
-- **Read first:** `paper/tidygensel_mbe.qmd` (render with
-  `quarto render paper/tidygensel_mbe.qmd`; the PDF needs the LaTeX package
-  `lineno`), `dev_notes/decisions.md`.
-- **Do:** check the definitions and equations against the code and selscan;
-  list the TODOs left (co-authors, funding, Zenodo DOI, literature on earlier
-  PBWT-based EHH, the benchmark results, the cost against the extent of EHH).
-- **Done when:** Andrea has the list and decides.
+- Remaining items in `dev_notes/decisions.md` marked **[needs you]** (selscan reference, function names, missing data, `group` column, reporting selscan v3's VCF XP bug).
+- Paper metadata TODOs: co-authors & affiliations, funding/compute acknowledgements, Zenodo DOIs and `gensel` submodule pin, final future-directions list.
 
-### 4. **P2** [decide] The six items of `dev_notes/decisions.md` marked **[needs you]**
+### 4. **P3** [cleanup] Branches and scratch files
 
-- The phased encoding (section 1; tidypopgen adopted it in #228, so this is
-  now settled), which selscan is the reference (section 2), reporting
-  selscan v3's results from VCF input to its authors, the names of the
-  functions (`loci_ihs()` or `gt_ihs()`), loci with missing genotypes, and
-  the name and type of the output `group` column. Each item gives the options
-  and the current choice.
-
-### 5. **P3** [cleanup] Branches and worktrees
-
-- Delete `standalone` and `ccr-b9133e3a-zzy7vf` on origin; check that
-  nothing of `phased_tibble` is missing from `main`, then delete it.
-- Remove the local branches and worktrees listed under "Branches"
-  (`git worktree prune`, then `git branch -D`).
+- Delete merged/superseded branches (`benchmark`, `standalone`, `ccr-b9133e3a-zzy7vf`, `phased_tibble`).
+- After benchmarks finish and summaries are committed, prune `manica01:~/project_temp/claude/tidygensel/`.
 
 ## Desktop queue
 
-### Full-scale benchmark (after #2)
-
-- **Branch and set-up:** `main` after #2; tools built by
-  `paper/benchmark/01b_build_tools.sh` (selscan v2.1.1 and v3.0.1, rehh
-  3.2.3, hapbin 1.3.0, gensel); datasets downloaded by the scripts.
-- **Run:** `make PROFILE=ws all` in `paper/benchmark/` (a 4-core subset;
-  `PROFILE=full` is about 16 node-days), timing-sensitive: yes.
-- **Results:** as `paper/benchmark/plan.md` says; commit the summaries.
-- **Report:** a progress entry, and a log comment in claude_jobs#6.
+- Currently active in tmux `tidygensel_bench` on `manica01`: `bash ~/git/tidygensel/dev_notes/benchmark/run_desktop.sh`.
 
 ## Backlog
 
-- gensel: options that do not apply to a statistic (errors now; selscan
-  ignores them), and continuous integration (CMake and CTest, with the
-  submodule). When tidygensel's core changes, update gensel's pin and run its
-  tests (`project.md`, section 4).
+- gensel: options that do not apply to a statistic (errors now; selscan ignores them), and continuous integration (CMake and CTest, with the submodule). When tidygensel's core changes, update gensel's pin and run its tests (`project.md`, section 4).

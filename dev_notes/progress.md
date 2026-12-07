@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-06 to 2026-12-07 (laptopX1gen14 + manica01): paper review, #2 merged, manica01 benchmark launched
+
+- **Done:** Full mathematical, code-consistency, Figure 1, and MBE editorial review of `paper/tidygensel_mbe.qmd` stored in `dev_notes/paper_review_2026-12.md`. Merged `main` into `benchmark`, ported `paper/benchmark/lib/phased_vcf.R` to `tidypopgen::gen_tibble(phased = TRUE)`, added optional CPU pinning (`PIN_CPUS_*`), added the $\bar{T}$ extension experiment (`09_extension.sh`, `09b_mean_extension.R`, `lib/mean_extension.cpp`), fixed `04_simulate.py` to stream `ts.write_vcf()` directly into `bgzip`, passed `make test-pipeline` (all 28 accuracy checks OK, confirming 2,200/2,200 unphased iHS identical to selscan v3.0.1), and merged `benchmark` into `main` (`64cc5cc`). Built all 6 tools and conda env on `manica01`, downloaded `PROFILE=ws` data, ran `sim_sweep`/`scale_10k`/`scale_50k`, and launched `dev_notes/benchmark/run_desktop.sh` in tmux `tidygensel_bench` (waits for `tidypopgen`'s overnight P-core benchmark to finish first).
+- **Where:** `main`: `bc6b1e2`, `64cc5cc`, `cd0aade`, `87eedee`, and this update.
+- **Notes changed:** `paper_review_2026-12.md`, `README.md`, `benchmark/run_desktop.sh`, `summary.md`, `handover.md`, `progress.md`.
+
 ## 2026-11-28 (laptopX1): tidypopgen dev, the website, notes in dev_notes/
 
 - **Done:** `Remotes:` moved from tidypopgen's deleted `phased_tibble` branch

@@ -67,14 +67,21 @@ wait_idle() {
   local ok=0
   while [ $ok -lt 3 ]; do
     too_late && return 1
-    if lt "$(cut -d' ' -f2 /proc/loadavg)" "$IDLE_LOAD"; then ok=$((ok + 1)); else ok=0; fi
+    if pgrep -f "[o]vernight_dec6|[b]ench_driver\.sh" > /dev/null 2>&1; then
+      ok=0
+    elif lt "$(cut -d' ' -f2 /proc/loadavg)" "$IDLE_LOAD"; then
+      ok=$((ok + 1))
+    else
+      ok=0
+    fi
     [ $ok -lt 3 ] && sleep 300
   done
   return 0
 }
 settle() {
   local n=0
-  while ! lt "$(cut -d' ' -f1 /proc/loadavg)" 1.0; do
+  while pgrep -f "[o]vernight_dec6|[b]ench_driver\.sh" > /dev/null 2>&1 || \
+        ! lt "$(cut -d' ' -f1 /proc/loadavg)" 1.0; do
     sleep 60; n=$((n + 1))
     if [ $n -ge 30 ]; then
       say "load still $(load) after 30 min: waiting for idle"
@@ -139,11 +146,10 @@ run_one_full_dataset() {
   rm -f "$WORK/filtered/$ds.vcf.gz" "$WORK/filtered/$ds.vcf.gz.tbi"
 }
 
-report() {
-  trap - EXIT
-  say "reporting (free $(free_gb)G)"
+sync_results() {
+  local label=$1
   local dest="$REPO/$RESULTS_IN_REPO" pushed=""
-  mkdir -p "$dest/tables"
+  mkdir -p "$dest/tables" "$dest/figures"
   cp -f "$WORK/results/timings.tsv" "$dest/" 2>/dev/null || true
   cp -f "$WORK/results/accuracy.tsv" "$dest/" 2>/dev/null || true
   cp -f "$WORK/results/accuracy_gensel.tsv" "$dest/" 2>/dev/null || true
@@ -153,7 +159,6 @@ report() {
   cp -f "$WORK/results/mean_extension.tsv" "$dest/" 2>/dev/null || true
   cp -f "$WORK/filtered/sites.tsv" "$dest/" 2>/dev/null || true
   cp -f "$WORK/results/tables/"* "$dest/tables/" 2>/dev/null || true
-  mkdir -p "$dest/figures"
   cp -f "$WORK/results/figures/"* "$dest/figures/" 2>/dev/null || true
   cp -f "$STATUS" "$dest/" 2>/dev/null || true
   {
@@ -165,11 +170,22 @@ report() {
     echo "R: $(Rscript --version 2>&1 | head -1)"
     echo "threads: $THREADS"
   } > "$dest/machine_info.txt"
-  if (cd "$REPO" && git add "$RESULTS_IN_REPO" &&
-      git commit -qm "benchmark: desktop results from manica01 ($(date +%F))" &&
-      git push -q origin HEAD) >> "$LOGS/report.log" 2>&1; then
+  if (cd "$REPO" && git pull --ff-only -q origin HEAD 2>/dev/null || true;
+      git add "$RESULTS_IN_REPO" &&
+      git diff --cached --quiet || (
+        git commit -qm "benchmark: manica01 results ($label, $(date +%F))" &&
+        git push -q origin HEAD
+      )) >> "$LOGS/report.log" 2>&1; then
     pushed="$(cd "$REPO" && git rev-parse --abbrev-ref HEAD)@$(cd "$REPO" && git rev-parse --short HEAD)"
   fi
+  printf '%s' "$pushed"
+}
+
+report() {
+  trap - EXIT
+  say "reporting (free $(free_gb)G)"
+  local pushed
+  pushed=$(sync_results "final")
   {
     echo "## $(date +%F): desktop benchmark run ($JOB)"
     echo
@@ -190,6 +206,7 @@ if [ "$SKIP_IDLE_WAIT" != 1 ]; then
 fi
 
 # ---- PRIORITY 1: PROFILE=ws (all 6 tools on small windows + fast tools on ws) ----
+phase ws_filter_map   env PROFILE=ws bash -c "bash '$BENCH/02_filter.sh' && export FILT_DIR='$WORK/filtered' RAW_DIR='$WORK/raw' GMAP_SOURCE=beagle BENCH_DATASETS='chr19 xp_chr1 chr19_small xp_chr1_small' && Rscript '$BENCH/03_genetic_map.R' --all"
 phase ws_tidygensel   env PROFILE=ws Rscript "$BENCH/06_run_tidygensel.R" all
 phase ws_mean_ext     env PROFILE=ws Rscript "$BENCH/09b_mean_extension.R" datasets
 phase ws_gensel       env PROFILE=ws bash "$BENCH/05d_run_gensel.sh"
@@ -200,6 +217,11 @@ phase ws_extension    env PROFILE=ws bash "$BENCH/09_extension.sh"
 phase ws_accuracy_ss  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" --accuracy
 phase ws_accuracy_tg  env PROFILE=ws Rscript "$BENCH/06_run_tidygensel.R" accuracy
 phase ws_tables       env PROFILE=ws bash -c "Rscript '$BENCH/07_compare_outputs.R' && Rscript '$BENCH/08_tables.R'"
+if [ ! -e "$DONE/ws_push" ]; then
+  pushed_ws=$(sync_results "ws+extension")
+  touch "$DONE/ws_push"
+  say "pushed ws+extension snapshot: ${pushed_ws:-none}"
+fi
 
 # ---- PRIORITY 2: remaining PROFILE=full datasets (one at a time to stay < 30 GB) ----
 if [ "$RUN_FULL_BIG" = 1 ]; then
