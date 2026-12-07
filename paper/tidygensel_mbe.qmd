@@ -40,8 +40,7 @@ abstract: |
   method is implemented in a dependency-free C++ library with two front
   ends, the R package tidygensel (on tidypopgen file-backed matrices) and
   the command-line tool gensel (on VCF files). Both run in parallel and
-  reproduce selscan wherever its versions agree, except where EHH is
-  undefined. In preliminary single-threaded tests, tidygensel was 8 to 160
+  reproduce selscan v3.1.0 at every core where EHH is defined. In preliminary single-threaded tests, tidygensel was 8 to 160
   times faster than selscan v3.0.1.
   [**TODO:** replace the last sentence with the results of the formal
   benchmark.]{.todo}
@@ -130,10 +129,15 @@ Notes for the authors
   (re-verified at main commit 921b964 on 7 December 2026: src/ and R/ are
   unchanged since c67cd4e), and the statements about gensel against gensel
   commit ae07eae (same kernel and results layer).
-- All the comparisons with selscan are with v2.0.0 and v3.0.1. selscan
-  v3.1.0 (13 November 2026) changes several of the behaviours described
-  here: see the TODO in the Results, and dev_notes/paper_review_2026-12.md,
-  section 6.3.
+- The comparisons with selscan are with v2.0.0, v3.0.1 and v3.1.0 (13
+  November 2026), on selscan's example data, made on 7 December 2026 with
+  tidygensel at commit 236a0bf of branch selscan-3.1 (not yet merged), which
+  follows v3.1.0: iHH12 stops on EHH12, XP statistics do not use the loci
+  that are monomorphic in the pooled sample, and the complementary curves of
+  unphased nSL are integrated until all individuals are distinct
+  (dev_notes/decisions.md, section 2). The technical statements below
+  describe that commit. Scripts: data-raw/selscan/ (run_selscan.sh,
+  compare_versions.R). gensel must be updated to the same commit.
 - Render from the repository root with
   quarto render paper/tidygensel_mbe.qmd
   (HTML, PDF and docx; Figure 1 is drawn by paper/R/fig_schematic.R).
@@ -212,9 +216,9 @@ C++ code, which has no dependency on R, and give the same results.
 tidygensel works on genotypes stored in the file-backed matrices of
 tidypopgen [@carter2026], bringing selection scans into a tidy R workflow
 [@wickham2019]. gensel reads VCF files directly, for pipelines outside R.
-Both reproduce selscan's results to its printed precision wherever its
-versions agree with each other, except at the cores where EHH is undefined,
-which they leave unscored.
+Both reproduce the results of the latest version of selscan, v3.1.0, to
+its printed precision at every core where EHH is defined; they leave the
+other cores unscored.
 
 # Materials and Methods
 
@@ -300,9 +304,9 @@ iHH12, all the scored loci of the genome [@voight2006; @rahman2026].
 | nSL | as iHS | 1 per locus | 1 | none (no cutoff) | 100 frequency bins |
 | XP-EHH | all haplotypes of population A; of B | genetic distance | homozygosity at the core | both populations pooled | genome-wide |
 | XP-nSL | as XP-EHH | 1 per locus | homozygosity at the core | both populations pooled | genome-wide |
-| iHH12 | EHH12 of all haplotypes | genetic distance | EHH12 at the core (1) | EHH of all haplotypes | genome-wide |
+| iHH12 | EHH12 of all haplotypes | genetic distance | EHH12 at the core (1) | EHH12 | genome-wide |
 | unphased iHS | genotype 2; genotype 0; genotypes 0 and 1; genotypes 1 and 2 | genetic distance | 1 | genotypes 2 and 0 (each separately for its own curve; complementary curves stop when both have decayed) | 100 frequency bins |
-| unphased nSL | as unphased iHS | 1 per locus | 1 | none (no cutoff) | 100 frequency bins |
+| unphased nSL | as unphased iHS | 1 per locus | 1 | none (no cutoff; each curve until its individuals are all distinct) | 100 frequency bins |
 | unphased XP-EHH, XP-nSL | all individuals of A; of B | as phased | homozygosity at the core | both populations pooled | genome-wide |
 
 : EHH-based statistics computed by tidygensel and gensel, following selscan [@szpiech2014; @szpiech2024; @rahman2026]. The distance across an interval longer than the gap scale $G$ is multiplied by $G/\Delta_t$. Physical distances can replace genetic ones (selscan's `--pmap`). {#tbl-stats tbl-colwidths="[13,25,12,14,22,14]"}
@@ -320,10 +324,13 @@ until both alleles have. For unphased iHS, the curve of each homozygous
 class stops at its own decay, and the two complementary curves are
 integrated until both homozygous classes have decayed. XP statistics
 integrate both populations until the EHH of the pooled sample reaches the
-cutoff, and iHH12 until the EHH of all haplotypes does. nSL (phased and
-unphased) has no cutoff: the integration of a curve stops when all its
-haplotypes are distinct, or at the maximum extension (always the latter with
-the alternative definition, for which $\mathrm{EHH} \ge 1/m > 0$). Unphased
+cutoff, and iHH12 until EHH12 itself does (EHH12 never falls below
+$1/\binom{M}{2}$, since the two pooled haplotypes always form a pair). nSL
+(phased and unphased) has no cutoff: the integration of each curve,
+including the complementary curves of unphased nSL, stops when all its
+haplotypes are distinct, and the extension when all the haplotypes of the
+sample are, or at the maximum extension (always the latter with the
+alternative definition, for which $\mathrm{EHH} \ge 1/m > 0$). Unphased
 iHS and nSL cores where the frequency of heterozygotes exceeds one minus the
 minimum minor allele frequency are not scored. Nor is a core whose extension,
 in either direction, would cross an interval between loci longer than a
@@ -333,8 +340,8 @@ end). The integrals of the two directions are then added, and the
 statistics that are logarithms of ratios require all these sums to be
 strictly positive: otherwise the core is left unscored, with a status that
 reports a null integral. Some of these rules differ between selscan versions
-(@sec-res-valid); tidygensel and gensel follow selscan v2.0 except where
-noted in @tbl-differences.
+(@sec-res-valid); tidygensel and gensel follow the latest, v3.1.0, which
+agrees with the published definitions [@rahman2026] (@tbl-differences).
 
 We add one rule to selscan's: a core is not scored if a set of haplotypes
 whose EHH the statistic needs has fewer than two members, since its EHH is
@@ -520,8 +527,8 @@ on the previous core, nor on where the parallel chunks of a sweep start
 (@sec-implementation).
 
 For curves of all the haplotypes in the sample (the pooled EHH that stops
-XP statistics, and the EHH of all haplotypes that stops iHH12), the cap is a
-bound and a single attempt always suffices. These curves have the same
+XP statistics, and the EHH12 that stops iHH12), the cap is a bound and a
+single attempt always suffices. These curves have the same
 number of pairs at every core. Take a core at step $q'$ and a later core at
 step $q > q'$ of the same sweep. A pair that matches to offset $t \ge q-q'$
 from $q$ is identical at steps $q-t,\dots,q$, so it is also identical at
@@ -530,7 +537,17 @@ $P_q(t) \le P_{q'}(t-(q-q'))$. If EHH from $q'$ first reaches the cutoff at
 offset $T'$, EHH from $q$ reaches it at offset $T'+(q-q')$ or earlier, and
 $c = \min(T'+(q-q'), T_{\max})$ is never too small (at the first core of a
 sweep, and after a core whose EHH did not reach the cutoff within its own
-$T_{\max}$, $c = T_{\max}$). For the curve of each allele of a single
+$T_{\max}$, $c = T_{\max}$). The same holds for EHH12 (@eq-ehh12), because
+the groups of identical haplotypes at offset $t$ from $q$ refine those at
+offset $t-(q-q')$ from $q'$, and refining the groups never increases
+EHH12. The numerator of @eq-ehh12 is the number of pairs within the groups
+once the two largest are merged, and merging groups never decreases the
+pairs within groups. If the two largest groups at $(q, t)$ lie in the same
+group at $(q', t-(q-q'))$, the merged grouping still refines the coarser
+one, and has at most its $P_{q'}$ pairs; if they lie in two different
+coarser groups $A$ and $B$, it refines the coarser grouping with $A$ and
+$B$ merged, and has at most $P_{q'} + |A|\,|B| \le P_{q'} + n'_{(1)}
+n'_{(2)}$ pairs. In both cases EHH12 at $q$ is at most EHH12 at $q'$. For the curve of each allele of a single
 population, which covers different haplotypes at each core, the cap is only
 a guess, $c = \min(T'+\lfloor T'/4\rfloor+8, T_{\max})$, where $T'$ is the
 decay of the same allele at the previous core. On the synthetic dataset, 18%
@@ -566,9 +583,11 @@ offset are stored side by side. The number of pairs of each curve at the
 core, $P(0)$, is the sum of the pairs within each allele block, from the
 block sizes and the prefix counts at the block boundaries. As in selscan,
 the EHH of each curve at the core is the homozygosity at the core itself
-(the fraction of pairs that share the core allele), all loci are used to
-build the haplotypes (there is no filter on allele frequency), and the cores
-are the loci that segregate in the pooled sample.
+(the fraction of pairs that share the core allele), and there is no filter
+on allele frequency: the loci that segregate in the pooled sample build the
+haplotypes and are the cores. Loci that do not segregate split no
+haplotypes, but they would count in the distance of XP-nSL and change the
+gap scaling, so they are not used, as in selscan v3.1.0.
 
 ## Unphased statistics {#sec-unphased}
 
@@ -586,7 +605,9 @@ homozygous individuals (@sec-rules), use only the sizes of the three blocks,
 so they are made before any curve is built. The curves of the two
 homozygous classes share one cap, the larger of their two guesses
 (@sec-cap). Since the merged curves are integrated up to the later of the
-two decays, every block ends up with the edges up to that offset. Unphased
+two decays (for nSL, up to the offset where the heterozygous individuals
+are also all distinct), every block ends up with the edges up to that
+offset. Unphased
 XP statistics use a pooled three-allele PBWT with population prefix counts
 (@sec-xp); their cores are the loci with more than one genotype in the
 pooled sample, so that a locus where every individual is heterozygous is not
@@ -598,11 +619,11 @@ EHH12 (@eq-ehh12) needs, at each offset, the number of matching pairs $P(t)$
 and the sizes $n_{(1)} \ge n_{(2)}$ of the two largest groups of identical
 haplotypes. By the minima property, the groups at offset $t$ are the maximal
 runs of the order joined by edges with $\ell_u\ge t$ (@fig-schematic B). We
-build them from the largest offset down to the core. The groups at $T$, the
-last offset to integrate, are set up directly as the maximal runs of
-consecutive edges with $\ell_u\ge T$. The same pass collects the edges with
-$0\le\ell_u<T$, which are then added in decreasing order of length (a
-counting sort of the lengths, or a comparison sort when $T > 8M + 64$).
+build them from the largest offset needed down to the core. The groups at
+the cap $c$ (@sec-cap) are set up directly as the maximal runs of
+consecutive edges with $\ell_u\ge c$. The same pass collects the edges with
+$0\le\ell_u<c$, which are then added in decreasing order of length (a
+counting sort of the lengths, or a comparison sort when $c > 8M + 64$).
 Joining two adjacent runs is $O(1)$, using arrays that map the first and last
 positions of each run to its other end, and adds $a\,b$ matching pairs for
 runs of $a$ and $b$ haplotypes. The number of groups of each size and a
@@ -610,12 +631,11 @@ bitset of the sizes present give $n_{(1)}$ and $n_{(2)}$ after each batch of
 edges of equal length: since joining only creates larger groups, the largest
 size $n_{(1)}$ never decreases and is read in $O(1)$, while $n_{(2)}$ equals
 $n_{(1)}$ if at least two groups share that size and otherwise is found by
-scanning the bitset downwards from $n_{(1)} - 1$. This gives EHH12 as a
-step function, integrated as above. The extension stops when the EHH of all
-haplotypes decays to the cutoff. Pairs that differ at the core never match,
-so this curve is the sum of the curves of the two allele blocks, obtained
-with the stack pass of @sec-curves and the bounding cap of @sec-cap. EHH12
-is computed only at the cores that are scored.
+scanning the bitset downwards from $n_{(1)} - 1$. This gives EHH12 as an
+exact step function up to the cap. The extension stops at the first offset
+where EHH12 is at or below the cutoff [@torres2018], which the cap bounds
+(@sec-cap), so a single pass per core suffices; the curve is then
+integrated as above.
 
 ## Implementation {#sec-implementation}
 
@@ -701,7 +721,8 @@ tidypopgen, which gives the allele frequencies and the missing genotypes;
 a missing genotype at a locus that is used stops the scan with an error.
 From these counts, the results layer selects the loci used to build
 haplotypes (minor allele frequency at least a threshold, 0.05 by default,
-as in selscan; all loci for XP statistics) and the core loci. The functions
+as in selscan; for XP statistics, the loci that segregate in the pooled
+sample) and the core loci. The functions
 build the tasks, and pass the kernel the address of the memory-mapped file,
 obtained from bigstatsr through Rcpp [@eddelbuettel2011], so that the
 genotype matrix is never copied into memory. After the scan, they return a
@@ -763,8 +784,8 @@ search in $O(\log L)$, and the pass that selects the edges at or below the
 cap $c$ costs $O(M)$. The stack pass then costs $O(K)$, where $K\le M-1$ is
 the number of edges kept, reading the events $O(K + c/64)$, and finding the
 stopping offsets and the integrals $O(K)$, since a curve has at most $K$
-steps. For the curves whose cap is a bound (XP statistics and the stopping
-curve of iHH12; @sec-cap), a single attempt always suffices, so a scan costs
+steps. For the curves whose cap is a bound (XP statistics and iHH12;
+@sec-cap), a single attempt always suffices, so a scan costs
 $O(L(M + \bar c/64 + \log L))$ per direction, where $\bar c$ is the mean cap
 over cores. For iHS, whose cap is a guess, each failed attempt repeats the
 $O(M)$ selection pass with a cap of $4c + 64$, at most $O(\log T_{\max})$
@@ -777,10 +798,10 @@ order of the mean number of loci over which EHH is followed, $\bar T$, which
 can reach hundreds or thousands of loci in sequence data with the default
 maximum extension of 1 Mb. [**TODO:** report $\bar T$ (mean number of loci
 crossed per core) for each benchmark dataset, to relate speedups to
-it.]{.todo} For iHH12, building and merging the groups of a scored core
-adds $O(M)$ when the last offset $T \le 8M + 64$ (counting sort), and
+it.]{.todo} For iHH12, building and merging the groups of a core costs
+$O(M + c)$ when the cap $c \le 8M + 64$ (counting sort), and
 $O(M \log M)$ otherwise (comparison sort). Reading the second largest group
-adds, at each of the $S \le \min(M, T+1)$ steps of the curve, a scan of
+adds, at each of the $S \le \min(M, c+1)$ steps of the curve, a scan of
 the bitset of group sizes, of at most $M/64$ words: $O(SM/64)$ in the worst
 case, when one common haplotype coexists with many small groups that merge
 at different offsets.
@@ -817,12 +838,17 @@ simulated data with several chromosomes and populations. It also agrees on
 random small datasets (1–30 loci, 1–25 individuals) with parameters chosen
 to exercise edge cases: 90 combinations of datasets and parameters for
 iHS, nSL, XP-EHH and XP-nSL, and 60 for iHH12. Second, we compared tidygensel with
-the binaries of selscan v2.0.0 and v3.0.1 [@selscan_github] on the example
-data distributed with selscan, with default parameters: a single population of
+the binaries of selscan v2.0.0, v3.0.1 and v3.1.0 [@selscan_github] on the
+example data distributed with selscan, with default parameters: a single population of
 50 haplotypes and 8,324 loci, and two populations of 124 haplotypes and
 12,920 loci (the first 124 haplotypes of each population of the second
 example). For unphased statistics, consecutive haplotypes were paired into
-diploid genotypes. Third, the tests check that results do not depend on the
+diploid genotypes. We also compared them with v3.1.0 on variants of these
+data that exercise rules the defaults do not: phased iHS, nSL and iHH12 on
+a map with intervals longer than the gap scale and the maximum gap; the
+alternative EHH (`--alt`); `--keep-low-freq` with 300 loci made
+monomorphic; loci at a frequency exactly equal to `--maf`; and XP
+statistics from phased and unphased VCF files. Third, the tests check that results do not depend on the
 number of threads or of chunks per sweep. Every optimisation of the kernel
 was also checked to leave the outputs bit-identical. The outputs of the R
 package were compared before and after each change, on synthetic datasets.
@@ -845,7 +871,10 @@ chunks.
 v3.1.0, released on 13 November 2026, reports VCF loading 13 to 24 times
 faster, iHS 3 to 5 times faster and nSL about 7 times faster than v3.0.x:
 add it to the benchmark, or the speed-ups will be measured against a
-superseded version.]{.todo} The
+superseded version. It is now also the accuracy reference: tidygensel
+follows its rules (@sec-res-valid), so the benchmark's accuracy checks
+should compare with v3.1.0 rather than v3.0.1 on `--thap` input, and use
+the tidygensel commit that follows v3.1.0.]{.todo} The
 benchmark replicates the design of @rahman2025 and compares tidygensel and
 gensel with selscan v2.1.1 (the version of @rahman2025) and v3.0.1: phased
 iHS on chromosomes 19, 10, 6 and 1 of the 1000 Genomes Project
@@ -885,129 +914,147 @@ release build).]{.todo}
 
 ## tidygensel and gensel reproduce selscan {#sec-res-valid}
 
-On selscan's example data, tidygensel scored the same loci as selscan, with
-the same integrals and scores to the precision printed by selscan, wherever
-the two versions of selscan agree with each other (@tbl-validation). Phased
-iHS matched selscan v3.0.1 at all 4,782 scored loci, and v2.0.0 at all but
-56; these 56 loci are exact ties between EHH and the cutoff (EHH equal to
-0.05, for a core allele carried by 40 or 41 of the 50 haplotypes), which
-v2.0.0 resolves differently because it sums floating-point quotients.
-Phased nSL matched v2.0.0 at all 5,374 loci; v3.0.1 scored the same loci but
-with different values, because it stops integrating each allele of phased nSL
-when its EHH falls below the EHH cutoff (`--cutoff`, 0.05), although nSL has no cutoff (v2.0.0
-does not, and v3.0.1 itself exempts unphased nSL). Phased XP-EHH and XP-nSL
-matched both versions at all 12,737 loci; v2.0.0 also scored 35 loci that are
-monomorphic in the pooled sample. iHH12 matched v3.0.1 at all scored loci in
-both samples (5,477 and 4,631 loci); v2.0.0 scored the same loci but reports
-only the upstream half of the integral, a bug fixed in v2.0.3.
-Unphased nSL, XP-EHH and XP-nSL matched v2.0.0 at every locus scored by both
-programs. Unphased iHS could not be compared with v2.0.0, which
-integrates the complementary curves with a unit distance instead of the
-genetic distance (fixed in v2.0.3); tidygensel follows the corrected rules,
-which our reference implementation encodes, but we did not run v2.0.3.
-In this sample of 25 individuals, most unphased iHS and nSL cores have
-fewer than two individuals homozygous for one of the alleles: tidygensel
-does not score them, because EHH is undefined (@sec-rules), and scored
-2,200 iHS and 2,181 nSL cores. selscan scores some or most of them. v2.0.0
-skips the cores where a homozygous class is empty, through a check present
-in only one of its two directions, but scores those with a single
-homozygous individual (1,309 iHS and 1,265 nSL cores). v3.0.1 scores both
-kinds (3,172 and 3,248 cores). Every unphased iHS or nSL locus scored by
-selscan but not by tidygensel was such a core. At the 2,200 cores that
-tidygensel scores, unphased iHS matched v3.0.1 exactly. Unphased nSL did
-not: only 46% of the 2,161 loci scored by both programs were identical
-($r = 0.998$). v3.0.1 differs from v2.0 in several other ways for unphased
-data (for instance, it skips most unphased XP cores), and from tidygensel
-accordingly; we did not attempt to reproduce it. For the phased
-comparisons, selscan read its `.hap` format. With VCF input, v3.0.1 gives
-different phased XP statistics: on these data, it drops 10 loci and changes
-21% of the remaining XP-EHH scores and 29% of the XP-nSL scores, relative to
-its own results from `.hap` input and to v2.0.
+On selscan's example data, tidygensel gave the same results as the latest
+version of selscan, v3.1.0, at every core where EHH is defined: the same
+scored loci, and the same integrals and scores to the precision printed by
+selscan, for every statistic, phased and unphased (@tbl-validation). This
+held for phased iHS (4,782 loci), nSL (5,374), XP-EHH and XP-nSL (12,737),
+and iHH12 (5,392 and 4,576 loci in the two samples), and for unphased
+XP-EHH and XP-nSL (12,831 loci). It also held on the variants of the data
+described in @sec-validation: with intervals longer than the gap scale and
+the maximum gap, with the alternative definition of EHH for the phased
+statistics, with `--keep-low-freq`, with loci at a frequency equal to
+`--maf`, and for XP statistics read from phased and unphased VCF files.
 
-gensel gave the same results as tidygensel in all the comparisons of
-@sec-validation: the same statuses at every locus, and the same values to
-the ten significant digits that gensel writes. All the comparisons with
-selscan therefore hold for gensel as well.
+The only cores where the two programs differ are those where EHH is
+undefined. In this sample of 25 individuals, most unphased iHS and nSL
+cores have fewer than two individuals homozygous for one of the alleles:
+tidygensel does not score them (@sec-rules), and scored 2,200 iHS and 2,161
+nSL cores, at which it matched v3.1.0 exactly. v3.1.0 scores 3,346 and
+3,248 more, all of them cores with none or a single homozygous individual
+in a class. One difference with v3.1.0 remains outside the defaults: with
+the alternative definition of EHH, its unphased statistics also stop the
+extension when all individuals are distinct, after which EHH stays at
+$1/m$, whereas tidygensel integrates it up to the cutoff or the maximum
+extension.
+
+The earlier versions differ from v3.1.0, and from tidygensel, where v3.1.0
+changed selscan's rules (@tbl-differences). Phased iHS matched v3.0.1 at
+every locus, and v2.0.0 at all but 56, exact ties between EHH and the
+cutoff (EHH equal to 0.05, for a core allele carried by 40 or 41 of the 50
+haplotypes), which v2.0.0 resolves differently because it sums
+floating-point quotients. Phased nSL matched v2.0.0 at every locus, but
+only 430 loci of v3.0.1, which stopped integrating each allele when its
+EHH fell below `--cutoff`. Unphased nSL matched v3.0.1 at every locus, but
+only 998 of the 2,161 loci of v2.0.0, which stopped integrating the
+complementary curves when both homozygous classes had decayed. Phased XP
+statistics scored the same loci as v3.0.1, but 11% of the XP-EHH scores and
+25% of the XP-nSL scores differed from both v3.0.1 and v2.0.0, which used
+the loci that are monomorphic in the pooled sample to build the haplotypes.
+v3.0.1 also skipped most unphased XP cores, and with VCF input it dropped
+10 phased XP loci and changed 21% of the XP-EHH scores and 29% of the
+XP-nSL scores, relative to its own results from `.hap` input. iHH12 differed from
+v3.0.1 and v2.0.0 at every locus, since both stopped when the EHH of all
+haplotypes, which decays before EHH12, reached the cutoff; they therefore
+scored 85 more cores whose EHH12 extends to the chromosome end. v2.0.0
+also reports only the upstream half of iHH12, and integrates the
+complementary curves of unphased iHS with a unit distance instead of the
+genetic distance (both fixed in v2.0.3).
+
+[**TODO:** gensel is to be updated to the tidygensel commit that follows
+v3.1.0 (dev_notes/decisions.md, section 2), and its comparison with
+tidygensel repeated.]{.todo} gensel gave the same results as tidygensel in
+all the comparisons of @sec-validation: the same statuses at every locus,
+and the same values to the ten significant digits that gensel writes. All
+the comparisons with selscan therefore hold for gensel as well.
 
 ```{r}
 #| label: tbl-validation
-#| tbl-colwidths: [11, 15, 9, 33, 32]
-#| tbl-cap: "Agreement between tidygensel and selscan on selscan's example data (default parameters; selscan read its `.hap` format for the phased statistics and VCF files for the unphased ones). Data: number of haplotypes (phased) or individuals (unphased) in each population. Loci are counted as identical when the two integrals and the unstandardised score agree to the precision printed by selscan (relative difference below $10^{-4}$); r: Pearson correlation of the unstandardised scores. Cores where EHH is undefined: cores with fewer than two individuals homozygous for one of the alleles, which tidygensel does not score (@sec-rules). gensel gives the same results as tidygensel at every locus."
+#| tbl-colwidths: [10, 13, 9, 22, 23, 23]
+#| tbl-cap: "Agreement between tidygensel and three versions of selscan on selscan's example data (default parameters; selscan read its `.hap` format for the phased statistics and VCF files for the unphased ones). Data: number of haplotypes (phased) or individuals (unphased) in each population. Loci are counted as identical when the two integrals and the unstandardised score agree to the precision printed by selscan (relative difference below $10^{-4}$); r: Pearson correlation of the unstandardised scores. Cores where EHH is undefined: cores with fewer than two individuals homozygous for one of the alleles, which tidygensel does not score (@sec-rules). gensel gives the same results as tidygensel at every locus."
 validation <- data.frame(
   Statistic = c("iHS", "nSL", "XP-EHH", "XP-nSL", "iHH12", "iHH12",
     "iHS", "nSL", "XP-EHH", "XP-nSL"),
   Data = c("phased, 50", "phased, 50", "phased, 124 + 124", "phased, 124 + 124",
     "phased, 50", "phased, 124", "unphased, 25", "unphased, 25",
     "unphased, 62 + 62", "unphased, 62 + 62"),
-  `Scored loci` = c("4,782", "5,374", "12,737", "12,737", "5,477", "4,631",
-    "2,200", "2,181", "12,831", "12,831"),
+  `Scored loci` = c("4,782", "5,374", "12,737", "12,737", "5,392", "4,576",
+    "2,200", "2,161", "12,831", "12,831"),
+  `selscan v3.1.0` = c(
+    "4,782 / 4,782 identical",
+    "5,374 / 5,374 identical",
+    "12,737 / 12,737 identical",
+    "12,737 / 12,737 identical",
+    "5,392 / 5,392 identical",
+    "4,576 / 4,576 identical",
+    "2,200 / 2,200 identical; v3.1.0 also scores 3,346 cores where EHH is undefined",
+    "2,161 / 2,161 identical; v3.1.0 also scores 3,248 cores where EHH is undefined",
+    "12,831 / 12,831 identical",
+    "12,831 / 12,831 identical"),
+  `selscan v3.0.1` = c(
+    "4,782 / 4,782 identical",
+    "430 / 5,374 identical, same loci (EHH cutoff applied to nSL); r = 0.997",
+    "11,332 / 12,737 identical, same loci (pooled-monomorphic loci used); r = 1.000",
+    "9,517 / 12,737 identical, same loci (as XP-EHH); r = 1.000",
+    "none identical (stops on the EHH of all haplotypes); scores 85 more cores",
+    "none identical (as above); scores 55 more cores",
+    "2,200 / 2,200 identical; v3.0.1 also scores 3,172 cores where EHH is undefined",
+    "2,161 / 2,161 identical; v3.0.1 also scores 3,248 cores where EHH is undefined",
+    "1,882 / 5,051 identical; v3.0.1 skips most cores",
+    "1,341 / 5,051 identical; v3.0.1 skips most cores"),
   `selscan v2.0.0` = c(
     "4,726 / 4,782 identical (56 exact ties with the cutoff)",
     "5,374 / 5,374 identical",
-    "12,737 / 12,737 identical (v2 also scores 35 pooled-monomorphic loci)",
-    "12,737 / 12,737 identical (as XP-EHH)",
-    "same loci; v2.0.0 reports only the upstream half",
-    "same loci; v2.0.0 reports only the upstream half",
-    "not comparable (unit distance for the complementary curves, fixed in v2.0.3); v2 also scores 1,309 cores where EHH is undefined",
-    "2,181 / 2,181 identical; v2 also scores 1,265 cores where EHH is undefined",
-    "12,831 / 12,831 identical (+35 as above)",
-    "12,831 / 12,831 identical (+35 as above)"),
-  `selscan v3.0.1` = c(
-    "4,782 / 4,782 identical",
-    "430 / 5,374 identical, same loci (v3 applies the EHH cutoff to nSL); r = 0.997",
-    "12,737 / 12,737 identical, same loci",
-    "12,737 / 12,737 identical, same loci",
-    "5,477 / 5,477 identical, same loci",
-    "4,631 / 4,631 identical, same loci",
-    "2,200 / 2,200 identical (r = 1.0000); v3 also scores 3,172 cores where EHH is undefined",
-    "2,161 in common, 46.2% identical (r = 0.9980); v3 also scores 3,248 cores where EHH is undefined, and skips 20",
-    "1,833 / 5,051 identical; v3 skips most cores",
-    "1,365 / 5,051 identical; v3 skips most cores"),
+    "11,332 / 12,737 identical (as v3.0.1); also scores the 35 pooled-monomorphic loci",
+    "9,517 / 12,737 identical (as v3.0.1); +35 as XP-EHH",
+    "upstream half only; stops on the EHH of all haplotypes",
+    "not compared",
+    "not comparable (unit distance for the complementary curves, fixed in v2.0.3); also scores 1,309 cores where EHH is undefined",
+    "998 / 2,161 identical (r = 0.998; complementary curves stopped with the homozygous ones); also scores 1,265 cores where EHH is undefined",
+    "12,162 / 12,831 identical; +35 as above",
+    "11,527 / 12,831 identical; +35 as above"),
   check.names = FALSE
 )
-knitr::kable(validation, align = "llrll")
+knitr::kable(validation, align = "llrlll")
 ```
 
-Comparing the two versions of selscan, and their code, revealed other
+Comparing the versions of selscan, and their code, revealed other
 differences, several of which do not appear on these data; @tbl-differences
-lists them with the choice made in tidygensel and gensel. Most appear to be
-side effects of the rewrite of selscan for version 2.1, which was checked
-against v2.0 by correlation [@rahman2025]; where the published definitions
-[@rahman2026] settle the question, tidygensel and gensel follow them.
-[**TODO:** selscan v3.1.0 was released on 13 November 2026, after these
-comparisons were made, and none of them has been repeated with it. According
-to its release notes, it now does what tidygensel does on several rows of
-@tbl-differences (no EHH cutoff for phased nSL; `--max-gap` applied to
-phased iHS and nSL; squared haplotype frequencies with `--alt` for every
-statistic; cores whose EHH decays at the last locus of a chromosome are
-scored; XP loci at a pooled allele frequency of 0.5 are no longer dropped),
-but it also changes definitions that tidygensel took from the code of the
-earlier versions: iHH12 now stops when EHH12, not the EHH of all
-haplotypes, reaches the cutoff, the distance of XP-nSL is counted
-differently, and the frequency bins of `norm` and several unphased
-statistics were corrected. Before submission: run v3.1.0 on the example
-data, add it as a column of @tbl-validation and @tbl-differences, revise
-the caption of @tbl-differences, and decide whether iHH12 and XP-nSL in
-tidygensel and gensel should follow v3.1.0
-(dev_notes/paper_review_2026-12.md, section 6.3). Also consider reporting
-the remaining differences to the selscan developers.]{.todo}
+lists them with the choice made in tidygensel and gensel. Most of the
+differences between v2.0 and v3.0.1 appear to be side effects of the
+rewrite of selscan for version 2.1, which was checked against v2.0 by
+correlation [@rahman2025]. v3.1.0 resolved them, in each case as the
+published definitions [@rahman2026] and tidygensel do, and also changed
+three rules that tidygensel had taken from the code of the earlier
+versions, to follow their definitions: iHH12 stops when EHH12 decays
+[@torres2018], the loci that are monomorphic in the pooled sample are not
+used for XP statistics, and the complementary curves of unphased nSL are
+integrated until all individuals are distinct. tidygensel and gensel now
+follow v3.1.0 on these three rules too. [**TODO:** consider reporting the
+remaining differences to the selscan developers: the cores where EHH is
+undefined, and the unphased statistics with `--alt`.]{.todo}
 
-| Behaviour | selscan v2.0 | selscan v3.0.1 | tidygensel and gensel |
-|:--|:--|:--|:--|
-| Ties between EHH and the cutoff | EHH as a sum of floating-point quotients | exact ratio | exact ratio (v3) |
-| EHH cutoff for phased nSL | none | `--cutoff` applied | none (v2; nSL has no cutoff) |
-| `--max-gap` for phased iHS and nSL | applied | not applied | applied (v2) |
-| `--alt` normalisation of iHS | $m^2$ | $\binom{m}{2}+m$ ($m^2$ for XP-EHH) | $m^2$ (v2) |
-| EHH decaying at the last locus of a chromosome | scored | skipped (chromosome end checked before the cutoff) | scored (v2) |
-| Loci whose minor allele frequency equals `--maf` | removed | kept | kept (v3) |
-| Phased cores with minor allele count 1 | scored | skipped | not scored: EHH undefined (scored with `--alt`) |
-| XP cores monomorphic in the pooled sample | scored | not scored | not scored (v3) |
-| Unphased iHS, complementary curves | unit distance (v2.0.0; fixed in v2.0.3) | genetic distance | genetic distance |
-| Unphased cores with fewer than two individuals homozygous for an allele | skipped if none (check present in one direction only), scored if one | scored | not scored: EHH undefined (with `--alt`, scored if one) |
-| iHH12 integral | upstream half only (v2.0.0; fixed in v2.0.3) | both directions | both directions |
-| `norm` of XP statistics: loci where population A carries only the derived allele | left out of the mean and variance, and printed with the value of the previous locus | as v2.0 | included (genome-wide over all scored loci, Eq. 15 of @rahman2026) |
+| Behaviour | selscan v2.0 | selscan v3.0.1 | selscan v3.1.0 | tidygensel and gensel |
+|:--|:--|:--|:--|:--|
+| Ties between EHH and the cutoff | EHH as a sum of floating-point quotients | exact ratio | exact ratio | exact ratio |
+| EHH cutoff for phased nSL | none | `--cutoff` applied | none | none |
+| Complementary curves of unphased nSL | stop when both homozygous classes are all distinct | integrated until all individuals are distinct | as v3.0.1 | as v3.0.1 |
+| `--max-gap` for phased iHS and nSL | applied | not applied | applied | applied |
+| `--alt` normalisation of iHS | $m^2$ | $\binom{m}{2}+m$ ($m^2$ for XP-EHH) | $m^2$ | $m^2$ |
+| `--alt`, unphased: extension stops when all individuals are distinct | not compared | not compared | yes | no |
+| EHH decaying at the last locus of a chromosome | scored | skipped (chromosome end checked before the cutoff) | scored | scored |
+| Loci whose minor allele frequency equals `--maf` | removed | kept | kept | kept |
+| Phased cores with minor allele count 1 | scored | skipped | skipped | not scored: EHH undefined (scored with `--alt`) |
+| XP: loci monomorphic in the pooled sample | used to build haplotypes, and scored | used to build haplotypes, not scored | not used | not used |
+| XP from VCF input | as from `.hap` | drops loci at a pooled allele frequency of 0.5, changes other values | as from `.hap` | (gensel reads VCF files) |
+| Unphased XP cores | scored | most skipped | scored | scored |
+| Unphased iHS, complementary curves | unit distance (v2.0.0; fixed in v2.0.3) | genetic distance | genetic distance | genetic distance |
+| Unphased cores with fewer than two individuals homozygous for an allele | skipped if none (check present in one direction only), scored if one | scored | scored | not scored: EHH undefined (with `--alt`, scored if one) |
+| iHH12: curve that stops the extension | EHH of all haplotypes | EHH of all haplotypes | EHH12 | EHH12 |
+| iHH12 integral | upstream half only (v2.0.0; fixed in v2.0.3) | both directions; gap scale applied twice | both directions | both directions |
+| `norm` of XP statistics: loci where population A carries only the derived allele | left out of the mean and variance, and printed with the value of the previous locus | as v2.0 | included | included (genome-wide over all scored loci, Eq. 15 of @rahman2026) |
 
-: Differences between selscan versions found by comparing their outputs and code, and the behaviour of tidygensel and gensel. In addition, the selscan documentation states that iHH12 stops when EHH12 decays, that XP-nSL has no cutoff and that nSL extends over 200 loci, whereas both versions' code stops iHH12 on the EHH of all haplotypes, applies the pooled EHH cutoff to XP-nSL and extends nSL over 100 loci by default; tidygensel and gensel follow the code. {#tbl-differences tbl-colwidths="[30,22,26,22]"}
+: Differences between selscan versions found by comparing their outputs and code, and the behaviour of tidygensel and gensel. The rows for v3.1.0 were checked on selscan's example data and its variants (@sec-validation), except the `norm` row, taken from its code and release notes. In addition, the documentation of the earlier versions states that XP-nSL has no cutoff and that nSL extends over 200 loci, whereas the code of all three versions, and the manual of v3.1.0, apply the pooled EHH cutoff to XP-nSL and extend nSL over 100 loci by default, as tidygensel and gensel do. {#tbl-differences tbl-colwidths="[24,19,19,19,19]"}
 
 ## Performance {#sec-res-perf}
 
@@ -1041,7 +1088,7 @@ hardware performance counters) by 34% for iHS and nSL, 57% for iHH12, 75%
 for XP-EHH and 67% for XP-nSL. For unphased data, the reductions were 26%
 for iHS, 16% for nSL, 70% for XP-EHH and 69% for XP-nSL. Moving the code into
 the shared library, between the two rounds, did not change its speed. XP statistics are slower than iHS because they use
-all loci (no filter on allele frequency), every locus that segregates in the
+all segregating loci (no filter on allele frequency), every locus that segregates in the
 pooled sample is a core, and the sample has twice as many haplotypes. [**TODO:** the timings of the optimised kernel on
 the synthetic data come from the commit messages of the optimisations
 (measured on a development machine), and predate the second round of
@@ -1139,15 +1186,15 @@ within a few loci, a core costs little more than one pass over its adjacent
 match lengths, and when it extends over $T$ loci, the only cost that grows
 with $T$ is the scan of a bitset of about $T/64$ words. The statistics are
 not approximated: the curves are exact, and selscan's rules are applied to
-them exactly, so both programs reproduce selscan's output to its printed
-precision wherever its versions agree and EHH is defined.
+them exactly, so both programs reproduce the output of selscan v3.1.0 to
+its printed precision wherever EHH is defined.
 
 The advantage of the PBWT is largest when extensions are long in number of
 loci: dense sequence data, populations with extensive linkage disequilibrium
 (bottlenecked or inbred populations, domesticated species, selfing organisms),
 regions of low recombination, strong sweeps, and generous maximum extensions.
-Cross-population statistics are a case in point, since they use all loci
-without filtering on allele frequency and stop only when the pooled EHH
+Cross-population statistics are a case in point, since they use all
+segregating loci without filtering on allele frequency and stop only when the pooled EHH
 decays. The advantage is smallest when EHH decays within a few loci, where
 extension-based methods also cost $O(M)$ per core, and for nSL and XP-nSL,
 whose extension is limited to 100 loci by default. It is also reduced at rare
@@ -1177,7 +1224,7 @@ unphased statistics avoid phasing but have less power [@szpiech2024].
 In small samples, many unphased cores have fewer than two individuals
 homozygous for one of the alleles, so that EHH is undefined, and they are
 not scored. On selscan's example of 25 individuals, tidygensel scored 2,200
-unphased iHS cores, where selscan v3.0.1 scored 5,372. selscan's scores at
+unphased iHS cores, where selscan v3.1.0 scored 5,546. selscan's scores at
 the other cores reflect the convention that sets EHH to 1 at the core more
 than the data, since they rest on a single homozygous individual, or none.
 Memory per sweep is linear in the number of haplotypes and loci, but each
@@ -1233,7 +1280,7 @@ standardised scores as tidygensel would, so its outputs can be analysed in R.
 Several extensions follow naturally from the same machinery. Since the minima
 property holds for any subset of haplotypes, a single pooled PBWT with one
 prefix count per population could give every pairwise XP statistic (which
-uses all loci without per-population frequency filtering) and unfiltered
+uses all segregating loci without per-population frequency filtering) and unfiltered
 per-population curves—such as the site-specific EHH used by Rsb [@tang2007]—in
 one sweep. Other statistics derived from EHH, such as windowed haplotype
 statistics, could likewise reuse the stack pass. Support for missing data
