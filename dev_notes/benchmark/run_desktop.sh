@@ -50,6 +50,9 @@ export PIN_CPUS_4="0-3"
 export PIN_CPUS_8="0-7"
 export PIN_CPUS_16="0-15"
 export PIN_OMP_BIND="close"
+# 1 repeat for 1-thread selscan runs on full-size datasets (chr19 repeats
+# agreed to 0.03%, while sim_sweep takes ~5.5 h per repeat at 1 thread)
+export REPS_1T_LARGE=${REPS_1T_LARGE:-1}
 
 BENCH="$REPO/paper/benchmark"
 STATUS="$WORK/status.md"
@@ -210,10 +213,13 @@ phase ws_filter_map   env PROFILE=ws bash -c "bash '$BENCH/02_filter.sh' && expo
 phase ws_tidygensel   env PROFILE=ws Rscript "$BENCH/06_run_tidygensel.R" all
 phase ws_mean_ext     env PROFILE=ws Rscript "$BENCH/09b_mean_extension.R" datasets
 phase ws_gensel       env PROFILE=ws bash "$BENCH/05d_run_gensel.sh"
-phase ws_selscan      env PROFILE=ws bash "$BENCH/05_run_selscan.sh"
 phase ws_hapbin       env PROFILE=ws bash "$BENCH/05b_run_hapbin.sh"
 phase ws_rehh         env PROFILE=ws Rscript "$BENCH/05c_run_rehh.R"
-phase ws_extension    env PROFILE=ws bash "$BENCH/09_extension.sh"
+phase ws_selscan_fast env PROFILE=ws bash "$BENCH/05_run_selscan.sh" chr19_small xp_chr1_small scale_10k scale_50k xp_chr1
+phase ws_selscan_c19  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" chr19
+phase ws_extension    env PROFILE=ws bash "$BENCH/09_extension.sh" chr19_small_nsl
+phase ws_selscan_swp  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" sim_sweep
+phase ws_ext_sweep    env PROFILE=ws EXT_REPS_SELSCAN=1 bash "$BENCH/09_extension.sh" sim_sweep_ihs
 phase ws_accuracy_ss  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" --accuracy
 phase ws_accuracy_tg  env PROFILE=ws Rscript "$BENCH/06_run_tidygensel.R" accuracy
 phase ws_tables       env PROFILE=ws bash -c "Rscript '$BENCH/07_compare_outputs.R' && Rscript '$BENCH/08_tables.R'"

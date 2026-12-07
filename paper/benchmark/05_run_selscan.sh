@@ -161,7 +161,18 @@ if [ "$mode" = timing ]; then
     case $tool in selscan21 | selscan3) ;; *) continue ;; esac
     reps=$(reps_of "$tool")
     while IFS=$'\t' read -r name stat phasing th; do
-      for rep in $(seq 1 "$reps"); do
+      cell_reps=$reps
+      if [ "${REPS_1T_LARGE:-0}" -gt 0 ] 2> /dev/null && [ "$th" = 1 ]; then
+        case " $SMALL_DATASETS " in
+          *" $name "*) ;;
+          *) cell_reps=$REPS_1T_LARGE ;;
+        esac
+      fi
+      for rep in $(seq 1 "$cell_reps"); do
+        if [ "${DRY_RUN:-0}" != 1 ] && already_timed timing "$tool" "$name" "$stat" "$phasing" "$th" "$rep" "$P_TRUNC_OK"; then
+          msg "have timing $tool $name.$stat.$phasing.tr$P_TRUNC_OK.t$th rep $rep (skipping)"
+          continue
+        fi
         run_one timing "$tool" "$name" "$stat" "$phasing" "$th" "$rep" "$P_TRUNC_OK" vcf
       done
     done < <(grid_cells "$tool")

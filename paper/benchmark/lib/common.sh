@@ -201,6 +201,17 @@ run_status() {
 # The header of timings.tsv (one row per run, every tool).
 TIMINGS_HEADER=$'role\ttool\tversion\tdataset\tstat\tphasing\tthreads\trep\tmap\ttrunc_ok\tstatus\twall_s\tanon_kb\tmaxrss_kb\tfile_kb\tcpu_pct\tload_s\tinner_s\tn_scored\tout'
 
+# Has (role, tool, dataset, stat, phasing, threads, rep, trunc_ok) already
+# finished with status "ok" in timings.tsv? Lets interrupted runs resume
+# without repeating finished multi-hour cells.
+already_timed() { # already_timed <role> <tool> <dataset> <stat> <phasing> <threads> <rep> <trunc>
+  local f="$RES_DIR/timings.tsv"
+  [ -s "$f" ] || return 1
+  awk -F'\t' -v r="$1" -v t="$2" -v d="$3" -v s="$4" -v p="$5" -v th="$6" -v rep="$7" -v tr="$8" \
+    'NR > 1 && $1 == r && $2 == t && $4 == d && $5 == s && $6 == p && $7 == th && $8 == rep && $10 == tr && $11 == "ok" { found = 1; exit }
+     END { exit !found }' "$f"
+}
+
 # ------------------------------------------------------------ file name rules
 # The filtered VCF of a dataset (for XP datasets, $2 is the population).
 vcf_of() {
