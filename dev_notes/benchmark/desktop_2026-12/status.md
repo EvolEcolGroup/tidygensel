@@ -23,3 +23,6 @@
 - Mon 07 Dec 19:04: run started on manica01 at commit ca72c05 (threads: 1 16, free 38G)
 - Mon 07 Dec 19:07: start ws_selscan_fast (load 0.39 4.13 6.18, free 38G)
 - Mon 07 Dec 19:08: reporting (free G)
+- Mon 07 Dec 20:13: run started on manica01 at commit 956494a (threads: 1 16, free 38G)
+- Mon 07 Dec 20:16: start ws_selscan_fast (load 0.52 4.49 6.40, free 38G)
+- Mon 07 Dec 21:14: reporting (free 144G)
