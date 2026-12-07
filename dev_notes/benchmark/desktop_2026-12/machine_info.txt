@@ -1,0 +1,7 @@
+date: 2026-12-07T08:10:26+00:00
+host: manica01
+commit: 8acccfe94d0d5a0db8930fb26c84704a2717ea1a
+cpu: Model name:                              13th Gen Intel(R) Core(TM) i9-13900
+gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+R: Rscript (R) version 4.5.2 (2025-10-31)
+threads: 1 16
