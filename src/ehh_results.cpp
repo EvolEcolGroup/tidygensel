@@ -90,8 +90,8 @@ LocusRole locus_role(Statistic s, const double* n_alt, const double* n_valid,
   if (is_xp(s)) {
     double alt = n_alt[0] + n_alt[1];
     double valid = n_valid[0] + n_valid[1];
-    r.retained = true;
-    r.core = alt > 0 && alt < valid;
+    r.retained = alt > 0 && alt < valid;
+    r.core = r.retained;
   } else {
     // (comparisons with a NaN frequency are false)
     double m = minor_allele_freq(n_alt[0], n_valid[0]);

@@ -1,15 +1,16 @@
 #!/bin/bash
-# Run selscan (v2.0.0 and v3.0.1 binaries) on the inputs written by
-# prepare_inputs.R.
-# Usage: run_selscan.sh <dir with inputs> <selscan v2 binary> <selscan v3 binary>
+# Run selscan binaries on the inputs written by prepare_inputs.R.
+# Usage: run_selscan.sh <dir with inputs> <label>=<binary> [<label>=<binary> ...]
+# e.g. run_selscan.sh inputs v2=selscan-2.0.0 v3=selscan-3.0.1 v31=selscan-3.1.0
+# Each binary writes its outputs to <dir>/<label>/.
 set -e
 dir=$1
-declare -A bin=([2]=$2 [3]=$3)
+shift
 cd "$dir"
-for v in 2 3; do
-  out=v$v
+for spec in "$@"; do
+  out=${spec%%=*}
+  s=${spec#*=}
   mkdir -p $out
-  s=${bin[$v]}
   # phased, single population
   for st in ihs nsl; do
     $s --$st --hap pop.hap --map pop.map --out $out/pop --threads 1 > $out/pop.$st.stdout 2>&1

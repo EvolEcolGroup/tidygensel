@@ -995,6 +995,19 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     dcap[b_der].update(q, T_d);
     dcap[b_anc].update(q, T_a);
     int T_star = std::max(T_d, T_a);
+    if (!p.phased && p.stat == 1 && T_star != T_INF) {
+      // unphased nSL has no cutoff: the complementary curves are integrated
+      // until their own EHH is 0, i.e. until all individuals are distinct
+      // (the heterozygotes too), or up to the maximum extension, as in
+      // selscan v3 (v2.0 stopped them with the homozygous curves)
+      build(1, std::min(T_star, t_cap));
+      int T_h = cv[1].first_decay(cutoff, 1.0);
+      while (T_h == T_INF && cap[1] < t_cap) {
+        build(1, DecayCap::next(cap[1], t_cap));
+        T_h = cv[1].first_decay(cutoff, 1.0);
+      }
+      T_star = std::max(T_star, T_h);
+    }
     if (!p.phased) {
       // min(T_star, t_cap) is T_fin, below
       int need = std::min(T_star, t_cap);
@@ -1191,6 +1204,15 @@ double integrate_steps(const StepFunction& sf, int T, int q,
   return sum;
 }
 
+// the first offset in [0, T] at which a step function (known up to offset
+// T) is at or below the cutoff, or T_INF if there is none
+int first_decay_steps(const StepFunction& sf, double cutoff, int T) {
+  for (size_t j = 0; j < sf.t.size() && sf.t[j] <= T; j++) {
+    if (sf.h[j] <= cutoff) return sf.t[j];
+  }
+  return T_INF;
+}
+
 // Sizes of the blocks (groups of identical haplotypes) as adjacent edges of
 // the sorted order are merged: counts of each size, and a bitset of the
 // sizes present, to read the two largest blocks. Merging only creates larger
@@ -1382,14 +1404,9 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
   if (M == 0) return; // no haplotypes: no core can be scored
   int dir = forward ? 0 : 1;
   std::vector<unsigned char> x(M);
-  std::vector<Edge> edges(M + 1), stack(M + 1);
   std::vector<int> order, sorted, lo, hi, lcount;
   std::vector<std::pair<int, double>> rev;
-  EventAccumulator acc;
   DecayCap dcap;
-  PairCurve cv;
-  cv.tc.reserve(M);
-  cv.wc.reserve(M);
   StepFunction sf;
   BlockSizes bs;
 
@@ -1412,28 +1429,23 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
-    // EHH1 of all haplotypes decides when to stop: pairs of haplotypes
-    // that differ at the core never match, so that its steps are those of
-    // the blocks of each allele, accumulated together; first with the
-    // events up to the bound on its decay (see DecayCap)
-    cv.P0 = n_pairs(pb.cnt[0]) + n_pairs(pb.cnt[1]);
-    cv.m = M;
-    cv.alt = false;
-    double H0 = cv.at(0);
-    int T_1;
+    // EHH12 itself decides when to stop (Torres et al. 2018; selscan from
+    // v3.1.0): its step function up to a cap c is exact, so that its decay
+    // is found if it is at or below c. The cap is a bound (see DecayCap):
+    // the groups of identical haplotypes at offset t from this core refine
+    // those at offset t - (q - q') from the previous core q', and EHH12
+    // never increases when its groups are refined, so a single attempt
+    // suffices (the loop is kept for safety)
+    int T_12;
     for (int cap = dcap.first(q, t_cap, true);;
          cap = DecayCap::next(cap, t_cap)) {
-      acc.ensure(cap);
-      for (int b = 0, start = 0; b < 2; start += pb.cnt[b], b++) {
-        edge_events(pb.d.data() + start, pb.cnt[b], q, cap, edges.data(),
-                    stack.data(), acc);
-      }
-      acc.extract(cv);
-      T_1 = cv.first_decay(p.cutoff, H0);
-      if (cap >= t_cap || T_1 != T_INF) break;
+      ehh12_steps(pb.d.data(), q, M, cap, sf, bs, order, sorted, lo, hi,
+                  lcount, rev);
+      T_12 = first_decay_steps(sf, p.cutoff, cap);
+      if (cap >= t_cap || T_12 != T_INF) break;
     }
-    dcap.update(q, T_1);
-    int T_end = std::min(T_1, T_m);
+    dcap.update(q, T_12);
+    int T_end = std::min(T_12, T_m);
     int T_fin = std::min(T_end, q);
     int* status = task.status + dir * n;
     int G = g.first_gap(q);
@@ -1446,8 +1458,7 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
       continue;
     }
     status[s] = ST_OK;
-    ehh12_steps(pb.d.data(), q, M, T_fin, sf, bs, order, sorted, lo, hi,
-                lcount, rev);
+    // sf holds EHH12 up to its cap, which is at least T_fin
     task.out[dir * n + s] = integrate_steps(sf, T_fin, q, g);
   }
 }

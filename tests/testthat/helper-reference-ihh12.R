@@ -1,7 +1,8 @@
 # Slow, independent reference implementation of iHH12 (Torres et al. 2018):
 # EHH12 of all haplotypes, with the two most common haplotypes pooled,
-# integrated while EHH1 (the homozygosity of all haplotypes) is above the
-# cutoff, with the same rules as selscan's --ihh12.
+# integrated while EHH12 is above the cutoff, with the same rules as
+# selscan's --ihh12 (v3.1.0; earlier versions stopped when the homozygosity
+# of all haplotypes, EHH1, reached the cutoff).
 
 ref_soft <- function(groups, alt = FALSE) {
   tab <- tabulate(groups)
@@ -22,13 +23,12 @@ ref_ihh12_direction <- function(H, core, dir, pos, gpos, p) {
   n <- ncol(H)
   grp <- H[, core] + 1L
   res <- ref_soft(grp)
-  e1 <- res[["h1"]]
   e12 <- res[["h12"]]
   ihh12 <- 0
   cur <- core
   nxt <- core + dir
   me <- if (p$max_extend <= 0) pos[n] - pos[1] else p$max_extend
-  while (e1 > p$cutoff) {
+  while (e12 > p$cutoff) {
     if (nxt < 1 || nxt > n) {
       if (!p$trunc_ok) {
         return("edge")
@@ -47,7 +47,6 @@ ref_ihh12_direction <- function(H, core, dir, pos, gpos, p) {
     grp <- match(key, unique(key))
     res <- ref_soft(grp)
     ihh12 <- ihh12 + 0.5 * scale * d * (res[["h12"]] + e12)
-    e1 <- res[["h1"]]
     e12 <- res[["h12"]]
     if (abs(pos[cur] - pos[core]) >= me) break
   }
