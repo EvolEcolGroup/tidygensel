@@ -22,10 +22,10 @@ knitr::opts_chunk$set(
 ::: {.alert .alert-warning}
 **Partial results.** This article is built from the summary files of the
 December 2026 benchmark run on our desktop (`benchmark_results/`, next to
-this file). The whole-chromosome datasets `chr1`, `chr6` and `chr10`, the
-neutral genome `sim_neutral` and the largest samples (`scale_100k`,
-`scale_500k`) are still running; their rows will be added when they
-finish, together with the extension experiment on `chr19_small`.
+this file). The whole-chromosome datasets `chr1`, `chr6` and `chr10` and
+the neutral genome `sim_neutral` are still to run; their rows will be
+added when they finish, together with the extension experiment on
+`chr19_small`.
 :::
 
 This article compares the speed, memory and results of `tidygensel`, of
@@ -173,6 +173,8 @@ genetic map, and `--trunc-ok`, as in the selscan 2.1 benchmark.
 ```{r datasets}
 if (!is.null(sites)) {
   sites |>
+    # a dataset filtered again appends a second, identical row
+    dplyr::distinct(dataset, .keep_all = TRUE) |>
     dplyr::transmute(
       dataset,
       individuals = n_indiv, haplotypes = n_hap,
