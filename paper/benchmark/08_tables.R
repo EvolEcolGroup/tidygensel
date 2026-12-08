@@ -94,9 +94,15 @@ sites <- read_if(file.path(cfg$FILT_DIR, "sites.tsv"))
 TOOL_ORDER <- c("selscan21", "selscan3", "selscan3_thap", "tidygensel", "gensel",
   "rehh", "hapbin")
 SMALL <- strsplit(trimws(cfg$SMALL_DATASETS), "[ ,]+")[[1]]
+SELSCAN3_VERSION <- if (nzchar(cfg$SELSCAN3_VERSION %||% "")) {
+  cfg$SELSCAN3_VERSION
+} else {
+  "3.1.0"
+}
 tool_label <- function(tool, version = NA) {
-  lab <- c(selscan21 = "selscan v2.1", selscan3 = "selscan v3.0.1",
-    selscan3_thap = "selscan v3.0.1 (IMPUTE input)",
+  lab <- c(selscan21 = "selscan v2.1",
+    selscan3 = paste0("selscan v", SELSCAN3_VERSION),
+    selscan3_thap = paste0("selscan v", SELSCAN3_VERSION, " (IMPUTE input)"),
     selscan203 = "selscan v2.0.3", tidygensel = "tidygensel", gensel = "gensel",
     rehh = "rehh", hapbin = "hapbin")[tool]
   ifelse(is.na(lab), tool, ifelse(tool %in% c("tidygensel", "gensel", "rehh", "hapbin") &

@@ -128,14 +128,16 @@ struct LocusRole {
 // population (n_populations(s) values: the population of the task, or
 // populations 0 and 1 for XP), and m = minor_allele_freq() of each:
 //   - iHS, nSL, iHH12: retained if m >= maf, or always if keep_low_freq
-//     (selscan's --keep-low-freq); a core if retained, m > 0 and m >= maf.
-//     A locus without valid alleles (m is NaN) is neither, unless
-//     keep_low_freq makes it retained;
-//   - XP-EHH, XP-nSL: always retained (as selscan: loci that do not
-//     segregate in the pooled sample do not split haplotypes, but they
-//     change the trapezoids of the integrals); a core if it segregates in
-//     the two populations pooled: 0 < n_alt[0] + n_alt[1] < n_valid[0] +
-//     n_valid[1]. maf and keep_low_freq are not used.
+//     (selscan's --keep-low-freq, with which selscan v3.1.0 also keeps the
+//     loci that do not segregate in the sample); a core if retained, m > 0
+//     and m >= maf. A locus without valid alleles (m is NaN) is neither,
+//     unless keep_low_freq makes it retained;
+//   - XP-EHH, XP-nSL: retained, and a core, if it segregates in the two
+//     populations pooled: 0 < n_alt[0] + n_alt[1] < n_valid[0] +
+//     n_valid[1]. Loci that do not segregate in the pooled sample split no
+//     haplotypes, but would count in XP-nSL's distance and change the gap
+//     scaling: they are not used, as in selscan v3.1.0 (v2.0 and v3.0.1
+//     kept them). maf and keep_low_freq are not used.
 // (The kernel itself skips the cores that do not segregate in the sample
 // of their task: see "Core loci" in ehh_core.h.)
 LocusRole locus_role(Statistic s, const double* n_alt, const double* n_valid,

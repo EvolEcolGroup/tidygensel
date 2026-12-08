@@ -29,18 +29,24 @@ DATASETS=${DATASETS:-}
 
 # ------------------------------------------------------------------- software
 # The tools (ids used in file names and in timings.tsv; plan.md section 4):
+#   selscan3    selscan v3.1.0, the latest release (binary), which
+#               tidygensel follows (dev_notes/decisions.md section 2) TIMING, ACCURACY
 #   selscan21   selscan v2.1, the version of the selscan 2.1 paper, built from
-#               the source of the git tag by 01b_build_tools.sh      TIMING
-#   selscan3    selscan v3.0.1, the latest release (binary)          TIMING, ACCURACY
+#               the source of the git tag by 01b_build_tools.sh; no longer in
+#               the default TOOLS (December 2026: only the latest selscan is
+#               run; add it to TOOLS to time it again)               TIMING
 #   selscan203  selscan v2.0.3, optional (RUN_SELSCAN203=1)                  ACCURACY
 #   tidygensel  the installed package                                TIMING, ACCURACY
 #   gensel      the command-line front end of tidygensel (same C++
 #               core), built by 01b_build_tools.sh                   TIMING, ACCURACY
 #   rehh        the R package rehh (CRAN, 3.x)                       TIMING (small datasets), cross-tool accuracy
 #   hapbin      hapbin v1.3.0 (ihsbin, xpehhbin)                     TIMING (small datasets), cross-tool accuracy
-SELSCAN3=${SELSCAN3:-$BENCH_WORK/bin/selscan-3.0.1}
-SELSCAN3_URL=${SELSCAN3_URL:-https://github.com/szpiech/selscan/releases/download/v3.0.1/selscan-v3.0.1-linux}
-SELSCAN3_VERSION=3.0.1
+# (v3.1.0 is released as a .tar.gz holding the binary, which 01_download.sh
+# unpacks; v3.0.1 was a bare binary: SELSCAN3_VERSION=3.0.1
+# SELSCAN3_URL=https://github.com/szpiech/selscan/releases/download/v3.0.1/selscan-v3.0.1-linux)
+SELSCAN3_VERSION=${SELSCAN3_VERSION:-3.1.0}
+SELSCAN3=${SELSCAN3:-$BENCH_WORK/bin/selscan-$SELSCAN3_VERSION}
+SELSCAN3_URL=${SELSCAN3_URL:-https://github.com/szpiech/selscan/releases/download/v$SELSCAN3_VERSION/selscan-$SELSCAN3_VERSION-linux-x86_64.tar.gz}
 # The selscan 2.1 paper's Data Availability statement says v2.1.1 was used;
 # the user asked for the tag v2.1. v2.1.1 fixes MAF edge cases, low minor
 # allele counts, and XP-EHH ignoring the genetic map (plan.md, open question).
@@ -81,9 +87,9 @@ RSCRIPT=${RSCRIPT:-Rscript}
 #     to several orders of magnitude slower than selscan, tidygensel and
 #     gensel, and running them on whole chromosomes would cost days of node
 #     time to show what a small dataset shows in an hour;
-#   * the fast tools (selscan v2.1 and v3.0.1, tidygensel, gensel) on the
-#     datasets of the selscan 2.1 paper.
-TOOLS=${TOOLS:-"selscan21 selscan3 tidygensel gensel rehh hapbin"}
+#   * the fast tools (selscan v3.1.0, tidygensel, gensel) on the datasets
+#     of the selscan 2.1 paper.
+TOOLS=${TOOLS:-"selscan3 tidygensel gensel rehh hapbin"}
 SMALL_DATASETS=${SMALL_DATASETS:-"chr19_small xp_chr1_small"}
 # Which cells each tool runs (lib/common.sh grid_cells): a "+"-separated
 # union of
@@ -129,12 +135,16 @@ TIME_LIMIT_S=${TIME_LIMIT_S:-172800}
 TIME_LIMIT_rehh=${TIME_LIMIT_rehh:-14400}
 TIME_LIMIT_hapbin=${TIME_LIMIT_hapbin:-14400}
 
-# Accuracy: selscan v3.0.1 (and v2.0.3) against tidygensel, with and without
+# Accuracy: selscan v3.1.0 (and v2.0.3) against tidygensel, with and without
 # --trunc-ok (1 and 0). The runs with --trunc-ok come from the timing runs
 # when they exist; the others are made by `05_run_selscan.sh --accuracy` and
 # `06_run_tidygensel.R accuracy`, once, at ACC_THREADS threads.
 ACC_TRUNC=${ACC_TRUNC:-"1 0"}
 ACC_THREADS=${ACC_THREADS:-$(echo "$THREADS" | tr ' ' '\n' | sort -n | tail -1)}
+# 1 = also run selscan on IMPUTE (--thap) input in the accuracy runs
+# (selscan3_thap). Needed for v3.0.1, whose VCF reader changed the phased XP
+# results; v3.1.0 gives the same results from VCF and --thap input.
+ACC_THAP=${ACC_THAP:-0}
 
 # selscan defaults (and the paper's; see plan.md section 5).
 P_CUTOFF=${P_CUTOFF:-0.05}

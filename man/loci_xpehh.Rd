@@ -65,7 +65,9 @@ skipped.}
 
 \item{alt}{if \code{TRUE}, homozygosity is computed as the sum of squared
 haplotype frequencies, rather than from pairs of haplotypes (selscan's
-\code{--alt}).}
+\code{--alt}). This never falls below 1 / m in a class of m haplotypes, so
+iHS and nSL then also stop extending once all haplotypes (individuals,
+for unphased data) are distinct, as selscan v3.1.0 does.}
 
 \item{map}{for XP-EHH, either "genetic" (the default, using the
 \code{genetic_dist} column of the loci table) or "physical" (using the
@@ -108,9 +110,11 @@ as a side effect of using a single frequency bin \verb{[0, 1)}: the standardised
 scores can therefore differ slightly from selscan's (by up to 0.008 on
 selscan's example data). Distances, gaps and truncation are handled as for \code{\link[=loci_ihs]{loci_ihs()}}
 (iHS for XP-EHH, nSL for XP-nSL, where each locus counts as a distance of
-1). All loci are used to build haplotypes (there is no filter on allele
-frequency, as in selscan), and all loci that segregate in the two
-populations pooled together are used as cores. Loci can not have missing
+1). The loci that segregate in the two populations pooled together are
+used to build haplotypes and as cores (there is no filter on allele
+frequency). Loci that are monomorphic in the pooled sample are not used,
+as in selscan v3.1.0: they split no haplotypes, but would count in the
+distance of XP-nSL and change the gap scaling. Loci can not have missing
 genotypes. With unphased data, a population of a single individual has a
 single multilocus genotype, whose EHH (a fraction of pairs) is undefined:
 all cores then have status "too_few" (unless \code{alt = TRUE}).

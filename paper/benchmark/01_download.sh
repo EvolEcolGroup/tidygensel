@@ -117,10 +117,23 @@ do_map() {
   esac
 }
 
-# selscan v3.0.1, the latest release, as its release binary. selscan v2.1
-# (the paper's version) and v2.0.3 are built from source by 01b_build_tools.sh.
+# selscan v3.1.0, the latest release, from its release archive (a .tar.gz
+# holding the binary; older releases were a bare binary). selscan v2.1 (the
+# paper's version) and v2.0.3 are built from source by 01b_build_tools.sh.
 do_selscan() {
-  fetch "$SELSCAN3_URL" "$SELSCAN3"
+  case $SELSCAN3_URL in
+    *.tar.gz)
+      fetch "$SELSCAN3_URL" "$SELSCAN3.tar.gz"
+      if [ "${DRY_RUN:-0}" != 1 ] && [ ! -x "$SELSCAN3" ]; then
+        local member
+        member=$(tar -tzf "$SELSCAN3.tar.gz" | grep -E '(^|/)selscan$' | head -1)
+        [ -n "$member" ] || die "no selscan binary in $SELSCAN3.tar.gz"
+        tar -xzOf "$SELSCAN3.tar.gz" "$member" > "$SELSCAN3.part"
+        mv "$SELSCAN3.part" "$SELSCAN3"
+      fi
+      ;;
+    *) fetch "$SELSCAN3_URL" "$SELSCAN3" ;;
+  esac
   [ "${DRY_RUN:-0}" = 1 ] || chmod +x "$SELSCAN3"
   [ "${DRY_RUN:-0}" = 1 ] || "$SELSCAN3" --help 2>&1 | head -2 >&2 || true
 }

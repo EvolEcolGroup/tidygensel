@@ -51,6 +51,55 @@ matrix in memory, used by the tests and examples) and `show_haplotypes()`.
 
 ## 2. Which selscan is the reference **[needs you: confirm]**
 
+**Update 7 December 2026: selscan v3.1.0 is the reference.** v3.1.0 (13
+November 2026) fixed most of the differences listed below, and Andrea
+decided (7 December 2026) to follow it on the three rules where it still
+differed from tidygensel:
+
+- **iHH12 stops on EHH12** (v3.1.0, its manual and Torres et al. 2018), no
+  longer on the EHH of all haplotypes (v2.0 to v3.0.1; section 7). The cap
+  from the previous core is still a bound: the groups at offset t from core
+  q refine those at offset t - (q - q') from q', and EHH12 = (sum C(n,2) +
+  n1 n2) / C(M,2) never increases under refinement: its numerator counts the
+  pairs within groups after merging the two largest; if these lie in one
+  coarser group, the result still refines the coarser grouping (at most
+  P'), and if they lie in two coarser groups A and B, it refines the coarser
+  grouping with A and B merged (at most P' + |A||B| <= P' + n1' n2'). EHH12
+  never falls below 1 / C(M, 2), so with very small samples (C(M,2) <= 20,
+  M <= 6 at the default cutoff) or cutoff = 0 every core reaches the end of
+  the chromosome (as in v3.1.0).
+- **XP statistics do not use the loci that are monomorphic in the pooled
+  sample** (v3.1.0 drops them when loading). They split no haplotypes, but
+  counted in XP-nSL's distance (and its 100-locus limit) and changed the
+  gap scaling. Single-population scans with `keep_low_freq = TRUE` still use
+  monomorphic loci, as v3.1.0 does (checked on the example data with 300
+  loci made monomorphic).
+- **Unphased nSL integrates the complementary curves until all individuals
+  are distinct** (or the maximum extension), as v3.0.1 and v3.1.0 do; v2.0.0
+  stopped them when both homozygous classes were all distinct. nSL has no
+  cutoff, so no curve should stop another.
+- **With `alt = TRUE`, iHS and nSL also stop once all haplotypes (unphased:
+  all individuals, heterozygotes included) are distinct** (Andrea, 8
+  December 2026), as v3.1.0 does (`totgc == numHaps` in `ihs.cpp`; XP and
+  iHH12 have no such stop). Without `alt` this stop never acts first (EHH
+  is then 0, below any cutoff); with `alt` EHH never falls below 1 / m, so
+  for a class of fewer than 1 / cutoff members it is what ends the
+  extension. Unphased `alt` on the example data with 300 monomorphic loci:
+  iHS 3,175 / 3,175 and nSL 3,283 / 3,283 identical (were 0 / 2,016);
+  phased `alt` unchanged (3,333 and 5,374 identical).
+
+With these changes tidygensel reproduces v3.1.0 at every locus where EHH is
+defined, for every statistic (example data, default parameters; also with
+`--alt` for phased statistics, `--keep-low-freq`, gaps longer than the gap
+scale and `--max-gap`, and XP from phased or unphased VCF input):
+`data-raw/selscan/compare_versions.R`, `tests/testthat/test-selscan.R`.
+The one remaining difference: the unphased cores with fewer than 2
+homozygous individuals of a class (section 10; v3.1.0 scores 3,346 such iHS
+cores of the example), where EHH is undefined.
+
+The table and notes below are the comparison with v2.0.0 and v3.0.1 made
+in November 2026, before these changes.
+
 The algorithm is neither selscan's (see 3); "version" here only means the
 rules: when integration stops, when a core is skipped, gap scaling. I
 implemented the selscan **v2.0** rules, which match the published
@@ -321,9 +370,10 @@ keys could collide when converted to character.
 
 ## 7. iHH12 and the selscan manual
 
-- iHH12 stops when EHH1 (the homozygosity of all haplotypes) decays below
-  the cutoff, as in both v2 and v3 code; the manual says EHH12, which
-  neither version does. Matches v3 exactly; v2.0.0 reports only the
+- iHH12 now stops when EHH12 decays below the cutoff, as the manual says
+  and as selscan v3.1.0 does (section 2, update of 7 December 2026). v2.0
+  to v3.0.1 stopped on EHH1 (the homozygosity of all haplotypes), and
+  v3.0.1 applied the gap scale twice to iHH12; v2.0.0 reports only the
   upstream half (reset bug, fixed in v2.0.3).
 - The manual says XP-nSL has no cutoff, but both versions' code applies the
   pooled EHH cutoff (tidygensel follows the code, and matches both).

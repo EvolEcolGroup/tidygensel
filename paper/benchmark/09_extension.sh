@@ -62,8 +62,9 @@ run_point() {
   map=$(map_of "$ds")
   gmap=$(gensel_map_for "$ds")
 
-  # --- selscan21 and selscan3 ---
+  # --- the selscans of TOOLS (selscan3, and selscan21 if added) ---
   for tool in selscan21 selscan3; do
+    case " $TOOLS " in *" $tool "*) ;; *) continue ;; esac
     local bin ver
     if [ "$tool" = selscan21 ]; then bin=$SELSCAN21; else bin=$SELSCAN3; fi
     [ -x "$bin" ] || continue
@@ -74,8 +75,8 @@ run_point() {
       args+=(--ihs --cutoff "$P_CUTOFF" --max-extend "$me")
       if [ "$MAP_MODE" = physical ]; then args+=(--pmap); else args+=(--map "$map"); fi
     else
-      # Pass --cutoff 0 explicitly so selscan v3.0.1 does not apply its 0.05
-      # cutoff bug to phased nSL.
+      # Pass --cutoff 0 explicitly so that selscan v3.0.1, if run, does not
+      # apply its 0.05 cutoff bug to phased nSL (v3.1.0 has no nSL cutoff).
       args+=(--nsl --cutoff 0 --max-extend-nsl "$me")
     fi
     for rep in $(seq 1 "$EXT_REPS_SELSCAN"); do

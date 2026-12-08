@@ -345,6 +345,20 @@ cell it does not implement.
 
 ### 4.3 selscan v2.1 and v3.0.1
 
+**December 2026: only selscan v3.1.0 is run.** v3.1.0 (13 November 2026)
+fixed most of the differences between selscan and tidygensel, and
+tidygensel now follows its rules (`dev_notes/decisions.md` section 2), so
+it is both the timing comparison and the accuracy reference. The tool id
+`selscan3` now means v3.1.0 (`SELSCAN3_VERSION`, downloaded and unpacked
+by `01_download.sh selscan`); `selscan21` is no longer in the default
+`TOOLS`, and the IMPUTE-input accuracy runs (`selscan3_thap`) are off
+(`ACC_THAP=0`), since v3.1.0 gives the same results from VCF input.
+Expected accuracy (`07_compare_outputs.R`, checked on selscan's example
+data): identical values and loci for every statistic, except that v3.1.0
+also scores the unphased iHS and nSL cores with fewer than two homozygous
+individuals of a class, where EHH is undefined. The text below describes
+the earlier set-up.
+
 Identical command lines (`05_run_selscan.sh`): `--vcf` (and `--vcf-ref`),
 `--map` for iHS/iHH12/XP-EHH (or `--pmap`), `--cutoff 0.05 --maf 0.05
 --max-extend 1000000 --max-extend-nsl 100 --gap-scale 20000 --max-gap 200000

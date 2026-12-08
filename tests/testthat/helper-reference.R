@@ -64,6 +64,9 @@ ref_direction <- function(H, core, dir, pos, gpos, sets, start, freeze,
       I[j] <- I[j] + 0.5 * scale * d * (new_e + E[j])
       E[j] <- new_e
     }
+    # with alt, iHS and nSL also stop once all haplotypes (individuals) are
+    # distinct, where EHH is 1 / m > 0 (selscan v3.1.0)
+    if (isTRUE(p$stop_distinct) && max(grp) == nrow(H)) break
     ext <- if (p$stat == "nsl") abs(cur - core) else abs(pos[cur] - pos[core])
     if (ext >= me) break
   }
@@ -96,7 +99,8 @@ ref_single <- function(H, pos, gpos, phased, stat = "ihs", maf = 0.05,
   if (stat == "nsl") cutoff <- 0
   p <- list(
     stat = stat, cutoff = cutoff, max_extend = max_extend,
-    gap_scale = gap_scale, max_gap = max_gap, trunc_ok = trunc_ok, alt = alt
+    gap_scale = gap_scale, max_gap = max_gap, trunc_ok = trunc_ok, alt = alt,
+    stop_distinct = alt
   )
   freq_all <- if (phased) colMeans(H) else colMeans(H) / 2
   n_all <- nrow(H) * if (phased) 1 else 2
@@ -142,8 +146,12 @@ ref_single <- function(H, pos, gpos, phased, stat = "ihs", maf = 0.05,
     tot <- rep(0, length(sets))
     skip <- NULL
     for (dir in c(-1, 1)) {
+      # unphased nSL has no cutoff: the complementary curves keep the
+      # extension going until their own EHH is 0 (all individuals distinct;
+      # selscan v3)
+      stop_sets <- if (!phased && stat == "nsl") 1:4 else 1:2
       r <- ref_direction(Hk, ci, dir, pos_k, gpos_k, sets, start, freeze,
-        stop_sets = 1:2, p = p
+        stop_sets = stop_sets, p = p
       )
       if (is.character(r)) {
         skip <- r
@@ -174,11 +182,11 @@ ref_xp <- function(Ha, Hb, pos, gpos, phased, stat = "xpehh", cutoff = 0.05,
   )
   H <- rbind(Ha, Hb)
   in_a <- rep(c(TRUE, FALSE), c(nrow(Ha), nrow(Hb)))
-  # all loci build haplotypes; cores are the loci that segregate in the
-  # pooled sample
-  keep <- seq_len(ncol(H))
-  Hk <- H
-  is_core <- apply(H, 2, function(x) length(unique(x)) > 1)
+  # the loci that segregate in the pooled sample build haplotypes, and are
+  # the cores (selscan v3.1.0)
+  keep <- which(apply(H, 2, function(x) length(unique(x)) > 1))
+  Hk <- H[, keep, drop = FALSE]
+  is_core <- rep(TRUE, length(keep))
   vals <- matrix(NA_real_, ncol(H), 2)
   status <- rep("not_core", ncol(H))
   sets <- list(in_a, !in_a, rep(TRUE, nrow(H)))

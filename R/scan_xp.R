@@ -22,9 +22,11 @@
 #' scores can therefore differ slightly from selscan's (by up to 0.008 on
 #' selscan's example data). Distances, gaps and truncation are handled as for [loci_ihs()]
 #' (iHS for XP-EHH, nSL for XP-nSL, where each locus counts as a distance of
-#' 1). All loci are used to build haplotypes (there is no filter on allele
-#' frequency, as in selscan), and all loci that segregate in the two
-#' populations pooled together are used as cores. Loci can not have missing
+#' 1). The loci that segregate in the two populations pooled together are
+#' used to build haplotypes and as cores (there is no filter on allele
+#' frequency). Loci that are monomorphic in the pooled sample are not used,
+#' as in selscan v3.1.0: they split no haplotypes, but would count in the
+#' distance of XP-nSL and change the gap scaling. Loci can not have missing
 #' genotypes. With unphased data, a population of a single individual has a
 #' single multilocus genotype, whose EHH (a fraction of pairs) is undefined:
 #' all cores then have status "too_few" (unless `alt = TRUE`).
@@ -179,10 +181,10 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   n_valid <- counts$n_valid[, count_cols, drop = FALSE]
   rm(counts)
   freq <- list(n_alt[, 1] / n_valid[, 1], n_alt[, 2] / n_valid[, 2])
-  # as in selscan, all loci are used to build haplotypes (loci that are
-  # monomorphic in the pooled sample do not split haplotypes, but they
-  # change the trapezoids of the integral), but only loci that segregate in
-  # the pooled sample are cores: ehh::locus_role(), in src/ehh_results.cpp
+  # as in selscan v3.1.0, the loci that segregate in the pooled sample build
+  # haplotypes and are the cores (monomorphic loci split no haplotypes, but
+  # would count in XP-nSL's distance and change the gap scaling):
+  # ehh::locus_role(), in src/ehh_results.cpp
   role <- ehh_loci_cpp(stat, n_alt, n_valid,
     cols = 1:2, maf = 0,
     keep_low_freq = FALSE
