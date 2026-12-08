@@ -19,14 +19,8 @@ knitr::opts_chunk$set(
 )
 ```
 
-::: {.alert .alert-warning}
-**Partial results.** This article is built from the summary files of the
-December 2026 benchmark run on our desktop (`benchmark_results/`, next to
-this file). The whole-chromosome datasets `chr1`, `chr6` and `chr10` and
-the neutral genome `sim_neutral` are still to run; their rows will be
-added when they finish, together with the extension experiment on
-`chr19_small`.
-:::
+This article is built from the summary files of the December 2026
+benchmark run on our desktop (`benchmark_results/`, next to this file).
 
 This article compares the speed, memory and results of `tidygensel`, of
 `gensel` (its command-line front end, which shares the same C++ code), and
