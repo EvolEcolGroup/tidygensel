@@ -114,9 +114,13 @@ run_one_full_dataset() {
   local ds=$1 kind=$2
   export PROFILE=full DATASETS="$ds"
   if [ "$kind" = real ]; then
-    bash "$BENCH/01_download.sh" vcf
-    bash "$BENCH/02_filter.sh" "$ds"
-    BENCH_DATASETS="$ds" Rscript "$BENCH/03_genetic_map.R" --all
+    # stop the phase if the input is not there (the steps below would fail
+    # one by one, and the clean-up at the end would delete the VCFs)
+    bash "$BENCH/01_download.sh" vcf || return 1
+    bash "$BENCH/02_filter.sh" "$ds" || return 1
+    FILT_DIR="$WORK/filtered" RAW_DIR="$WORK/raw" GMAP_SOURCE=beagle \
+      BENCH_DATASETS="$ds" Rscript "$BENCH/03_genetic_map.R" --all || return 1
+    [ -s "$WORK/filtered/$ds.map" ] || { echo "no map for $ds"; return 1; }
   else
     local args=""
     case "$ds" in
