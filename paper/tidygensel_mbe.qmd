@@ -1006,11 +1006,7 @@ haplotypes, which decays before EHH12, reached the cutoff; they therefore
 scored 85 more cores whose EHH12 extends to the chromosome end. v2.0.0
 also reports only the upstream half of iHH12, and integrates the
 complementary curves of unphased iHS with a unit distance instead of the
-genetic distance (both fixed in v2.0.3).
-
-[**TODO:** gensel is to be updated to the tidygensel commit that follows
-v3.1.0 (dev_notes/decisions.md, section 2), and its comparison with
-tidygensel repeated.]{.todo} gensel gave the same results as tidygensel in
+genetic distance (both fixed in v2.0.3). gensel gave the same results as tidygensel in
 all the comparisons of @sec-validation: the same statuses at every locus,
 and the same values to the ten significant digits that gensel writes. All
 the comparisons with selscan therefore hold for gensel as well.
@@ -1071,16 +1067,9 @@ lists them with the choice made in tidygensel and gensel. Most of the
 differences between v2.0 and v3.0.1 appear to be side effects of the
 rewrite of selscan for version 2.1, which was checked against v2.0 by
 correlation [@rahman2025]. v3.1.0 resolved them, in each case as the
-published definitions [@rahman2026] and tidygensel do, and also changed
-three rules that tidygensel had taken from the code of the earlier
-versions, to follow their definitions: iHH12 stops when EHH12 decays
-[@torres2018], the loci that are monomorphic in the pooled sample are not
-used for XP statistics, and the complementary curves of unphased nSL are
-integrated until all individuals are distinct. tidygensel and gensel now
-follow v3.1.0 on these three rules too, and on its stop of iHS and nSL
-with `--alt` once all haplotypes are distinct. [**TODO:** consider
-reporting the remaining difference to the selscan developers: the cores
-where EHH is undefined.]{.todo}
+published definitions [@rahman2026] and tidygensel and gensel follow these conventions.
+They also match selcan v3.1.0 in its stop of iHS and nSL
+with `--alt` once all haplotypes are distinct.
 
 | Behaviour | selscan v2.0 | selscan v3.0.1 | selscan v3.1.0 | tidygensel and gensel |
 |:--|:--|:--|:--|:--|
@@ -1408,10 +1397,9 @@ per-population curves—such as the site-specific EHH used by Rsb [@tang2007]—
 one sweep. Other statistics derived from EHH, such as windowed haplotype
 statistics, could likewise reuse the stack pass. Support for missing data
 and for haploid samples, and normalisation against neutral simulations, as
-in selscan's `norm` [@rahman2026], are planned. The analyses that only
+in selscan's `norm` [@rahman2026], are obvious future expansions. The analyses that only
 tidygensel offers, EHH decay around a focal locus and windows enriched in
-extreme scores, could be added to gensel. [**TODO:** decide which future
-directions to mention.]{.todo}
+extreme scores, could be added to gensel.
 
 # Data and code availability {.unnumbered}
 
@@ -1433,14 +1421,19 @@ Project data are available from <https://www.internationalgenome.org>.
 
 # Acknowledgements {.unnumbered}
 
-The definitions, defaults and conventions of the statistics in tidygensel
+Claude Opus was used to implement the algorithms in C++ and R, and to validate the results, as
+well as to verify the mathematical derivations and formalise some of their steps.
+Claude Opus and Gemini Neon were used to edit the manuscript by collating the
+results of the benchmarks and to generate the figures, as well as to improve grammar
+and clarity. The definitions, defaults and conventions of the statistics in tidygensel
 and gensel follow selscan, and we are grateful to its authors, Zachary A. Szpiech,
 Ryan D. Hernandez, Amatur Rahman and T. Quinn Smith, for making it, its
 documentation and its example data freely available; the description of
 selscan 3 by @rahman2026 was the reference for the definitions, and the
 selscan example data were used for validation. The VCF reader of gensel is
-adapted from the VCF parser of tidypopgen. [**TODO:** funding, computing
-resources, and other acknowledgements.]{.todo}
+adapted from the VCF parser of tidypopgen (for which AM is the maintainer).
+AM is supported by UK Research and Innovation (grant no. UKRI6329).
+
 
 # References {.unnumbered}
 
