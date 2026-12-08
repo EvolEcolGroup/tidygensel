@@ -179,6 +179,22 @@ struct PairCurve {
     }
     return T_INF;
   }
+
+  // first offset t >= 1 at which no pairs are left, i.e. all the
+  // haplotypes of the curve are distinct (T_INF if never within the
+  // recorded change points). Used with alt, whose EHH is then 1 / m > 0
+  int first_distinct() const {
+    double P = P0;
+    size_t j = 0;
+    while (j < tc.size() && tc[j] <= 1) P -= wc[j++];
+    if (P < 0.5) return 1;
+    while (j < tc.size()) {
+      int t = tc[j];
+      P -= wc[j++];
+      if (P < 0.5) return t;
+    }
+    return T_INF;
+  }
 };
 
 /******************************************************************************/
@@ -961,7 +977,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     // blocks 0 and 2 first get the events up to the larger guess, and every
     // block finally has the events up to min(T_star, t_cap).
     int start[3] = {0, m[0], m[0] + m[1]};
-    int cap[3];
+    int cap[3] = {-1, -1, -1}; // -1: block not built yet
     auto build = [&](int b, int c) {
       cap[b] = c;
       acc.ensure(c);
@@ -1007,6 +1023,27 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
         T_h = cv[1].first_decay(cutoff, 1.0);
       }
       T_star = std::max(T_star, T_h);
+    }
+    if (p.alt) {
+      // with alt, EHH never falls below 1 / m, and selscan v3.1.0 also stops
+      // the extension once all haplotypes (unphased: all individuals,
+      // heterozygotes included) are distinct. The alleles (genotypes) are
+      // distinct at the core, so that is the latest offset at which the
+      // members of each block are all distinct; it matters only if earlier
+      // than T_star
+      int lim = std::min(T_star, t_cap);
+      int T_u = 0;
+      for (int b = 0; b < (p.phased ? 2 : 3); b++) {
+        if (m[b] < 2) continue;
+        if (cap[b] < lim) build(b, lim);
+        int z = cv[b].first_distinct();
+        if (z == T_INF) {
+          T_u = T_INF;
+          break;
+        }
+        T_u = std::max(T_u, z);
+      }
+      T_star = std::min(T_star, std::max(T_u, 1));
     }
     if (!p.phased) {
       // min(T_star, t_cap) is T_fin, below
