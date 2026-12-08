@@ -104,6 +104,9 @@ format:
 #| label: setup
 source("R/fig_schematic.R")
 source("R/fig_placeholders.R")
+source("R/bench_results.R")
+bench_cells_all <- bench_cells(bench_read("timings.tsv"))
+bench_sites <- bench_read("sites.tsv")
 ```
 
 ::: {.content-visible unless-format="html"}
@@ -869,17 +872,12 @@ chunks.
 
 ## Benchmarks {#sec-bench-methods}
 
-[**TODO:** this section describes the planned design of the formal benchmark
-(paper/benchmark/); fill in the results when it has been run. selscan
-v3.1.0, released on 13 November 2026, reports VCF loading 13 to 24 times
-faster, iHS 3 to 5 times faster and nSL about 7 times faster than v3.0.x:
-add it to the benchmark, or the speed-ups will be measured against a
-superseded version. It is now also the accuracy reference: tidygensel
-follows its rules (@sec-res-valid), so the benchmark's accuracy checks
-should compare with v3.1.0 rather than v3.0.1 on `--thap` input, and use
-the tidygensel commit that follows v3.1.0.]{.todo} The
+The
 benchmark replicates the design of @rahman2025 and compares tidygensel and
-gensel with selscan v2.1.1 (the version of @rahman2025) and v3.0.1: phased
+gensel with selscan v3.1.0, the version whose rules they follow
+(@sec-res-valid), which is reported to load VCF files 13 to 24 times
+faster than v3.0.x and to compute iHS 3 to 5 times and nSL about 7 times
+faster: phased
 iHS on chromosomes 19, 10, 6 and 1 of the 1000 Genomes Project
 [@auton2015; @lowygallego2019; @byrskabishop2022], pooling all samples to
 create large samples as in @rahman2025; XP-EHH and XP-nSL between CEU and
@@ -887,9 +885,14 @@ CHB on chromosome 1, without filtering on allele frequency; neutral and
 sweep simulations with msprime [@kelleher2016; @baumdicker2022]; and the
 scaling of run time and memory with sample size (10,000 to 500,000
 haplotypes). The other statistics, and the unphased statistics, are run on
-the same data. Each analysis is run with 1 and 16 threads, recording
-wall-clock time and peak resident memory, and each is repeated, the first
-repeat being discarded as a warm-up.
+the same data. tidygensel and gensel run every analysis with 1 and 16
+threads. selscan runs every analysis with 16 threads, and with 1 thread on
+chromosome 19 and the small windows below: on the larger datasets a
+single-threaded selscan run takes from hours to more than half a day, and
+the comparison at one thread is made on chromosome 19. We record
+wall-clock time and peak allocated memory; each analysis is repeated (once
+for selscan on the large datasets), and when there are three repeats the
+first is discarded as a warm-up.
 
 The two front ends are timed differently on purpose. gensel reads the same
 VCF files as selscan, and parses them on every run as selscan does, so its
@@ -909,9 +912,13 @@ windows of the real data: 5 Mb of chromosome 19 with all 3,202 individuals,
 and 50 Mb of chromosome 1 for CEU against CHB, the wider window compensating
 for the sixteen-fold smaller sample. This places the six relative to one
 another at a cost of hours rather than node-weeks, and we compare only the
-fast programs on the full-size data. [**TODO:** hardware, compiler and flags
-(tidygensel built with default optimisation, not a debug build; gensel's
-release build).]{.todo}
+fast programs on the full-size data. All runs were made on one
+otherwise idle desktop computer (Intel Core i9-13900, 8 performance and 16
+efficiency cores, 125 GB of memory, Ubuntu 24.04, GCC 13.3, R 4.5.2), with
+single-threaded runs pinned to one performance core and 16-thread runs to
+cores 0 to 15. tidygensel was installed with R's default optimisation
+(`-O2`), gensel was built in CMake's release mode (`-O2`), and selscan is
+its release binary.
 
 # Results
 
@@ -1123,51 +1130,93 @@ prelim <- data.frame(
 knitr::kable(prelim, align = "llrrrr")
 ```
 
-[**TODO:** formal benchmark. The planned tables and figures follow, with the
-structure of @rahman2025; all values are to be filled from
-paper/benchmark/.]{.todo}
+```{r}
+#| label: tbl-bench-ihs
+#| tbl-cap: "Time and allocated memory for phased iHS, with the datasets of @rahman2025: scan time / total time, peak allocated memory. Scan time leaves out reading the input: selscan's and gensel's parsing of the VCF file, and tidygensel's loading of the `gen_tibble`, whose one-off import is in @tbl-bench-build. Not run: selscan with one thread on the large datasets (see text)."
+bench_table(bench_cells_all, data.frame(
+  label = c("chr19", "chr10", "chr6", "chr1", "msprime, sweep",
+    "msprime, neutral"),
+  dataset = c("chr19", "chr10", "chr6", "chr1", "sim_sweep", "sim_neutral"),
+  stat = "ihs", phasing = "phased"
+)) |>
+  knitr::kable(align = "lrlll")
+```
 
-| Dataset | Haplotypes | Sites (MAF $\ge$ 0.05) | Threads | tidygensel (scan / total, mem) | gensel (scan / total, mem) | selscan v2.1.1 (scan / total, mem) | selscan v3.0.1 (scan / total, mem) |
-|:--|--:|--:|--:|--:|--:|--:|--:|
-| 1000 Genomes chr19 | 6,404 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| 1000 Genomes chr10 | 5,008 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| 1000 Genomes chr6 | 6,404 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| 1000 Genomes chr1 | 5,008 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| msprime, sweep | 20,000 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| msprime, neutral | 10,000 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
+```{r}
+#| label: tbl-bench-other
+#| tbl-cap: "Time and allocated memory for the other statistics (as in @tbl-bench-ihs). XP statistics: CEU (198 haplotypes) against CHB (206) on chromosome 1, at all segregating sites."
+bench_table(bench_cells_all, data.frame(
+  label = c("XP-EHH, chr1", "XP-nSL, chr1", "nSL, chr1", "iHH12, chr1",
+    "unphased iHS, chr19", "unphased nSL, chr19"),
+  dataset = c("xp_chr1", "xp_chr1", "chr1", "chr1", "chr19", "chr19"),
+  stat = c("xpehh", "xpnsl", "nsl", "ihh12", "ihs", "nsl"),
+  phasing = c("phased", "phased", "phased", "phased", "unphased",
+    "unphased")
+)) |>
+  knitr::kable(align = "lrlll")
+```
 
-: [PLACEHOLDER] Time (scan / total) and allocated memory for phased iHS across tidygensel, gensel, selscan v2.1.1 and selscan v3.0.1, with the datasets of @rahman2025 (their Table 1, which lists 6,404 and 5,008 haplotypes for the two releases of the 1000 Genomes data used). Import times into tidypopgen and the six-tool small-window comparison (including rehh and hapbin) will be reported alongside. {#tbl-bench-ihs tbl-colwidths="[16,8,10,7,15,15,15,14]"}
+```{r}
+#| label: tbl-bench-small
+#| tbl-cap: "Total time of the six programs on the small windows (phased iHS on 5 Mb of chromosome 19 with all 3,202 individuals; phased XP-EHH on 50 Mb of chromosome 1, CEU against CHB), with 1 and 16 threads."
+small <- bench_cells_all
+if (!is.null(small)) {
+  small <- small |>
+    dplyr::filter(
+      (dataset == "chr19_small" & stat == "ihs") |
+        (dataset == "xp_chr1_small" & stat == "xpehh"),
+      phasing == "phased",
+      tool %in% c("tidygensel", "gensel", "selscan3", "rehh", "hapbin")
+    ) |>
+    dplyr::mutate(
+      Program = dplyr::recode(tool,
+        selscan3 = "selscan v3.1.0", rehh = paste("rehh", version),
+        hapbin = paste("hapbin", version)
+      ),
+      Analysis = dplyr::if_else(dataset == "chr19_small",
+        "iHS, chr19 window", "XP-EHH, chr1 window"
+      ),
+      time = bench_time(total_s)
+    ) |>
+    dplyr::select(Analysis, Program, threads, time) |>
+    tidyr::pivot_wider(names_from = threads, values_from = time,
+      names_prefix = "threads: ") |>
+    dplyr::arrange(Analysis, Program)
+  knitr::kable(small)
+}
+```
 
-| Analysis | Threads | tidygensel (scan / total, mem) | gensel (scan / total, mem) | selscan v2.1.1 (scan / total, mem) | selscan v3.0.1 (scan / total, mem) |
-|:--|--:|--:|--:|--:|--:|
-| XP-EHH, CEU (198) vs CHB (206), chr1, all sites | 1 / 16 | TBD | TBD | TBD | TBD |
-| XP-nSL, CEU vs CHB, chr1, all sites | 1 / 16 | TBD | TBD | TBD | TBD |
-| nSL, chr1 | 1 / 16 | TBD | TBD | TBD | TBD |
-| iHH12, chr1 | 1 / 16 | TBD | TBD | TBD | TBD |
-| unphased iHS, chr19 | 1 / 16 | TBD | TBD | TBD | TBD |
-
-: [PLACEHOLDER] Time and allocated memory for the other statistics across tidygensel, gensel, selscan v2.1.1 and selscan v3.0.1. {#tbl-bench-other tbl-colwidths="[28,8,16,16,16,16]"}
+```{r}
+#| label: tbl-bench-build
+#| tbl-cap: "Import of the VCF files into tidypopgen (`gen_tibble`), once per dataset: time and peak allocated memory."
+build <- bench_read("timings.tsv")
+if (!is.null(build)) {
+  build |>
+    dplyr::filter(tool == "tidygensel", stat == "build", status == "ok") |>
+    dplyr::group_by(Dataset = dataset) |>
+    dplyr::summarise(
+      Time = bench_time(min(wall_s)),
+      `Memory (GB)` = sprintf("%.2f", min(anon_kb) / 1024^2),
+      .groups = "drop"
+    ) |>
+    knitr::kable()
+}
+```
 
 ```{r}
 #| label: fig-scaling
-#| fig-cap: "[PLACEHOLDER] Scaling of run time (A) and peak allocated memory (B) with the number of haplotypes (msprime neutral simulations, 10,000 to 500,000 haplotypes, about 12,000 loci after filtering on allele frequency), for tidygensel, gensel, selscan v2.1.1 and selscan v3.0.1 with 1 and 16 threads, as in Fig. 3 of @rahman2025."
+#| fig-cap: "Scaling of total time (A) and peak allocated memory (B) with the number of haplotypes (msprime simulations, 10,000 to 500,000 haplotypes, about 12,000 loci after filtering on allele frequency; phased iHS), for tidygensel, gensel and selscan v3.1.0, with 1 and 16 threads, as in Fig. 3 of @rahman2025."
 #| fig-width: 6.5
 #| fig-height: 2.6
-placeholder_fig("Figure: scaling with sample size",
-  c("Time and allocated memory vs number of haplotypes (log scale),",
-    "tidygensel, gensel, selscan v2.1.1 and v3.0.1, 1 and 16 threads.",
-    "Source: paper/benchmark/ (to be generated)."))
+fig_bench_scaling(bench_cells_all, bench_sites)
 ```
 
 ```{r}
 #| label: fig-extension
-#| fig-cap: "[PLACEHOLDER] Run time per core as a function of the mean number of loci crossed by the extension ($\\bar T$), varied through the maximum extension (or marker density) on one dataset. The cost of extension-based scans is expected to grow linearly with $\\bar T$, and that of tidygensel to stay nearly constant (@sec-complexity)."
+#| fig-cap: "Scan time per scored core (one thread) against the mean number of loci crossed by the extension ($\\bar T$), varied through the maximum extension: (A) phased nSL on 5 Mb of chromosome 19, maximum extension 10 to 1,000 loci; (B) phased iHS on the simulated sweep, 50 kb to 5 Mb (tidygensel and gensel only; selscan takes hours per point there at one thread). The cost of extension-based scans grows with $\\bar T$, and that of tidygensel hardly at all (@sec-complexity)."
 #| fig-width: 6.5
 #| fig-height: 2.6
-placeholder_fig("Figure: cost vs extent of EHH",
-  c("Time per core vs mean extension (loci), tidygensel vs selscan v3.0.1.",
-    "This experiment tests the central claim of the paper.",
-    "Source: paper/benchmark/ (to be designed and generated)."))
+fig_bench_extension()
 ```
 
 # Discussion
