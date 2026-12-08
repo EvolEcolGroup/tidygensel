@@ -1134,9 +1134,9 @@ hapbin were `r bn$small_min` to `r bn$small_max` times slower than
 tidygensel with one thread (@tbl-bench-small). tidygensel and gensel used
 more memory than selscan for single-population statistics (up to
 `r bn$mem_tg` GB against `r bn$mem_ss` GB on chromosome 19, whatever the
-number of threads), and less for the cross-population statistics. [**TODO:** the whole chromosomes 1, 6 and 10, the neutral
-simulation and the samples of 100,000 and 500,000 haplotypes are still
-running; revise this paragraph when they are in.]{.todo}
+number of threads), and less for the cross-population statistics. [**TODO:** the whole chromosomes 1, 6 and 10 and the neutral
+simulation are still to run; revise this paragraph when they are
+in.]{.todo}
 
 [**PRELIMINARY.** The timings in @tbl-prelim were measured with one thread
 during development (machines not recorded), and are not the formal benchmark;
