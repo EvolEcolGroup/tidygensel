@@ -431,6 +431,52 @@ if (!is.null(mean_extension)) {
 }
 ```
 
+To test this directly, we varied the maximum extension, and so the mean
+extension $\bar T$, on one dataset at one thread: phased nSL on
+`chr19_small` (10 to 1,000 loci, every tool) and phased iHS on `sim_sweep`
+(50 kb to 5 Mb, tidygensel and gensel only, since selscan takes hours per
+point there at one thread). The time per scored core of an extension-based
+scan should grow linearly with $\bar T$, and that of tidygensel hardly at
+all.
+
+```{r extension-experiment, fig.height = 3.5}
+ext_timings <- read_results("extension_timings.tsv")
+ext_tbar <- read_results("extension_tbar.tsv")
+if (!is.null(ext_timings) && !is.null(ext_tbar)) {
+  ext <- ext_timings |>
+    dplyr::filter(status == "ok") |>
+    dplyr::mutate(scan_s = dplyr::if_else(
+      startsWith(tool, "selscan"), inner_s - load_s, inner_s
+    )) |>
+    dplyr::group_by(experiment, tool, version, dataset, stat, max_extend) |>
+    dplyr::summarise(scan_s = min(scan_s), .groups = "drop") |>
+    dplyr::inner_join(
+      dplyr::select(
+        ext_tbar, dataset, stat, max_extend, n_cores_scored, mean_T_per_dir
+      ),
+      by = c("dataset", "stat", "max_extend")
+    ) |>
+    dplyr::mutate(
+      label = tool_label(tool, version),
+      us_per_core = 1e6 * scan_s / n_cores_scored
+    )
+  ggplot(ext, aes(mean_T_per_dir, us_per_core, colour = label)) +
+    geom_line() +
+    geom_point() +
+    scale_x_log10() +
+    scale_y_log10() +
+    facet_wrap(~experiment, scales = "free") +
+    labs(
+      x = "mean extension per direction (loci, log scale)",
+      y = "scan time per scored core (µs, log scale)", colour = NULL
+    ) +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+} else {
+  pending("the extension experiment")
+}
+```
+
 ## Reproducing the benchmark
 
 The scripts are in `paper/benchmark/` of the
