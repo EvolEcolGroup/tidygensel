@@ -329,8 +329,11 @@ $1/\binom{M}{2}$, since the two pooled haplotypes always form a pair). nSL
 (phased and unphased) has no cutoff: the integration of each curve,
 including the complementary curves of unphased nSL, stops when all its
 haplotypes are distinct, and the extension when all the haplotypes of the
-sample are, or at the maximum extension (always the latter with the
-alternative definition, for which $\mathrm{EHH} \ge 1/m > 0$). Unphased
+sample are, or at the maximum extension. With the alternative definition,
+EHH never falls below $1/m > 0$, so iHS and nSL (not the XP statistics or
+iHH12) also stop the extension as soon as all the haplotypes of the sample
+(for unphased data, all the individuals) are distinct, as selscan v3.1.0
+does. Unphased
 iHS and nSL cores where the frequency of heterozygotes exceeds one minus the
 minimum minor allele frequency are not scored. Nor is a core whose extension,
 in either direction, would cross an interval between loci longer than a
@@ -922,8 +925,8 @@ held for phased iHS (4,782 loci), nSL (5,374), XP-EHH and XP-nSL (12,737),
 and iHH12 (5,392 and 4,576 loci in the two samples), and for unphased
 XP-EHH and XP-nSL (12,831 loci). It also held on the variants of the data
 described in @sec-validation: with intervals longer than the gap scale and
-the maximum gap, with the alternative definition of EHH for the phased
-statistics, with `--keep-low-freq`, with loci at a frequency equal to
+the maximum gap, with the alternative definition of EHH (phased and
+unphased), with `--keep-low-freq`, with loci at a frequency equal to
 `--maf`, and for XP statistics read from phased and unphased VCF files.
 
 The only cores where the two programs differ are those where EHH is
@@ -932,11 +935,9 @@ cores have fewer than two individuals homozygous for one of the alleles:
 tidygensel does not score them (@sec-rules), and scored 2,200 iHS and 2,161
 nSL cores, at which it matched v3.1.0 exactly. v3.1.0 scores 3,346 and
 3,248 more, all of them cores with none or a single homozygous individual
-in a class. One difference with v3.1.0 remains outside the defaults: with
-the alternative definition of EHH, its unphased statistics also stop the
-extension when all individuals are distinct, after which EHH stays at
-$1/m$, whereas tidygensel integrates it up to the cutoff or the maximum
-extension.
+in a class (with `--alt`, which defines EHH for a single homozygous
+individual, tidygensel scored 3,175 unphased iHS and 3,283 nSL cores, all
+identical to v3.1.0).
 
 The earlier versions differ from v3.1.0, and from tidygensel, where v3.1.0
 changed selscan's rules (@tbl-differences). Phased iHS matched v3.0.1 at
@@ -1030,9 +1031,10 @@ versions, to follow their definitions: iHH12 stops when EHH12 decays
 [@torres2018], the loci that are monomorphic in the pooled sample are not
 used for XP statistics, and the complementary curves of unphased nSL are
 integrated until all individuals are distinct. tidygensel and gensel now
-follow v3.1.0 on these three rules too. [**TODO:** consider reporting the
-remaining differences to the selscan developers: the cores where EHH is
-undefined, and the unphased statistics with `--alt`.]{.todo}
+follow v3.1.0 on these three rules too, and on its stop of iHS and nSL
+with `--alt` once all haplotypes are distinct. [**TODO:** consider
+reporting the remaining difference to the selscan developers: the cores
+where EHH is undefined.]{.todo}
 
 | Behaviour | selscan v2.0 | selscan v3.0.1 | selscan v3.1.0 | tidygensel and gensel |
 |:--|:--|:--|:--|:--|
@@ -1041,7 +1043,7 @@ undefined, and the unphased statistics with `--alt`.]{.todo}
 | Complementary curves of unphased nSL | stop when both homozygous classes are all distinct | integrated until all individuals are distinct | as v3.0.1 | as v3.0.1 |
 | `--max-gap` for phased iHS and nSL | applied | not applied | applied | applied |
 | `--alt` normalisation of iHS | $m^2$ | $\binom{m}{2}+m$ ($m^2$ for XP-EHH) | $m^2$ | $m^2$ |
-| `--alt`, unphased: extension stops when all individuals are distinct | not compared | not compared | yes | no |
+| `--alt`, iHS and nSL: extension stops when all haplotypes (unphased: individuals) are distinct | not compared | not compared | yes | yes |
 | EHH decaying at the last locus of a chromosome | scored | skipped (chromosome end checked before the cutoff) | scored | scored |
 | Loci whose minor allele frequency equals `--maf` | removed | kept | kept | kept |
 | Phased cores with minor allele count 1 | scored | skipped | skipped | not scored: EHH undefined (scored with `--alt`) |
