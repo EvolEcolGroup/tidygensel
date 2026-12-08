@@ -12,7 +12,8 @@ as in selscan 2.0).
 
 The statistics follow the definitions and conventions of
 [selscan](https://github.com/szpiech/selscan) (Szpiech & Hernandez 2014;
-Szpiech 2024; Rahman, Smith & Szpiech 2026), and reproduce its results
+Szpiech 2024; Rahman, Smith & Szpiech 2026), and reproduce the results of
+its current version, v3.1.0, wherever EHH is defined
 (see [Validation](#validation)), but are computed differently: each
 chromosome is swept once in each direction with a positional
 Burrows-Wheeler transform, reading the genotypes straight from the file
@@ -24,22 +25,15 @@ core.
 
 ```r
 # install.packages("remotes")
-remotes::install_github("EvolEcolGroup/tidypopgen@speed_to_merge")
+remotes::install_github("EvolEcolGroup/tidypopgen@dev")
 remotes::install_github("EvolEcolGroup/tidygensel")
 ```
 
 ## Documentation
 
-The website of tidygensel (its help pages and articles) is built by GitHub
-Actions from the branch `main`. While the repository is private, the website
-is not published on GitHub Pages: read it with
-[privatesite](https://github.com/EvolEcolGroup/privatesite), which uses the
-same GitHub token as the installation of tidygensel:
-
-``` r
-pak::pak("EvolEcolGroup/privatesite")
-privatesite::browse_site("EvolEcolGroup/tidygensel")
-```
+The help pages and the articles (see [Vignettes](#vignettes)) are on the
+[website](https://evolecolgroup.github.io/tidygensel/), built from the
+branch `main`.
 
 ## Phased data
 
@@ -89,21 +83,17 @@ unphased cores where EHH is undefined (below):
 
 | statistic | phased | unphased |
 |-----------|--------|----------|
-| iHS | 4782 / 4782 loci (also v3.0.1; v2.0.0 differs at 56 exact ties between EHH and the cutoff) | 2200 / 2200 loci (also v3.0.1) |
-| nSL | 5374 / 5374 loci (also v2.0.0) | 2161 / 2161 loci (also v3.0.1) |
+| iHS | 4782 / 4782 loci | 2200 / 2200 loci |
+| nSL | 5374 / 5374 loci | 2161 / 2161 loci |
 | XP-EHH | 12737 / 12737 loci | 12831 / 12831 loci |
 | XP-nSL | 12737 / 12737 loci | 12831 / 12831 loci |
 | iHH12 | 5392 / 5392 loci | (not defined) |
 
-The same holds with `alt = TRUE` (phased), `keep_low_freq = TRUE`, gaps
-longer than `gap_scale` and `max_gap`, and for XP statistics from VCF
-input. Earlier versions of selscan differ from v3.1.0, and from
-`tidygensel`, where v3.1.0 changed their rules: v3.0.1 applied the EHH
-cutoff to phased nSL, ignored `max_gap` for phased iHS and nSL, and skipped
-most unphased XP cores; v2.0.0 and v3.0.1 used the loci that are
-monomorphic in the pooled sample to build XP haplotypes, and stopped iHH12
-when the EHH of all haplotypes, rather than EHH12, reached the cutoff; v2.0.0
-stopped the complementary curves of unphased nSL with the homozygous ones.
+The same holds with `alt = TRUE` (phased and unphased),
+`keep_low_freq = TRUE`, gaps longer than `gap_scale` and `max_gap`, and for
+XP statistics from VCF input. Earlier versions of selscan (v2.0 to v3.0.1) differ from v3.1.0
+where v3.1.0 changed their rules (`data-raw/selscan/compare_versions.R`
+compares them; the differences are listed in `dev_notes/decisions.md`).
 Unlike selscan, `tidygensel` does not score a core where fewer than 2
 haplotypes (phased data), or fewer than 2 individuals homozygous for an
 allele (unphased data), carry the derived or the ancestral allele (status
@@ -111,10 +101,9 @@ allele (unphased data), carry the derived or the ancestral allele (status
 than 2 (selscan sets EHH to 1 at the core). With the default `maf = 0.05`
 this only affects phased data with at most 20 haplotypes, but many
 unphased cores in small samples: 3346 unphased iHS cores of the example (25
-individuals) are scored by selscan v3.1.0 but not by `tidygensel`. These differences between selscan versions, and
-the choices made, are discussed in `dev_notes/decisions.md`. In addition, a
-slow but transparent, independent R implementation of selscan's rules (in the
-tests) agrees with `tidygensel` to 1e-10 over a range of parameters.
+individuals) are scored by selscan v3.1.0 but not by `tidygensel`. In
+addition, a slow but transparent, independent R implementation of
+selscan's rules (in the tests) agrees with `tidygensel` to 1e-10 over a range of parameters.
 
 ## Acknowledgements
 
@@ -127,21 +116,14 @@ vignettes. The example data are the example data distributed with selscan
 
 ## Speed
 
-On a dataset of 2 populations of 500 diploid individuals (1000 haplotypes
-each) and 100,000 loci (one chromosome; seconds, laptop CPU; selscan times
-include reading its text input files, while `tidygensel` reads the file
-backed matrix of an existing `gen_tibble`):
-
-| analysis | tidygensel, 1 thread | selscan v3.0.1, 1 thread | tidygensel, 4 threads | selscan v3.0.1, 4 threads |
-|----------|-----------|-----------|-----------|-----------|
-| iHS | 1.1 | 159 | 0.44 | 59 |
-| nSL | 1.1 | 176 | 0.41 | 62 |
-| iHH12 | 2.3 | 32 | 1.0 | 14 |
-| XP-EHH | 8.2 | 195 | 4.2 | 76 |
-| XP-nSL | 7.0 | 185 | 3.5 | 75 |
-
-The scripts are in `benchmarks/`. A formal benchmark on the datasets of
-Rahman, Smith & Szpiech (2025) is planned.
+A scan costs time linear in the number of haplotypes and loci: on a whole
+human chromosome (chromosome 19, 3,202 individuals, 160,000 loci with minor
+allele frequency at least 0.05), `tidygensel` computes iHS in about two
+seconds with 16 threads, from a `gen_tibble` built once. A benchmark
+against selscan v3.1.0, gensel, rehh and hapbin, on the datasets of
+Rahman, Smith & Szpiech (2025) and on simulations of up to 500,000
+haplotypes, is in `paper/benchmark/` (its results will be in an article on
+the website).
 
 ## Vignettes
 
