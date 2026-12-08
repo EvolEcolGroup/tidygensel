@@ -66,7 +66,9 @@ skipped.}
 
 \item{alt}{if \code{TRUE}, homozygosity is computed as the sum of squared
 haplotype frequencies, rather than from pairs of haplotypes (selscan's
-\code{--alt}).}
+\code{--alt}). This never falls below 1 / m in a class of m haplotypes, so
+iHS and nSL then also stop extending once all haplotypes (individuals,
+for unphased data) are distinct, as selscan v3.1.0 does.}
 
 \item{map}{for iHS, either "genetic" (the default, using the \code{genetic_dist}
 column of the loci table) or "physical" (using the physical position in

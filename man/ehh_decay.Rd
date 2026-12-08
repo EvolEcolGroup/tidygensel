@@ -32,7 +32,9 @@ over which to compute EHH.}
 
 \item{alt}{if \code{TRUE}, homozygosity is computed as the sum of squared
 haplotype frequencies, rather than from pairs of haplotypes (selscan's
-\code{--alt}).}
+\code{--alt}). This never falls below 1 / m in a class of m haplotypes, so
+iHS and nSL then also stop extending once all haplotypes (individuals,
+for unphased data) are distinct, as selscan v3.1.0 does.}
 
 \item{phased}{\code{NULL} (the default) to use the phased statistics if the data
 are phased (see \code{\link[=is_phased]{is_phased()}}) and the unphased ones otherwise; \code{FALSE}
