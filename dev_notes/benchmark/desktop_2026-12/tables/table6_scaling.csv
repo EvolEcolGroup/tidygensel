@@ -1,0 +1,5 @@
+"dataset","stat","phasing","threads","selscan v3.1.0 total","selscan v3.1.0 scan","selscan v3.1.0 allocated GB","selscan v3.1.0 peak RSS GB","tidygensel 0.0.0.9001 total","tidygensel 0.0.0.9001 scan","tidygensel 0.0.0.9001 allocated GB","tidygensel 0.0.0.9001 peak RSS GB","gensel 0.1.0+core.ab64280327 total","gensel 0.1.0+core.ab64280327 scan","gensel 0.1.0+core.ab64280327 allocated GB","gensel 0.1.0+core.ab64280327 peak RSS GB"
+"scale_10k","ihs","phased",1,"-","-","-","-","1.11s","0.42s","0.13","0.33","2.17s","0.37s","0.07","0.07"
+"scale_10k","ihs","phased",16,"5.45s","4.91s","0.02","0.03","0.83s","0.14s","0.14","0.34","1.93s","0.13s","0.07","0.07"
+"scale_50k","ihs","phased",1,"-","-","-","-","2.47s","1.76s","0.14","1.22","11.71s","1.54s","0.29","0.30"
+"scale_50k","ihs","phased",16,"25.51s","22.43s","0.09","0.09","1.32s","0.61s","0.15","1.23","10.78s","0.59s","0.31","0.31"
