@@ -1,0 +1,453 @@
+---
+title: "Benchmark: tidygensel, gensel and selscan"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Benchmark: tidygensel, gensel and selscan}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  echo = FALSE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 7,
+  fig.height = 4
+)
+```
+
+::: {.alert .alert-warning}
+**Draft.** This article is built from the summary files of the benchmark
+run on our desktop (`benchmark_results/`, next to this file). Its text will
+be revised once the December 2026 run with selscan v3.1.0 has finished;
+until then some numbers come from an earlier, interrupted run (with earlier
+versions of tidygensel and selscan), and sections whose results are not in
+yet say so.
+:::
+
+This article compares the speed, memory and results of `tidygensel`, of
+`gensel` (its command-line front end, which shares the same C++ code), and
+of [selscan](https://github.com/szpiech/selscan), the reference
+implementation of these statistics, on whole human chromosomes and on
+simulated data of up to half a million haplotypes. On small datasets it
+also includes [rehh](https://cran.r-project.org/package=rehh) and
+[hapbin](https://github.com/evotools/hapbin). The datasets and command lines
+follow the benchmark of selscan 2.1 (Rahman, Smith & Szpiech 2025), so the
+results can be compared with theirs.
+
+```{r setup}
+library(dplyr)
+library(ggplot2)
+
+results_dir <- "benchmark_results"
+read_results <- function(file) {
+  path <- file.path(results_dir, file)
+  if (!file.exists(path)) {
+    return(NULL)
+  }
+  utils::read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
+}
+timings <- read_results("timings.tsv")
+sites <- read_results("sites.tsv")
+accuracy <- read_results("accuracy.tsv")
+crosstool <- read_results("accuracy_crosstool.tsv")
+mean_extension <- read_results("mean_extension.tsv")
+machine <- if (file.exists(file.path(results_dir, "machine_info.txt"))) {
+  readLines(file.path(results_dir, "machine_info.txt"))
+} else {
+  character(0)
+}
+
+pending <- function(what) {
+  cat("*Results pending:", what, "are not in the results yet.*\n")
+}
+
+# a tool and its version, as shown in tables and figures
+tool_label <- function(tool, version) {
+  dplyr::case_when(
+    tool == "selscan3" ~ paste0("selscan v", version),
+    tool == "selscan21" ~ paste0("selscan v", version),
+    tool %in% c("tidygensel", "gensel") ~ tool,
+    TRUE ~ paste(tool, version)
+  )
+}
+
+stat_label <- c(
+  ihs = "iHS", nsl = "nSL", ihh12 = "iHH12", xpehh = "XP-EHH",
+  xpnsl = "XP-nSL"
+)
+
+# One row per cell (tool, dataset, statistic, phasing, threads): the first
+# repeat warms the page cache and is dropped when there are at least three;
+# the minimum of the others is reported. The scan time leaves out reading
+# the input: selscan's own load time (its log), and for tidygensel the
+# loading of the gen_tibble (it times the loci_*() call only).
+cells <- if (is.null(timings)) {
+  NULL
+} else {
+  timings |>
+    dplyr::filter(
+      role == "timing", status == "ok",
+      !stat %in% c("build", "prepare")
+    ) |>
+    dplyr::mutate(scan_s = dplyr::if_else(
+      startsWith(tool, "selscan"), inner_s - load_s, inner_s
+    )) |>
+    dplyr::group_by(tool, version, dataset, stat, phasing, threads) |>
+    dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
+    dplyr::summarise(
+      total_s = min(wall_s),
+      scan_s = min(scan_s),
+      memory_gb = min(anon_kb) / 1024^2,
+      n_scored = dplyr::first(n_scored),
+      n_repeats = dplyr::n(),
+      .groups = "drop"
+    ) |>
+    dplyr::mutate(
+      label = tool_label(tool, version),
+      statistic = unname(stat_label[stat])
+    )
+}
+
+# time in readable units
+format_time <- function(s) {
+  dplyr::case_when(
+    is.na(s) ~ "",
+    s < 60 ~ sprintf("%.1f s", s),
+    s < 3600 ~ sprintf("%.1f min", s / 60),
+    TRUE ~ sprintf("%.1f h", s / 3600)
+  )
+}
+```
+
+## Machine and versions
+
+```{r machine, results = "asis"}
+if (length(machine)) {
+  cat(paste0("- ", machine, collapse = "\n"), "\n")
+  if (!is.null(cells)) {
+    versions <- cells |>
+      dplyr::distinct(tool, version) |>
+      dplyr::mutate(line = paste0("- ", tool, ": ", version))
+    cat(versions$line, sep = "\n")
+  }
+} else {
+  pending("the machine details")
+}
+```
+
+Every run was timed on an otherwise idle desktop (Intel i9-13900, 8
+performance and 16 efficiency cores, 125 GB of RAM). Runs with one thread
+were pinned to a performance core, and runs with 16 threads to cores 0-15.
+tidygensel and gensel were built with `-O2`, and selscan is its release
+binary. Each cell was run two or three times; we report the minimum. Every
+tool was given the same data and parameters: the selscan defaults
+(`--cutoff 0.05`, `--maf 0.05`, `--max-extend 1000000`, `--max-extend-nsl
+100`, `--gap-scale 20000`, `--max-gap 200000`), the interpolated GRCh38
+genetic map, and `--trunc-ok`, as in the selscan 2.1 benchmark.
+
+## Datasets
+
+```{r datasets}
+if (!is.null(sites)) {
+  sites |>
+    dplyr::transmute(
+      dataset,
+      individuals = n_indiv, haplotypes = n_hap,
+      sites = n_sites, `sites with MAF >= 0.05` = n_sites_maf
+    ) |>
+    knitr::kable(format.args = list(big.mark = ","))
+}
+```
+
+The real data are phased genotypes of the 1000 Genomes Project (NYGC
+high-coverage release, GRCh38): chromosome 19 with all 3,202 individuals
+(`chr19`), chromosome 1 for CEU against CHB (`xp_chr1`, cross-population
+statistics), and 5 Mb windows of each (`chr19_small`, `xp_chr1_small`), on
+which the slower tools can run. The simulations (msprime) are a selective
+sweep (`sim_sweep`), samples of 10,000 to 500,000 haplotypes (`scale_*`),
+and a 1 Gb neutral genome (`sim_neutral`).
+
+## All tools on small datasets
+
+rehh and hapbin are one to several orders of magnitude slower, or need much
+more memory, than the other tools, so they were run on the 5 Mb windows only
+(phased iHS on `chr19_small`, phased XP-EHH on `xp_chr1_small`). The total
+time includes reading the input.
+
+```{r alltools-table}
+small <- if (is.null(cells)) {
+  NULL
+} else {
+  cells |>
+    dplyr::filter(
+      dataset %in% c("chr19_small", "xp_chr1_small"),
+      phasing == "phased",
+      (dataset == "chr19_small" & stat == "ihs") |
+        (dataset == "xp_chr1_small" & stat == "xpehh")
+    )
+}
+if (!is.null(small) && nrow(small)) {
+  small |>
+    dplyr::mutate(total = format_time(total_s)) |>
+    dplyr::select(dataset, statistic, tool = label, threads, total) |>
+    tidyr::pivot_wider(
+      names_from = threads, values_from = total,
+      names_prefix = "threads: "
+    ) |>
+    dplyr::arrange(dataset, tool) |>
+    knitr::kable()
+}
+```
+
+```{r alltools-figure, fig.height = 3.5}
+if (!is.null(small) && nrow(small)) {
+  ggplot(small, aes(total_s, reorder(label, -total_s),
+    colour = factor(threads)
+  )) +
+    geom_point(size = 2.5) +
+    scale_x_log10() +
+    facet_wrap(~ paste(dataset, statistic), ncol = 2) +
+    labs(
+      x = "total time (s, log scale)", y = NULL,
+      colour = "threads"
+    ) +
+    theme_minimal()
+}
+```
+
+## Whole chromosomes
+
+On whole chromosomes we compare tidygensel and gensel with selscan, for
+every statistic, phased and unphased (iHH12 has no unphased version). Scan
+times leave out reading the input: selscan and gensel parse the VCF file on
+every run, whereas tidygensel reads a `gen_tibble` that is built once (its
+build time is given below).
+
+```{r chromosomes-table}
+chrom <- if (is.null(cells)) {
+  NULL
+} else {
+  cells |>
+    dplyr::filter(dataset %in% c("chr19", "xp_chr1", "sim_sweep"))
+}
+if (!is.null(chrom) && nrow(chrom)) {
+  chrom |>
+    dplyr::filter(threads == max(threads)) |>
+    dplyr::mutate(scan = format_time(scan_s)) |>
+    dplyr::select(dataset, statistic, phasing, tool = label, scan) |>
+    tidyr::pivot_wider(names_from = tool, values_from = scan) |>
+    dplyr::arrange(dataset, statistic, phasing) |>
+    knitr::kable(caption = "Scan time at 16 threads.")
+} else {
+  pending("the whole-chromosome runs")
+}
+```
+
+```{r chromosomes-figure, fig.height = 5}
+if (!is.null(chrom) && nrow(chrom)) {
+  ggplot(chrom, aes(scan_s, paste(statistic, phasing), colour = label)) +
+    geom_point(size = 2) +
+    scale_x_log10() +
+    facet_grid(dataset ~ paste(threads, "threads"),
+      scales = "free_y", space = "free_y"
+    ) +
+    labs(x = "scan time (s, log scale)", y = NULL, colour = NULL) +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+}
+```
+
+```{r speedup}
+if (!is.null(chrom) && nrow(chrom)) {
+  selscan_runs <- chrom |>
+    dplyr::filter(startsWith(tool, "selscan")) |>
+    dplyr::select(dataset, stat, phasing, threads, selscan_s = scan_s)
+  chrom |>
+    dplyr::filter(tool %in% c("tidygensel", "gensel")) |>
+    dplyr::inner_join(selscan_runs,
+      by = c("dataset", "stat", "phasing", "threads")
+    ) |>
+    dplyr::group_by(tool, threads) |>
+    dplyr::mutate(speedup = selscan_s / scan_s) |>
+    dplyr::summarise(
+      cells = dplyr::n(),
+      `median speed-up over selscan` =
+        sprintf("%.0f x", stats::median(speedup)),
+      range = sprintf("%.0f-%.0f x", min(speedup), max(speedup)),
+      .groups = "drop"
+    ) |>
+    knitr::kable(caption = paste(
+      "Scan time of selscan divided by that of tidygensel or gensel,",
+      "over the cells above."
+    ))
+}
+```
+
+## Sample size
+
+The PBWT sweep costs a constant amount per haplotype and locus, plus the
+work of integrating each curve, so the time should grow about linearly with
+the number of haplotypes. The `scale_*` datasets hold 10,000 to 500,000
+haplotypes over about 12,000 sites with MAF >= 0.05 (phased iHS).
+
+```{r scaling, fig.height = 3.5}
+scaling <- if (is.null(cells) || is.null(sites)) {
+  NULL
+} else {
+  cells |>
+    dplyr::filter(startsWith(dataset, "scale_"), stat == "ihs") |>
+    dplyr::left_join(dplyr::select(sites, dataset, n_hap), by = "dataset")
+}
+if (!is.null(scaling) && nrow(scaling)) {
+  scaling |>
+    tidyr::pivot_longer(c(scan_s, memory_gb),
+      names_to = "measure", values_to = "value"
+    ) |>
+    dplyr::mutate(measure = dplyr::recode(measure,
+      scan_s = "scan time (s)", memory_gb = "memory (GB)"
+    )) |>
+    ggplot(aes(n_hap, value, colour = label, linetype = phasing)) +
+    geom_line() +
+    geom_point() +
+    scale_x_log10(labels = scales::label_comma()) +
+    scale_y_log10() +
+    facet_grid(measure ~ paste(threads, "threads"), scales = "free_y") +
+    labs(
+      x = "haplotypes (log scale)", y = NULL, colour = NULL,
+      linetype = NULL
+    ) +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+} else {
+  pending("the sample-size runs")
+}
+```
+
+## Memory
+
+Memory is the peak memory allocated by each process (anonymous resident
+memory, RssAnon). tidygensel reads the genotypes through a memory map of the
+`gen_tibble`'s backing file, whose pages are counted separately by the
+operating system and can be released under memory pressure.
+
+```{r memory}
+if (!is.null(chrom) && nrow(chrom)) {
+  chrom |>
+    dplyr::filter(threads == max(threads)) |>
+    dplyr::mutate(memory = sprintf("%.2f GB", memory_gb)) |>
+    dplyr::select(dataset, statistic, phasing, tool = label, memory) |>
+    tidyr::pivot_wider(names_from = tool, values_from = memory) |>
+    dplyr::arrange(dataset, statistic, phasing) |>
+    knitr::kable(caption = "Peak allocated memory at 16 threads.")
+}
+```
+
+Building the `gen_tibble` (once per dataset):
+
+```{r build}
+if (!is.null(timings)) {
+  timings |>
+    dplyr::filter(tool == "tidygensel", stat == "build", status == "ok") |>
+    dplyr::group_by(dataset) |>
+    dplyr::summarise(
+      time = format_time(min(wall_s)),
+      memory = sprintf("%.2f GB", min(anon_kb) / 1024^2),
+      .groups = "drop"
+    ) |>
+    knitr::kable()
+}
+```
+
+## Agreement with selscan
+
+tidygensel follows the rules of selscan v3.1.0, and reproduces its results
+at every locus where EHH is defined (`vignette("tidygensel")`). The table
+compares the outputs of every run: the number of loci each program scored,
+and the fraction of the common loci at which the two integrals and the
+score agree to the precision selscan prints. With unphased data, selscan
+also scores cores with fewer than two individuals homozygous for one of
+the alleles, where EHH is undefined, which tidygensel does not score.
+
+```{r accuracy, results = "asis"}
+if (!is.null(accuracy)) {
+  accuracy |>
+    dplyr::filter(startsWith(ref, "selscan")) |>
+    dplyr::transmute(
+      dataset,
+      statistic = unname(stat_label[stat]), phasing,
+      `--trunc-ok` = dplyr::if_else(trunc_ok == 1, "yes", "no"),
+      `selscan loci` = n_selscan, `tidygensel loci` = n_tidygensel,
+      `identical (%)` = sprintf("%.3f", 100 * frac_identical),
+      verdict
+    ) |>
+    knitr::kable(format.args = list(big.mark = ",")) |>
+    print()
+} else {
+  pending("the accuracy comparisons")
+}
+```
+
+```{r crosstool, results = "asis"}
+if (!is.null(crosstool)) {
+  crosstool |>
+    dplyr::filter(measure == "unstandardised") |>
+    dplyr::transmute(
+      dataset, statistic = unname(stat_label[stat]),
+      tools = paste(tool_a, "vs", tool_b), `common loci` = n_common,
+      Pearson = sprintf("%.6f", pearson)
+    ) |>
+    knitr::kable(format.args = list(big.mark = ",")) |>
+    print()
+} else {
+  pending("the comparisons between all tools")
+}
+```
+
+## Why it is fast
+
+selscan extends each core separately, so its cost grows with the length of
+each extension, while tidygensel sweeps each chromosome once in each
+direction and integrates each core's curve from the match lengths of its
+neighbouring haplotypes. The mean extension (in loci, per direction) shows
+how far each core reaches, and so how much work selscan does that a single
+sweep shares between cores:
+
+```{r extension}
+if (!is.null(mean_extension)) {
+  mean_extension |>
+    dplyr::transmute(
+      dataset, statistic = unname(stat_label[stat]), phasing,
+      `cores scored` = n_cores_scored,
+      `mean extension (loci)` = round(mean_T_per_dir),
+      `95th percentile` = p95_T_per_dir
+    ) |>
+    knitr::kable(format.args = list(big.mark = ","))
+} else {
+  pending("the extension lengths")
+}
+```
+
+## Reproducing the benchmark
+
+The scripts are in `paper/benchmark/` of the
+[repository](https://github.com/EvolEcolGroup/tidygensel), with their
+documentation in `paper/benchmark/plan.md`. `config.sh` sets the tools, the
+datasets and the parameters; `make` downloads and filters the data, builds
+the tools, runs them and writes the tables, and
+`dev_notes/benchmark/run_desktop.sh` runs the whole benchmark unattended.
+The summary files this article reads are copied from
+`dev_notes/benchmark/desktop_2026-12/`.
+
+## References
+
+Rahman A, Smith TQ, Szpiech ZA (2025) Fast and memory-efficient dynamic
+programming approach for large-scale EHH-based selection scans. Molecular
+Biology and Evolution 42(11): msaf275.
+
+Szpiech ZA, Hernandez RD (2014) selscan: an efficient multithreaded program
+to perform EHH-based scans for positive selection. Molecular Biology and
+Evolution 31: 2824-2827.

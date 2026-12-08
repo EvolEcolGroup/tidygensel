@@ -25,7 +25,17 @@ into it before more paper work.
 
 ## Next tasks
 
-**New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
+**Benchmark article (draft, 2026-12-08):** `vignettes/articles/benchmark.Rmd`
+(pkgdown article, branch `article-benchmark`) reads the summary files in
+`vignettes/articles/benchmark_results/`. When the manica01 run has pushed
+its results, copy them there (`cp dev_notes/benchmark/desktop_2026-12/{timings,sites,mean_extension,accuracy,accuracy_crosstool}.tsv
+dev_notes/benchmark/desktop_2026-12/machine_info.txt vignettes/articles/benchmark_results/`),
+render, revise the text around the numbers and drop the draft notice.
+
+**Started 2026-12-08 03:56 on manica01 (tmux `tidygensel_bench`, commit
+`ab64280`): the full benchmark with selscan v3.1.0 only.** Old results
+were cleared (kept: filtered data, rehh and hapbin outputs and timings);
+gen_tibbles are rebuilt. Steps as run: On
 manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel
 from it into `RLIB` (`R CMD INSTALL -l ~/project_temp/claude/tidygensel/rlib
 .`, -O2); `make tools` rebuilds gensel against `GENSEL_CORE_DIR=$REPO/src`;
