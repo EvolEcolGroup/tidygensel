@@ -147,7 +147,8 @@ xpehh[xpehh$status == "ok", ]
 ## iHH12
 
 iHH12 integrates the homozygosity of all haplotypes after pooling the two
-most frequent ones, which makes it sensitive to soft sweeps:
+most frequent ones (EHH12) until it decays to the cutoff, which makes it
+sensitive to soft sweeps:
 
 ```{r}
 ihh12 <- loci_ihh12(x_grouped)

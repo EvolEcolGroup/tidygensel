@@ -8,10 +8,12 @@
 #'
 #' @details
 #' From each core, EHH12 is integrated (trapezoid rule, genetic distance) in
-#' each direction for as long as the homozygosity of all haplotypes (EHH1) is
-#' above `cutoff`, starting from its value at the core itself. Loci, cores,
-#' gaps, `max_extend` and truncation are handled as for [loci_ihs()] (but no
-#' core is "too_few": EHH12 and EHH1 use all the haplotypes). As in
+#' each direction until it decays to `cutoff`, starting from its value at
+#' the core itself (1), as in selscan v3.1.0 and Torres et al. (2018)
+#' (selscan v2.0 to v3.0.1 stopped when the homozygosity of all haplotypes,
+#' which decays earlier, reached `cutoff`). Loci, cores, gaps, `max_extend`
+#' and truncation are handled as for [loci_ihs()] (but no core is
+#' "too_few": EHH12 uses all the haplotypes). As in
 #' selscan, iHH12 is only defined for phased data, and its scores are
 #' standardised genome-wide (column `ihh12_std`).
 #'

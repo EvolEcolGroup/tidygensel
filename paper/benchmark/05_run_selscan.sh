@@ -4,20 +4,20 @@
 #
 # Usage: bash 05_run_selscan.sh [--accuracy] [dataset ...]
 #
-# Timing (default): every selscan of TOOLS (selscan21 = v2.1, the paper's
-#   version, built by 01b_build_tools.sh; selscan3 = v3.0.1, the latest
-#   release), over the cells of its grid (lib/common.sh grid_cells), with
+# Timing (default): every selscan of TOOLS (selscan3 = v3.1.0, the latest
+#   release, the only one in the default TOOLS; selscan21 = v2.1, the paper's
+#   version, built by 01b_build_tools.sh, if added to TOOLS), over the cells of its grid (lib/common.sh grid_cells), with
 #   REPS_<tool> repeats, VCF input (as in the paper), --trunc-ok (P_TRUNC_OK=1,
 #   as the paper's command lines), each run capped at TIME_LIMIT_S.
 # --accuracy: the extra, untimed runs of the accuracy comparison, once per
 #   (dataset, statistic, phasing) and per --trunc-ok setting of ACC_TRUNC, at
 #   ACC_THREADS threads, skipping those already done:
-#     selscan3       v3.0.1, VCF input (as the timing runs)
-#     selscan3_thap  v3.0.1, IMPUTE input (--thap, the files of
-#                    lib/impute.sh), phased statistics: selscan v3.0.1 gives
-#                    different XP results from VCF than from .hap/--thap input
-#                    on the same data, and the .hap/--thap results are the ones
-#                    that agree with v2.0 (plan.md section 6)
+#     selscan3       v3.1.0, VCF input (as the timing runs)
+#     selscan3_thap  IMPUTE input (--thap, the files of lib/impute.sh),
+#                    phased statistics, only if ACC_THAP=1: selscan v3.0.1
+#                    gave different XP results from VCF than from .hap/--thap
+#                    input on the same data (plan.md section 6); v3.1.0 fixed
+#                    its VCF reader
 #     selscan203     v2.0.3, if RUN_SELSCAN203=1 (IMPUTE input for phased
 #                    statistics, VCF for unphased)
 #
@@ -178,7 +178,8 @@ if [ "$mode" = timing ]; then
     done < <(grid_cells "$tool")
   done
 else
-  acc_tools="selscan3 selscan3_thap"
+  acc_tools="selscan3"
+  if [ "${ACC_THAP:-0}" = 1 ]; then acc_tools="$acc_tools selscan3_thap"; fi
   if [ "$RUN_SELSCAN203" = 1 ]; then acc_tools="$acc_tools selscan203"; fi
   for tool in $acc_tools; do
     # every cell of the full grid, once, at ACC_THREADS threads

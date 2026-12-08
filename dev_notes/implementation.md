@@ -259,9 +259,10 @@ section 2.6.
   decays.
 - **iHH12**: EHH12 needs the sizes of the two largest groups of identical
   haplotypes at each offset. Groups at offset `t` are runs of the order
-  joined by edges with length `>= t`. EHH12 is only needed up to the offset
-  `T` where integration stops (decided by EHH1, below), so `ehh12_steps()`
-  first sets up the groups at offset `T` directly, as the runs of
+  joined by edges with length `>= t`. EHH12 itself decides when to stop (as
+  selscan v3.1.0; v2.0 to v3.0.1 stopped on EHH1), and it is only needed up
+  to a cap `T` at or beyond its decay (below), so `ehh12_steps()` first
+  sets up the groups at offset `T` directly, as the runs of
   consecutive edges with length `>= T` (one pass, which also collects the
   edges with `0 <= len < T`), and then adds those edges in decreasing order
   of length (a counting sort of their lengths, or a comparison sort when
@@ -269,11 +270,9 @@ section 2.6.
   groups at every offset from `T` down to 0. The number of groups of each
   size and a bitset of the sizes present give the two largest groups
   (merges only create larger groups, so the largest size never decreases;
-  `BlockSizes`). EHH1 (all haplotypes) decides when to stop: pairs that
-  differ at the core never match, so its curve is the sum of the curves of
-  the blocks of the two alleles, built with `edge_events()` and the decay
-  cap (section 2.6), and `ehh12_steps()` runs only for the cores that are
-  scored.
+  `BlockSizes`). `ehh12_steps()` runs at every core with `T` = the decay
+  cap (section 2.6, a bound), and the decay is the first offset where the
+  step function is at or below the cutoff (`first_decay_steps()`).
 
 **Cores with too few haplotypes** (`ST_TOO_FEW`, status `too_few`). EHH is
 a fraction of the pairs of haplotypes of a class, undefined for a class
@@ -346,7 +345,7 @@ came before, nor on where the chunks of a sweep start (section 2.8, where
 the first core of a chunk, like a core after one whose EHH did not decay,
 starts directly from `t_cap`).
 
-- **XP (pooled EHH) and iHH12 (EHH1)**: the curve covers all the
+- **XP (pooled EHH) and iHH12 (EHH12)**: the curve covers all the
   haplotypes, with the same total number of pairs at every core, and EHH is
   an increasing function of the number of matching pairs. A pair that
   matches over offset `t` from the core at step `q` (steps `q - t` to `q`)
@@ -354,7 +353,14 @@ starts directly from `t_cap`).
   (steps `q - t` to `q'`, a subset). So if EHH from `q'` decays at offset
   `T'`, EHH from `q` is at or below it at offset `T' + (q - q')`, and
   decays there or earlier: that cap is a bound, never too small, and every
-  core needs a single attempt.
+  core needs a single attempt. For EHH12 = (sum C(n,2) + n1 n2) / C(M,2),
+  the same holds because the groups at offset `t` from `q` refine those at
+  `t - (q - q')` from `q'`, and EHH12 never increases under refinement: its
+  numerator counts the pairs within groups after merging the two largest;
+  if these lie in one coarser group the result still refines the coarser
+  grouping (at most P'), otherwise it refines the coarser grouping with
+  their two coarser groups A and B merged (at most P' + |A||B| <=
+  P' + n1' n2').
 - **Alleles of a single population (iHS, nSL)**: the curve of an allele
   covers the haplotypes carrying it at the core, a different set at each
   core, so the cap is only a guess, `T' + T'/4 + 8` for each allele from the

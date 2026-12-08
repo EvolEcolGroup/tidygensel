@@ -340,7 +340,8 @@ test_that("retained loci and cores are chosen as in selscan", {
       }
     }
   }
-  # XP: all loci, cores segregating in the pooled sample
+  # XP: the loci that segregate in the pooled sample are retained, and are
+  # the cores (as selscan v3.1.0)
   for (ab in list(1:2, c(3L, 1L))) {
     pooled_alt <- n_alt[, ab[1]] + n_alt[, ab[2]]
     pooled_valid <- n_valid[, ab[1]] + n_valid[, ab[2]]
@@ -349,7 +350,7 @@ test_that("retained loci and cores are chosen as in selscan", {
     for (stat in c("xpehh", "xpnsl")) {
       expect_identical(
         ehh_loci_cpp(stat, n_alt, n_valid, ab, 0.3, TRUE),
-        list(retained = rep(TRUE, n), is_core = is_core)
+        list(retained = is_core, is_core = is_core)
       )
     }
   }

@@ -66,7 +66,9 @@ skipped.}
 
 \item{alt}{if \code{TRUE}, homozygosity is computed as the sum of squared
 haplotype frequencies, rather than from pairs of haplotypes (selscan's
-\code{--alt}).}
+\code{--alt}). This never falls below 1 / m in a class of m haplotypes, so
+iHS and nSL then also stop extending once all haplotypes (individuals,
+for unphased data) are distinct, as selscan v3.1.0 does.}
 
 \item{map}{for iHS, either "genetic" (the default, using the \code{genetic_dist}
 column of the loci table) or "physical" (using the physical position in
@@ -148,6 +150,11 @@ allele at the core, and \code{ihh_not2} and \code{ihh_not0} those of the individ
 that are not homozygous for the alternate and reference allele
 respectively; \code{lr2 = log10(ihh2 / ihh_not2)}, \code{lr0 = log10(ihh0 / ihh_not0)}, and the score is \code{lr2} if \code{lr2 > lr0}, and \code{-lr0} otherwise.
 Cores where the frequency of heterozygotes is above \code{1 - maf} are skipped.
+For iHS, the curves of the two homozygous classes stop at their own decay,
+and the two complementary curves are integrated until both have decayed.
+For nSL, which has no cutoff, each curve is integrated until all its
+individuals are distinct, and the extension stops when all individuals
+are distinct, or after \code{max_extend} loci (as in selscan v3).
 
 \strong{Too few haplotypes.} EHH is the fraction of the pairs of haplotypes
 (of a class: those carrying an allele at the core, or a genotype for
