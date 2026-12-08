@@ -6,13 +6,13 @@
 #
 # Two comparisons.
 #
-# 1. tidygensel against selscan v3.0.1 (and v2.0.3 if it was run), for every
+# 1. tidygensel against selscan v3.1.0 (SELSCAN3_VERSION; and v2.0.3 if it
+#    was run), for every
 #    (dataset, statistic, phasing) and both with and without --trunc-ok
 #    (ACC_TRUNC; the outputs with it come from the timing runs, those without
 #    from `05_run_selscan.sh --accuracy` and `06_run_tidygensel.R accuracy`).
-#    selscan v3.0.1 is compared twice: with the VCF input of the timing runs
-#    ("selscan3") and with IMPUTE input ("selscan3_thap", phased statistics),
-#    because its VCF reader gives different phased XP results from its
+#    With ACC_THAP=1, selscan is also compared on IMPUTE input
+#    ("selscan3_thap", phased statistics): needed for v3.0.1, whose VCF reader gives different phased XP results from its
 #    .hap/--thap readers on the same data (found by the test pipeline: on
 #    selscan's example2 data it drops the loci whose pooled allele count is
 #    exactly half the haplotypes, and 21 % of the remaining XP-EHH values
@@ -25,7 +25,16 @@
 #      and the largest relative difference are reported as well.
 #    Written to $RES_DIR/accuracy.tsv. What counts as success is fixed in
 #    advance (EXPECT below, from dev_notes/decisions.md section 2):
-#      v3.0.1  ihs, ihh12, xpehh, xpnsl phased   identical, same loci
+#      v3.1.0  phased, and unphased XP           identical, same loci
+#              unphased ihs, nsl                 identical on the common loci;
+#                                                selscan also scores the cores
+#                                                with fewer than 2 homozygous
+#                                                individuals of a class, where
+#                                                EHH is undefined (tidygensel:
+#                                                status "too_few")
+#      v3.0.1  ihs, ihh12, xpehh, xpnsl phased   identical, same loci (before
+#                                                tidygensel followed v3.1.0;
+#                                                iHH12 and XP now differ)
 #              nsl phased                        same loci, values differ (v3
 #                                                stops phased nSL at --cutoff)
 #              all unphased                      correlation only (v3 differs
@@ -110,10 +119,19 @@ COLS <- list(
 )
 
 # What we expect of each selscan (see the header).
-EXPECT_V3 <- list(
-  ihs_phased = "identical", nsl_phased = "same_loci",
+EXPECT_V31 <- list(
+  ihs_phased = "identical", nsl_phased = "identical",
   ihh12_phased = "identical", xpehh_phased = "identical",
   xpnsl_phased = "identical",
+  ihs_unphased = "identical_subset", nsl_unphased = "identical_subset",
+  xpehh_unphased = "identical", xpnsl_unphased = "identical"
+)
+# (v3.0.1: iHH12 and XP were identical before tidygensel followed v3.1.0's
+# rules, in December 2026; now only correlated)
+EXPECT_V3 <- list(
+  ihs_phased = "identical", nsl_phased = "same_loci",
+  ihh12_phased = "correlated", xpehh_phased = "correlated",
+  xpnsl_phased = "correlated",
   ihs_unphased = "correlated", nsl_unphased = "correlated",
   xpehh_unphased = "correlated", xpnsl_unphased = "correlated"
 )
@@ -127,6 +145,7 @@ EXPECT <- list(
   selscan3 = utils::modifyList(EXPECT_V3, list(
     xpehh_phased = "vcf_xp", xpnsl_phased = "vcf_xp"
   )),
+  selscan31 = EXPECT_V31,
   selscan203 = list(
     ihs_phased = "identical_common", nsl_phased = "identical_common",
     ihh12_phased = "identical_common", xpehh_phased = "identical_common",
@@ -245,7 +264,10 @@ compare_one <- function(out_file, rds_file, stat, phasing, map_mode = "genetic",
   res$cor_spearman <- per_col[[score_col]]$cor_spearman
   res$max_rel_score <- per_col[[score_col]]$max_rel
   res$per_col <- per_col
-  expect <- EXPECT[[ref]][[key]] %||% "correlated"
+  # selscan3 is v3.1.0 unless SELSCAN3_VERSION says otherwise
+  ref_expect <- if (startsWith(ref, "selscan3") &&
+    !startsWith(SELSCAN3_VERSION, "3.0")) "selscan31" else ref
+  expect <- EXPECT[[ref_expect]][[key]] %||% "correlated"
   res$expected <- expect
   res$verdict <- verdict(res, expect)
   if (!is.null(detail_file) && nrow(ss_c)) {
@@ -286,6 +308,15 @@ verdict <- function(res, expect) {
     } else {
       sprintf("FAILURE (expected the same loci: %d only in selscan, %d only in tidygensel)",
         res$n_only_selscan, res$n_only_tidygensel)
+    },
+    # all the loci tidygensel scores, identical; selscan also scores the
+    # unphased cores where EHH is undefined
+    identical_subset = if (all_same && (res$n_only_tidygensel == 0 || edge_ok)) {
+      sprintf("OK (identical; %d cores only in selscan, EHH undefined)",
+        res$n_only_selscan)
+    } else {
+      sprintf("FAILURE (expected identical on tidygensel's loci: %d only in tidygensel, %.4f identical)",
+        res$n_only_tidygensel, res$frac_identical)
     },
     identical_common = if (isTRUE(res$frac_identical > 0.97)) {
       sprintf("OK (%.2f%% of common loci identical; %d only in selscan, %d only in tidygensel)",
@@ -643,6 +674,7 @@ driver_crosstool <- function(cfg) {
 }
 
 args <- commandArgs(trailingOnly = TRUE)
+SELSCAN3_VERSION <- Sys.getenv("SELSCAN3_VERSION", "3.1.0")
 if (length(args) >= 4) {
   r <- compare_one(args[1], args[2], args[3], args[4],
     if (length(args) >= 5) args[5] else "genetic",
@@ -651,6 +683,7 @@ if (length(args) >= 4) {
   cat(format_row(r), "\n")
 } else if (!length(args)) {
   cfg <- read_config()
+  if (nzchar(cfg$SELSCAN3_VERSION %||% "")) SELSCAN3_VERSION <- cfg$SELSCAN3_VERSION
   dir.create(file.path(cfg$RES_DIR, "accuracy"), showWarnings = FALSE,
     recursive = TRUE)
   driver_pairwise(cfg)
