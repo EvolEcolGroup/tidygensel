@@ -22,10 +22,14 @@
 | selscan v3.1.0 | chr19_small | nsl | phased | no |   11923 |   11923 | 100.00 | 1.00000 | 1.00000 | OK (identical) |
 | selscan v3.1.0 | chr19_small | nsl | unphased | yes |   12123 |   12111 | 100.00 | 1.00000 | 1.00000 | OK (identical; 12 cores only in selscan, EHH undefined) |
 | selscan v3.1.0 | chr19_small | nsl | unphased | no |   11923 |   11911 | 100.00 | 1.00000 | 1.00000 | OK (identical; 12 cores only in selscan, EHH undefined) |
+| selscan v3.1.0 | scale_100k | ihs | phased | yes |   11832 |   11832 | 100.00 | 1.00000 | 1.00000 | OK (identical) |
+| selscan v3.1.0 | scale_100k | ihs | unphased | yes |   11832 |   11832 | 100.00 | 1.00000 | 1.00000 | OK (identical; 0 cores only in selscan, EHH undefined) |
 | selscan v3.1.0 | scale_10k | ihs | phased | yes |   11986 |   11986 | 100.00 | 1.00000 | 1.00000 | OK (identical) |
 | selscan v3.1.0 | scale_10k | ihs | phased | no |   11142 |   11142 | 100.00 | 1.00000 | 1.00000 | OK (identical) |
 | selscan v3.1.0 | scale_10k | ihs | unphased | yes |   11986 |   11986 | 100.00 | 1.00000 | 1.00000 | OK (identical; 0 cores only in selscan, EHH undefined) |
 | selscan v3.1.0 | scale_10k | ihs | unphased | no |   11729 |   11729 | 100.00 | 1.00000 | 1.00000 | OK (identical; 0 cores only in selscan, EHH undefined) |
+| selscan v3.1.0 | scale_500k | ihs | phased | yes |   11136 |   11136 | 100.00 | 1.00000 | 1.00000 | OK (identical) |
+| selscan v3.1.0 | scale_500k | ihs | unphased | yes |   11136 |   11136 | 100.00 | 1.00000 | 1.00000 | OK (identical; 0 cores only in selscan, EHH undefined) |
 | selscan v3.1.0 | scale_50k | ihs | phased | yes |   11963 |   11963 | 100.00 | 1.00000 | 1.00000 | OK (identical) |
 | selscan v3.1.0 | scale_50k | ihs | phased | no |   11068 |   11068 | 100.00 | 1.00000 | 1.00000 | OK (identical) |
 | selscan v3.1.0 | scale_50k | ihs | unphased | yes |   11963 |   11963 | 100.00 | 1.00000 | 1.00000 | OK (identical; 0 cores only in selscan, EHH undefined) |

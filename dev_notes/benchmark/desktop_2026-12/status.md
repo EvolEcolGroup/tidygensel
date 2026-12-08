@@ -23,3 +23,15 @@
 - Tue 08 Dec 06:31: done ws_accuracy_tg (1 min, free 758G)
 - Tue 08 Dec 06:33: start ws_tables (load 0.57 3.31 3.85, free 758G)
 - Tue 08 Dec 06:35: done ws_tables (1 min, free 758G)
+- Tue 08 Dec 06:35: pushed ws+extension snapshot: main@a40e219
+- Tue 08 Dec 06:35: cleaned ws intermediates before full-profile datasets (free 773G)
+- Tue 08 Dec 06:36: start full_scale_100k (load 0.50 2.17 3.32, free 773G)
+- Tue 08 Dec 06:46: done full_scale_100k (9 min, free 773G)
+- Tue 08 Dec 06:50: start full_scale_500k (load 0.52 2.12 2.85, free 773G)
+- Tue 08 Dec 07:36: done full_scale_500k (45 min, free 773G)
+- Tue 08 Dec 07:38: start full_chr10 (load 0.43 5.04 4.74, free 773G)
+- Tue 08 Dec 07:50: run started on manica01 at commit 90dcc36 (threads: 1 16, free 771G)
+- Tue 08 Dec 07:50: start ws_extension (load 0.56 2.02 3.21, free 771G)
+- Tue 08 Dec 07:50: FAILED ws_extension (0 min, free 771G), see logs/desktop/phase_ws_extension.log
+- Tue 08 Dec 07:50: start full_chr10 (load 0.56 2.02 3.21, free 771G)
+- Tue 08 Dec 08:16: stopped by Claude during full_chr10 (desktop needed); chr10 rows removed, rerun from full_chr10

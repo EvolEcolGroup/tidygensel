@@ -11,6 +11,8 @@
 | sim_sweep | tidygensel: build the gen_tibble | ok | 8.14s | 0.26 | 0.28 |
 | scale_10k | tidygensel: build the gen_tibble | ok | 1.11s | 0.16 | 0.18 |
 | scale_50k | tidygensel: build the gen_tibble | ok | 1.99s | 0.16 | 0.18 |
+| scale_100k | tidygensel: build the gen_tibble | ok | 3.16s | 0.16 | 0.18 |
+| scale_500k | tidygensel: build the gen_tibble | ok | 22.20s | 0.18 | 0.20 |
 
 <sub>Done once per dataset and reused by every run of that tool: selscan and rehh have no such step, since they read the VCF on every run (in their total time).</sub>
 
