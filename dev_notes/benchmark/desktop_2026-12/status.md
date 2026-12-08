@@ -35,3 +35,16 @@
 - Tue 08 Dec 07:50: FAILED ws_extension (0 min, free 771G), see logs/desktop/phase_ws_extension.log
 - Tue 08 Dec 07:50: start full_chr10 (load 0.56 2.02 3.21, free 771G)
 - Tue 08 Dec 08:16: stopped by Claude during full_chr10 (desktop needed); chr10 rows removed, rerun from full_chr10
+- Tue 08 Dec 17:37: run started on manica01 at commit 9ce2270 (threads: 1 16, free 765G)
+- Tue 08 Dec 17:37: start ws_extension (load 0.02 0.05 0.26, free 765G)
+- Tue 08 Dec 17:39: done ws_extension (1 min, free 765G)
+- Tue 08 Dec 17:40: start full_chr10 (load 0.50 0.56 0.45, free 765G)
+- Tue 08 Dec 18:25: done full_chr10 (45 min, free 764G)
+- Tue 08 Dec 18:26: start full_chr6 (load 0.74 3.93 3.30, free 764G)
+- Tue 08 Dec 19:42: done full_chr6 (76 min, free 756G)
+- Tue 08 Dec 19:43: start full_chr1 (load 0.52 4.89 5.41, free 756G)
+- Tue 08 Dec 21:03: done full_chr1 (79 min, free 746G)
+- Tue 08 Dec 21:04: start full_neutral (load 0.55 2.99 3.48, free 746G)
+- Tue 08 Dec 23:29: done full_neutral (145 min, free 736G)
+- Tue 08 Dec 23:29: all phases finished
+- Tue 08 Dec 23:29: reporting (free 736G)

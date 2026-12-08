@@ -2,6 +2,30 @@
 
 | dataset | stat | phasing | measure | tool | selscan v3.1.0 | tidygensel | gensel | rehh |
 |---|---|---|---|---|---|---|---|---|
+| chr1 | ihs | phased | unstandardised | tidygensel | 1.0000 |  |  |  |
+| chr1 | ihs | phased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
+| chr1 | ihs | phased | standardised_common | tidygensel | 1.0000 |  |  |  |
+| chr1 | ihs | phased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
+| chr1 | ihs | phased | standardised_native | tidygensel | - |  |  |  |
+| chr1 | ihs | phased | standardised_native | gensel | - | 1.0000 |  |  |
+| chr1 | ihs | unphased | unstandardised | tidygensel | 1.0000 |  |  |  |
+| chr1 | ihs | unphased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
+| chr1 | ihs | unphased | standardised_common | tidygensel | 1.0000 |  |  |  |
+| chr1 | ihs | unphased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
+| chr1 | ihs | unphased | standardised_native | tidygensel | - |  |  |  |
+| chr1 | ihs | unphased | standardised_native | gensel | - | 1.0000 |  |  |
+| chr10 | ihs | phased | unstandardised | tidygensel | 1.0000 |  |  |  |
+| chr10 | ihs | phased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
+| chr10 | ihs | phased | standardised_common | tidygensel | 1.0000 |  |  |  |
+| chr10 | ihs | phased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
+| chr10 | ihs | phased | standardised_native | tidygensel | - |  |  |  |
+| chr10 | ihs | phased | standardised_native | gensel | - | 1.0000 |  |  |
+| chr10 | ihs | unphased | unstandardised | tidygensel | 1.0000 |  |  |  |
+| chr10 | ihs | unphased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
+| chr10 | ihs | unphased | standardised_common | tidygensel | 1.0000 |  |  |  |
+| chr10 | ihs | unphased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
+| chr10 | ihs | unphased | standardised_native | tidygensel | - |  |  |  |
+| chr10 | ihs | unphased | standardised_native | gensel | - | 1.0000 |  |  |
 | chr19_small | ihs | phased | unstandardised | tidygensel | 1.0000 |  |  |  |
 | chr19_small | ihs | phased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
 | chr19_small | ihs | phased | unstandardised | rehh | 0.9553 | 0.9553 | 0.9553 |  |
@@ -35,6 +59,18 @@
 | chr19 | ihs | unphased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
 | chr19 | ihs | unphased | standardised_native | tidygensel | - |  |  |  |
 | chr19 | ihs | unphased | standardised_native | gensel | - | 1.0000 |  |  |
+| chr6 | ihs | phased | unstandardised | tidygensel | 1.0000 |  |  |  |
+| chr6 | ihs | phased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
+| chr6 | ihs | phased | standardised_common | tidygensel | 1.0000 |  |  |  |
+| chr6 | ihs | phased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
+| chr6 | ihs | phased | standardised_native | tidygensel | - |  |  |  |
+| chr6 | ihs | phased | standardised_native | gensel | - | 1.0000 |  |  |
+| chr6 | ihs | unphased | unstandardised | tidygensel | 1.0000 |  |  |  |
+| chr6 | ihs | unphased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
+| chr6 | ihs | unphased | standardised_common | tidygensel | 1.0000 |  |  |  |
+| chr6 | ihs | unphased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
+| chr6 | ihs | unphased | standardised_native | tidygensel | - |  |  |  |
+| chr6 | ihs | unphased | standardised_native | gensel | - | 1.0000 |  |  |
 | scale_100k | ihs | phased | unstandardised | tidygensel | 1.0000 |  |  |  |
 | scale_100k | ihs | phased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
 | scale_100k | ihs | phased | standardised_common | tidygensel | 1.0000 |  |  |  |
@@ -83,6 +119,18 @@
 | scale_50k | ihs | unphased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
 | scale_50k | ihs | unphased | standardised_native | tidygensel | - |  |  |  |
 | scale_50k | ihs | unphased | standardised_native | gensel | - | 1.0000 |  |  |
+| sim_neutral | ihs | phased | unstandardised | tidygensel | 1.0000 |  |  |  |
+| sim_neutral | ihs | phased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
+| sim_neutral | ihs | phased | standardised_common | tidygensel | 1.0000 |  |  |  |
+| sim_neutral | ihs | phased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
+| sim_neutral | ihs | phased | standardised_native | tidygensel | - |  |  |  |
+| sim_neutral | ihs | phased | standardised_native | gensel | - | 1.0000 |  |  |
+| sim_neutral | ihs | unphased | unstandardised | tidygensel | 1.0000 |  |  |  |
+| sim_neutral | ihs | unphased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
+| sim_neutral | ihs | unphased | standardised_common | tidygensel | 1.0000 |  |  |  |
+| sim_neutral | ihs | unphased | standardised_common | gensel | 1.0000 | 1.0000 |  |  |
+| sim_neutral | ihs | unphased | standardised_native | tidygensel | - |  |  |  |
+| sim_neutral | ihs | unphased | standardised_native | gensel | - | 1.0000 |  |  |
 | sim_sweep | ihs | phased | unstandardised | tidygensel | 1.0000 |  |  |  |
 | sim_sweep | ihs | phased | unstandardised | gensel | 1.0000 | 1.0000 |  |  |
 | sim_sweep | ihs | phased | standardised_common | tidygensel | 1.0000 |  |  |  |

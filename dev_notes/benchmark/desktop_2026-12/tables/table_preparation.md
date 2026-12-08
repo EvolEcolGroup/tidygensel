@@ -13,6 +13,11 @@
 | scale_50k | tidygensel: build the gen_tibble | ok | 1.99s | 0.16 | 0.18 |
 | scale_100k | tidygensel: build the gen_tibble | ok | 3.16s | 0.16 | 0.18 |
 | scale_500k | tidygensel: build the gen_tibble | ok | 22.20s | 0.18 | 0.20 |
+| chr19_small | tidygensel: build the gen_tibble | ok | 1.58s | 0.16 | 0.19 |
+| chr10 | tidygensel: build the gen_tibble | ok | 14.53s | 0.74 | 0.78 |
+| chr6 | tidygensel: build the gen_tibble | ok | 17.90s | 0.75 | 0.81 |
+| chr1 | tidygensel: build the gen_tibble | ok | 22.83s | 1.11 | 1.13 |
+| sim_neutral | tidygensel: build the gen_tibble | ok | 26.04s | 0.79 | 0.81 |
 
 <sub>Done once per dataset and reused by every run of that tool: selscan and rehh have no such step, since they read the VCF on every run (in their total time).</sub>
 
