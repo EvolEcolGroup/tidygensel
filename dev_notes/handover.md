@@ -35,7 +35,14 @@ render, revise the text around the numbers and drop the draft notice.
 **Started 2026-12-08 03:56 on manica01 (tmux `tidygensel_bench`, commit
 `ab64280`): the full benchmark with selscan v3.1.0 only.** Old results
 were cleared (kept: filtered data, rehh and hapbin outputs and timings);
-gen_tibbles are rebuilt. Steps as run: On
+gen_tibbles are rebuilt. **Andrea's option 2 (8 December):** selscan runs at
+1 thread only on chr19 and the small datasets; on `sim_sweep`, `chr1`,
+`chr6`, `chr10`, `sim_neutral` and `scale_100k`/`scale_500k` at 16 threads
+only, one repeat, and with `--trunc-ok` only; the T_bar experiment runs
+selscan on `chr19_small` (nSL) only. This is set by
+`paper/benchmark/config.local.sh` on manica01 (not committed; a copy of its
+logic belongs in `config.sh` if it is kept). Estimated: main part ~4 h,
+large datasets well under a day. Steps as run: On
 manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel
 from it into `RLIB` (`R CMD INSTALL -l ~/project_temp/claude/tidygensel/rlib
 .`, -O2); `make tools` rebuilds gensel against `GENSEL_CORE_DIR=$REPO/src`;
