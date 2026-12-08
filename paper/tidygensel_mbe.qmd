@@ -886,10 +886,11 @@ sweep simulations with msprime [@kelleher2016; @baumdicker2022]; and the
 scaling of run time and memory with sample size (10,000 to 500,000
 haplotypes). The other statistics, and the unphased statistics, are run on
 the same data. tidygensel and gensel run every analysis with 1 and 16
-threads. selscan runs every analysis with 16 threads, and with 1 thread on
-chromosome 19 and the small windows below: on the larger datasets a
-single-threaded selscan run takes from hours to more than half a day, and
-the comparison at one thread is made on chromosome 19. We record
+threads. selscan runs every analysis with 16 threads, and with 1 thread
+only for the single-threaded analyses of @rahman2025 on the two smaller
+real datasets (phased iHS on chromosome 19, phased XP-nSL on chromosome 1)
+and on the small windows below: on the larger datasets a single-threaded
+selscan run takes from hours to more than half a day. We record
 wall-clock time and peak allocated memory; each analysis is repeated (once
 for selscan on the large datasets), and when there are three repeats the
 first is discarded as a warm-up.
@@ -907,10 +908,10 @@ analysis that their outputs are identical, which extends the validation of
 We also compare two other implementations, rehh [@gautier2017] and hapbin
 [@maclean2015], as @rahman2025 do. Both are one to several orders of
 magnitude slower than selscan, and several of their analyses in @rahman2025
-did not finish within 48 hours. We therefore time all six programs on two
+did not finish within 48 hours. We therefore time all five programs on two
 windows of the real data: 5 Mb of chromosome 19 with all 3,202 individuals,
 and 50 Mb of chromosome 1 for CEU against CHB, the wider window compensating
-for the sixteen-fold smaller sample. This places the six relative to one
+for the sixteen-fold smaller sample. This places the five relative to one
 another at a cost of hours rather than node-weeks, and we compare only the
 fast programs on the full-size data. All runs were made on one
 otherwise idle desktop computer (Intel Core i9-13900, 8 performance and 16
@@ -945,6 +946,44 @@ nSL cores, at which it matched v3.1.0 exactly. v3.1.0 scores 3,346 and
 in a class (with `--alt`, which defines EHH for a single homozygous
 individual, tidygensel scored 3,175 unphased iHS and 3,283 nSL cores, all
 identical to v3.1.0).
+
+```{r}
+#| label: bench-accuracy
+acc <- bench_read("accuracy.tsv")
+acc <- if (is.null(acc)) NULL else acc[acc$ref == "selscan3", ]
+acc_n <- if (is.null(acc)) "–" else format(sum(acc$n_common), big.mark = ",")
+acc_runs <- if (is.null(acc)) "–" else nrow(acc)
+acc_diff <- if (is.null(acc)) {
+  "–"
+} else {
+  format(sum(acc$n_common - acc$n_identical), big.mark = ",")
+}
+acc_only_ss <- if (is.null(acc)) {
+  "–"
+} else {
+  format(sum(acc$n_only_selscan), big.mark = ",")
+}
+```
+
+The same held on the benchmark data (@sec-bench-methods). Over
+`r acc_runs` comparisons (every dataset, statistic and phasing, with and
+without `--trunc-ok`), tidygensel and selscan v3.1.0 scored the same loci,
+except `r acc_only_ss` unphased cores where EHH is undefined, and gave
+identical integrals and scores at all but `r acc_diff` of the
+`r acc_n` loci they shared. At these, the scores differed in the last
+printed digit (relative difference below $5 \times 10^{-6}$, except
+$6 \times 10^{-5}$ on an unphased XP-EHH score of $-5 \times 10^{-7}$);
+for XP-EHH on chromosome 1, which accounts for almost all of them, we
+checked that the integrals were identical, so that the differences are
+roundings of the logarithm of a ratio close to one.
+gensel gave the same results as tidygensel in every analysis, except
+for floating-point rounding in XP-EHH: in short stretches of chromosome 1
+where the genetic map is nearly flat, the integrals are of the order of
+$10^{-6}$ cM and a few of them differed by about $10^{-14}$ cM, a few
+units in the last place of a genetic position (at most 80 of 1.3 million
+scores, with a relative difference below $3 \times 10^{-6}$). [**TODO:**
+find where the genetic positions of the two front ends differ in their
+last bits; the map file is parsed identically by both.]{.todo}
 
 The earlier versions differ from v3.1.0, and from tidygensel, where v3.1.0
 changed selscan's rules (@tbl-differences). Phased iHS matched v3.0.1 at
@@ -1067,9 +1106,42 @@ where EHH is undefined.]{.todo}
 
 ## Performance {#sec-res-perf}
 
+```{r}
+#| label: bench-numbers
+bn <- bench_numbers(bench_cells_all, bench_read("timings.tsv"))
+```
+
+In the formal benchmark (@tbl-bench-ihs, @tbl-bench-other), tidygensel
+computed phased iHS on chromosome 19 (6,404 haplotypes,
+`r bn$c19_loci` loci) in `r bn$c19_tg1` with one thread and
+`r bn$c19_tg16` with 16, against `r bn$c19_ss1` and `r bn$c19_ss16` for
+selscan v3.1.0: `r bn$c19_x1` and `r bn$c19_x16` times faster. Over the
+`r bn$n16` analyses that both programs ran with 16 threads, the scan of
+tidygensel was `r bn$tg16_min` to `r bn$tg16_max` times faster than that
+of selscan (median `r bn$tg16_med`), and that of gensel `r bn$gs16_min` to
+`r bn$gs16_max` times (median `r bn$gs16_med`). The speedups were largest
+on the simulated sweep, where EHH extends over thousands of loci
+(@fig-extension): selscan took `r bn$sw_ss16` for phased iHS with 16
+threads, tidygensel `r bn$sw_tg16`. They were smallest for nSL and the
+cross-population statistics, whose extensions are short (at most 100 loci
+for nSL and XP-nSL by default), and with 16 threads, at which most scans
+of tidygensel took one to two seconds. gensel parses the VCF file on every run, as
+selscan does, and this dominated its total time (`r bn$c19_gs_total` for
+phased iHS on chromosome 19, of which `r bn$c19_gs16` was the scan); the
+import of the same file into a `gen_tibble`, made once for all statistics,
+took `r bn$c19_build` (@tbl-bench-build). On the small windows, rehh and
+hapbin were `r bn$small_min` to `r bn$small_max` times slower than
+tidygensel with one thread (@tbl-bench-small). tidygensel and gensel used
+more memory than selscan for single-population statistics (up to
+`r bn$mem_tg` GB against `r bn$mem_ss` GB on chromosome 19, whatever the
+number of threads), and less for the cross-population statistics. [**TODO:** the whole chromosomes 1, 6 and 10, the neutral
+simulation and the samples of 100,000 and 500,000 haplotypes are still
+running; revise this paragraph when they are in.]{.todo}
+
 [**PRELIMINARY.** The timings in @tbl-prelim were measured with one thread
 during development (machines not recorded), and are not the formal benchmark;
-they will be replaced by the results of @sec-bench-methods.]{.prelim} On
+the paragraph and table can be cut or shortened to the history of the
+optimisations now that the formal results are in.]{.prelim} On
 selscan's example data, tidygensel was 30 to 150 times faster than selscan
 v3.0.1 for iHS and nSL, and 8 to 12 times faster for XP-EHH and XP-nSL,
 although its timings predate the optimisations of the kernel described below,
@@ -1158,7 +1230,7 @@ bench_table(bench_cells_all, data.frame(
 
 ```{r}
 #| label: tbl-bench-small
-#| tbl-cap: "Total time of the six programs on the small windows (phased iHS on 5 Mb of chromosome 19 with all 3,202 individuals; phased XP-EHH on 50 Mb of chromosome 1, CEU against CHB), with 1 and 16 threads."
+#| tbl-cap: "Total time of the five programs on the small windows (phased iHS on 5 Mb of chromosome 19 with all 3,202 individuals; phased XP-EHH on 50 Mb of chromosome 1, CEU against CHB), with 1 and 16 threads."
 small <- bench_cells_all
 if (!is.null(small)) {
   small <- small |>

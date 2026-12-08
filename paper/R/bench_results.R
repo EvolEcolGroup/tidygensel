@@ -85,9 +85,10 @@ bench_cell <- function(cells, tool_id, dataset_id, stat_id, phasing_id,
   if (is.null(cells)) {
     return("–")
   }
-  r <- cells[cells$tool == tool_id & cells$dataset == dataset_id &
+  keep <- cells$tool == tool_id & cells$dataset == dataset_id &
     cells$stat == stat_id & cells$phasing == phasing_id &
-    cells$threads == threads_n, , drop = FALSE]
+    cells$threads == threads_n
+  r <- cells[keep, , drop = FALSE]
   if (!nrow(r)) {
     return(design_note)
   }
@@ -98,11 +99,9 @@ bench_cell <- function(cells, tool_id, dataset_id, stat_id, phasing_id,
 }
 
 # selscan runs at one thread only on chr19 and the small datasets (Andrea,
-# 8 December 2026): on the others its one-thread cells are not run
-selscan_one_thread <- c(
-  "chr19", "chr19_small", "xp_chr1_small", "xp_chr1",
-  "scale_10k", "scale_50k"
-)
+# 8 December 2026), and there only in the cells of the selscan 2.1
+# benchmark (paper_grid.tsv) and on the small windows: a missing
+# one-thread selscan cell is "not run" by design
 
 #' A benchmark table: one row per analysis and thread count
 #'
@@ -121,19 +120,17 @@ bench_table <- function(cells, analyses, threads = c(1, 16)) {
   for (i in seq_len(nrow(analyses))) {
     a <- analyses[i, ]
     for (th in threads) {
-      selscan_note <- if (th == 1 && !a$dataset %in% selscan_one_thread) {
-        "not run"
-      } else {
-        "–"
-      }
+      selscan_note <- if (th == 1) "not run" else "–"
       rows[[length(rows) + 1]] <- data.frame(
         Analysis = a$label, Threads = th,
-        tidygensel = bench_cell(cells, "tidygensel", a$dataset, a$stat,
-          a$phasing, th),
-        gensel = bench_cell(cells, "gensel", a$dataset, a$stat, a$phasing,
-          th),
-        `selscan v3.1.0` = bench_cell(cells, "selscan3", a$dataset, a$stat,
-          a$phasing, th,
+        tidygensel = bench_cell(
+          cells, "tidygensel", a$dataset, a$stat, a$phasing, th
+        ),
+        gensel = bench_cell(
+          cells, "gensel", a$dataset, a$stat, a$phasing, th
+        ),
+        `selscan v3.1.0` = bench_cell(
+          cells, "selscan3", a$dataset, a$stat, a$phasing, th,
           design_note = selscan_note
         ),
         check.names = FALSE
@@ -232,4 +229,84 @@ fig_bench_extension <- function() {
       y = "scan time per core (µs)", colour = NULL
     ) +
     theme_minimal(base_size = 9)
+}
+
+#' Numbers quoted in the text of the results
+#'
+#' @param cells the output of [bench_cells()].
+#' @param timings the timings table (`timings.tsv`).
+#' @return a named list of formatted numbers ("–" when missing).
+#' @examples
+#' bench_numbers(bench_cells(bench_read("timings.tsv")),
+#'   bench_read("timings.tsv"))
+bench_numbers <- function(cells, timings) {
+  if (is.null(cells)) {
+    return(list())
+  }
+  get <- function(tool_id, dataset_id, stat_id, phasing_id, th,
+                  what = "scan_s") {
+    keep <- cells$tool == tool_id & cells$dataset == dataset_id &
+      cells$stat == stat_id & cells$phasing == phasing_id &
+      cells$threads == th
+    if (any(keep)) cells[[what]][keep][1] else NA_real_
+  }
+  times <- function(x) {
+    ifelse(is.na(x), "–", ifelse(x < 10, sprintf("%.0f", x),
+      formatC(signif(x, 2), format = "d", big.mark = ",")
+    ))
+  }
+  # scan of selscan divided by that of a tool, over the cells both ran
+  speedups <- function(tool_id, th) {
+    k <- c("dataset", "stat", "phasing", "threads")
+    ss <- cells[cells$tool == "selscan3" & cells$threads == th, c(k, "scan_s")]
+    tg <- cells[cells$tool == tool_id & cells$threads == th, c(k, "scan_s")]
+    m <- merge(ss, tg, by = k, suffixes = c("_ss", "_tool"))
+    m$scan_s_ss / m$scan_s_tool
+  }
+  tg16 <- speedups("tidygensel", 16)
+  gs16 <- speedups("gensel", 16)
+  # total time of rehh and hapbin over that of tidygensel, one thread
+  small_ratio <- function(tool_id, dataset_id, stat_id) {
+    get(tool_id, dataset_id, stat_id, "phased", 1, "total_s") /
+      get("tidygensel", dataset_id, stat_id, "phased", 1, "total_s")
+  }
+  small_slow <- c(
+    small_ratio("rehh", "chr19_small", "ihs"),
+    small_ratio("hapbin", "chr19_small", "ihs"),
+    small_ratio("rehh", "xp_chr1_small", "xpehh"),
+    small_ratio("hapbin", "xp_chr1_small", "xpehh")
+  )
+  is_build <- timings$tool == "tidygensel" & timings$stat == "build" &
+    timings$status == "ok" & timings$dataset == "chr19"
+  build <- timings$wall_s[is_build]
+  is_c19 <- timings$dataset == "chr19" & timings$stat == "ihs" &
+    timings$phasing == "phased"
+  mem <- cells[cells$dataset == "chr19", ]
+  c19 <- function(tool_id, th) get(tool_id, "chr19", "ihs", "phased", th)
+  list(
+    c19_loci = format(max(timings$n_scored[is_c19], na.rm = TRUE),
+      big.mark = ","
+    ),
+    c19_tg1 = bench_time(c19("tidygensel", 1)),
+    c19_tg16 = bench_time(c19("tidygensel", 16)),
+    c19_ss1 = bench_time(c19("selscan3", 1)),
+    c19_ss16 = bench_time(c19("selscan3", 16)),
+    c19_x1 = times(c19("selscan3", 1) / c19("tidygensel", 1)),
+    c19_x16 = times(c19("selscan3", 16) / c19("tidygensel", 16)),
+    c19_gs16 = bench_time(c19("gensel", 16)),
+    c19_gs_total = bench_time(
+      get("gensel", "chr19", "ihs", "phased", 16, "total_s")
+    ),
+    c19_build = bench_time(if (length(build)) min(build) else NA),
+    n16 = length(tg16),
+    tg16_min = times(min(tg16)), tg16_max = times(max(tg16)),
+    tg16_med = times(stats::median(tg16)),
+    gs16_min = times(min(gs16)), gs16_max = times(max(gs16)),
+    gs16_med = times(stats::median(gs16)),
+    sw_ss16 = bench_time(get("selscan3", "sim_sweep", "ihs", "phased", 16)),
+    sw_tg16 = bench_time(get("tidygensel", "sim_sweep", "ihs", "phased", 16)),
+    small_min = times(min(small_slow)), small_max = times(max(small_slow)),
+    mem_tg = sprintf("%.1f", max(mem$memory_gb[mem$tool == "tidygensel"])),
+    mem_ss = sprintf("%.1f", max(mem$memory_gb[mem$tool == "selscan3"]))
+  )
 }
