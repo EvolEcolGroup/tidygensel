@@ -2,6 +2,19 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-08 (laptopX1): alt stop, benchmark on v3.1.0 only, merged into main
+
+- **Done:** With `alt = TRUE`, iHS and nSL now also stop once all
+  haplotypes (individuals) are distinct, as selscan v3.1.0 (Andrea's
+  decision): unphased `alt` now identical to v3.1.0 (iHS 3,175/3,175, nSL
+  3,283/3,283; were 0/2,016). The benchmark runs only selscan v3.1.0
+  (`selscan3` now means v3.1.0; `selscan21` dropped from `TOOLS`, Andrea's
+  decision; `--thap` accuracy runs optional): a mini pipeline on selscan's
+  example data gives every accuracy verdict OK. Full suite 1925 pass, 0
+  fail. `selscan-3.1` merged into `main`; gensel's pin follows.
+- **Where:** `selscan-3.1`: `fc2cbee`, `b0f604c`, and this update.
+- **Notes changed:** `decisions.md` (section 2), `paper/benchmark/plan.md` (4.3).
+
 ## 2026-12-07 (laptopX1): selscan v3.1.0 becomes the reference
 
 - **Done:** Ran selscan v3.1.0 (and v2.0.0, v3.0.1) on the example data and

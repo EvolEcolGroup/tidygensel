@@ -1,17 +1,18 @@
 # tidygensel: handover
 
-Updated 2026-12-07 (laptopX1gen14 + manica01). For the next session: read this and
+Updated 2026-12-08 (laptopX1). For the next session: read this and
 `summary.md` first. History is in `progress.md`; the project, its parts and
 its conventions are in `project.md`, and the designs in the topic documents
 listed in `README.md`.
 
 ## Branches
 
-New on 2026-12-07 (local only, not pushed, at Andrea's request):
-`selscan-3.1` (from `origin/main`; worktree
-`/media/andrea/annex/tmp/claude/tidygensel/wt_selscan31` on laptopX1): the
-kernel follows selscan v3.1.0 (`236a0bf`, `1040a67`). `paper/math-and-clarity`
-has the matching paper update (`7c3eab0`), one commit ahead of origin.
+`selscan-3.1` (the kernel follows selscan v3.1.0, the benchmark runs only
+v3.1.0) was merged into `main` on 2026-12-08: delete it and its worktree
+`/media/andrea/annex/tmp/claude/tidygensel/wt_selscan31` (laptopX1).
+`paper/math-and-clarity` has the matching paper update (`7c3eab0`), one
+commit ahead of origin, **not pushed** (Andrea's request); merge `main`
+into it before more paper work.
 
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
@@ -24,17 +25,21 @@ has the matching paper update (`7c3eab0`), one commit ahead of origin.
 
 ## Next tasks
 
-**New, 2026-12-07:** (a) review `selscan-3.1`, push it and open a PR into
-`main`, then update gensel's submodule pin and rerun gensel's tests (its
-regression outputs on the example data change for iHH12, XP and unphased
-nSL); (b) tomorrow's full benchmark should add selscan v3.1.0
-(`gh release download v3.1.0 -R szpiech/selscan -p
-'selscan-3.1.0-linux-x86_64.tar.gz'`), use it as the accuracy reference,
-and run tidygensel/gensel from `selscan-3.1`; (c) [decide] follow selscan's
-all-distinct stop for unphased statistics with `alt = TRUE`? (decisions.md,
-section 2). Re-run the comparison with `data-raw/selscan/run_selscan.sh <dir>
-v2=... v3=... v31=...` then `Rscript data-raw/selscan/compare_versions.R
-<dir>`.
+**New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
+manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel
+from it into `RLIB` (`R CMD INSTALL -l ~/project_temp/claude/tidygensel/rlib
+.`, -O2); `make tools` rebuilds gensel against `GENSEL_CORE_DIR=$REPO/src`;
+`bash paper/benchmark/01_download.sh selscan` fetches and unpacks v3.1.0.
+The earlier run's checkpoints are in `~/project_temp/claude/tidygensel/bench/done/`
+and its outputs in `results/`: move both aside (the tidygensel, gensel and
+accuracy outputs all change; rehh and hapbin timings can be kept) before
+`bash dev_notes/benchmark/run_desktop.sh` (in tmux). Without selscan v2.1
+and v3.0.1 the ws profile should take about 4-5 hours (7 December: selscan
+v2.1 + v3.0.1 took 3 h 20 min of its 6.5 h). Accuracy expectations are in
+`paper/benchmark/07_compare_outputs.R` (`EXPECT_V31`): any FAILURE is a
+real difference to look at. Re-run the version comparison with
+`data-raw/selscan/run_selscan.sh <dir> v2=... v3=... v31=...` then
+`Rscript data-raw/selscan/compare_versions.R <dir>`.
 
 The next steps of `summary.md`, in the same order and with the same labels.
 

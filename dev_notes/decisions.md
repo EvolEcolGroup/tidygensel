@@ -78,20 +78,24 @@ differed from tidygensel:
   are distinct** (or the maximum extension), as v3.0.1 and v3.1.0 do; v2.0.0
   stopped them when both homozygous classes were all distinct. nSL has no
   cutoff, so no curve should stop another.
+- **With `alt = TRUE`, iHS and nSL also stop once all haplotypes (unphased:
+  all individuals, heterozygotes included) are distinct** (Andrea, 8
+  December 2026), as v3.1.0 does (`totgc == numHaps` in `ihs.cpp`; XP and
+  iHH12 have no such stop). Without `alt` this stop never acts first (EHH
+  is then 0, below any cutoff); with `alt` EHH never falls below 1 / m, so
+  for a class of fewer than 1 / cutoff members it is what ends the
+  extension. Unphased `alt` on the example data with 300 monomorphic loci:
+  iHS 3,175 / 3,175 and nSL 3,283 / 3,283 identical (were 0 / 2,016);
+  phased `alt` unchanged (3,333 and 5,374 identical).
 
 With these changes tidygensel reproduces v3.1.0 at every locus where EHH is
 defined, for every statistic (example data, default parameters; also with
 `--alt` for phased statistics, `--keep-low-freq`, gaps longer than the gap
 scale and `--max-gap`, and XP from phased or unphased VCF input):
 `data-raw/selscan/compare_versions.R`, `tests/testthat/test-selscan.R`.
-Remaining differences: (i) the unphased cores with fewer than 2
+The one remaining difference: the unphased cores with fewer than 2
 homozygous individuals of a class (section 10; v3.1.0 scores 3,346 such iHS
-cores of the example); (ii) **unphased statistics with `--alt`**: selscan
-also stops the extension when all individuals are distinct, where EHH with
-`--alt` is 1/m > 0 and constant, so tidygensel integrates further (0 / 2,016
-unphased iHS values identical on the example with 300 monomorphic loci).
-Not yet decided **[needs you]**: following selscan would stop every
-`alt` curve once all its members are distinct.
+cores of the example), where EHH is undefined.
 
 The table and notes below are the comparison with v2.0.0 and v3.0.1 made
 in November 2026, before these changes.
