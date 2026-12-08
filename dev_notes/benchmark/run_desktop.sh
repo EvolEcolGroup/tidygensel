@@ -223,7 +223,7 @@ phase ws_selscan_fast env PROFILE=ws bash "$BENCH/05_run_selscan.sh" chr19_small
 phase ws_selscan_c19  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" chr19
 # 09_extension.sh skips tidygensel without the gen_tibble, which the clean-up
 # before the full datasets deletes: rebuild it if this phase runs again
-phase ws_extension    env PROFILE=ws bash -c "{ [ -f /gt/chr19_small.gt ] || Rscript /06_run_tidygensel.R build chr19_small; } && bash /09_extension.sh chr19_small_nsl"
+phase ws_extension    env PROFILE=ws bash -c "{ [ -f '$WORK/gt/chr19_small.gt' ] || Rscript '$BENCH/06_run_tidygensel.R' build chr19_small; } && bash '$BENCH/09_extension.sh' chr19_small_nsl"
 phase ws_selscan_swp  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" sim_sweep
 phase ws_ext_sweep    env PROFILE=ws EXT_REPS_SELSCAN=1 bash "$BENCH/09_extension.sh" sim_sweep_ihs
 phase ws_accuracy_ss  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" --accuracy
