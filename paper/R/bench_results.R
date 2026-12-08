@@ -281,7 +281,11 @@ bench_numbers <- function(cells, timings) {
   build <- timings$wall_s[is_build]
   is_c19 <- timings$dataset == "chr19" & timings$stat == "ihs" &
     timings$phasing == "phased"
-  mem <- cells[cells$dataset == "chr19", ]
+  # largest allocated memory of a tool on a dataset, in GB
+  mem <- function(tool_id, dataset_id) {
+    x <- cells$memory_gb[cells$tool == tool_id & cells$dataset == dataset_id]
+    if (length(x)) sprintf("%.1f", max(x)) else "–"
+  }
   c19 <- function(tool_id, th) get(tool_id, "chr19", "ihs", "phased", th)
   list(
     c19_loci = format(max(timings$n_scored[is_c19], na.rm = TRUE),
@@ -306,7 +310,14 @@ bench_numbers <- function(cells, timings) {
     sw_ss16 = bench_time(get("selscan3", "sim_sweep", "ihs", "phased", 16)),
     sw_tg16 = bench_time(get("tidygensel", "sim_sweep", "ihs", "phased", 16)),
     small_min = times(min(small_slow)), small_max = times(max(small_slow)),
-    mem_tg = sprintf("%.1f", max(mem$memory_gb[mem$tool == "tidygensel"])),
-    mem_ss = sprintf("%.1f", max(mem$memory_gb[mem$tool == "selscan3"]))
+    mem_tg = mem("tidygensel", "chr1"), mem_ss = mem("selscan3", "chr1"),
+    mem_gs = mem("gensel", "chr1"),
+    nn_mem_tg = mem("tidygensel", "sim_neutral"),
+    nn_mem_ss = mem("selscan3", "sim_neutral"),
+    nn_mem_gs = mem("gensel", "sim_neutral"),
+    nn_tg16 = bench_time(get("tidygensel", "sim_neutral", "ihs", "phased", 16)),
+    nn_ss16 = bench_time(get("selscan3", "sim_neutral", "ihs", "phased", 16)),
+    c1_tg16 = bench_time(get("tidygensel", "chr1", "ihs", "phased", 16)),
+    c1_ss16 = bench_time(get("selscan3", "chr1", "ihs", "phased", 16))
   )
 }
