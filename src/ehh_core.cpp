@@ -70,6 +70,11 @@
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
 #endif
+#if defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)
+#define EHH_RESTRICT __restrict
+#else
+#define EHH_RESTRICT
+#endif
 
 namespace ehh {
 
@@ -303,53 +308,166 @@ struct Edge {
   int k, t;
 };
 
-void edge_events(const int* d, int m, int q, int t_cap, Edge* e, Edge* st,
-                 EventAccumulator& acc) {
-  // the edges with t <= t_cap (the slot is always written, and kept if
-  // t <= t_cap), then the end marker (position m, an offset below that of
-  // any edge)
-  const int q1 = q + 1;
-  int n = 0;
-  for (int k = 1; k < m; k++) {
-    int tk = q1 - d[k];
-    e[n].k = k;
-    e[n].t = tk;
-    n += (tk <= t_cap);
+// Scratch buffers for building a single-block PairCurve.
+// For caps small relative to the number of kept edges (c <= 4 * n + 64, the
+// common case), the curve is built by counting-sorting the kept edges by
+// offset and merging adjacent runs of identical haplotypes from offset c down
+// to 1. This has no data-dependent stack branches (eliminating the main source
+// of branch mispredictions in iHS and nSL), requires no EventAccumulator
+// bitset, and checks EHH(c) from the run sizes before sorting so a cap guess
+// that is too small aborts after a single linear pass. When c > 4 * n + 64
+// (e.g. the first core of a chunk with a large t_cap), it falls back to the
+// monotone stack in O(n).
+struct BlockCurveWork {
+  std::vector<int> ek;       // kept edge positions (ek[0]=0, ek[1..n], ek[n+1]=m)
+  std::vector<int> et;       // kept edge offsets (et[1..n])
+  std::vector<int> cnt;      // counting-sort histogram / bucket ends (1..c)
+  std::vector<Edge> sorted;  // kept (edge index i, offset t) sorted by desc t
+  std::vector<int> iota;     // precomputed 0, 1, ..., M for fast lo/hi reset
+  std::vector<int> lo, hi;   // compressed run endpoints (0..n)
+  std::vector<int64_t> wsum; // weight accumulator per offset (1..c), always 0 between calls
+  std::vector<Edge> stack;   // fallback monotone stack (when c > 4 * n + 64)
+  EventAccumulator acc;      // fallback accumulator (when c > 4 * n + 64)
+
+  explicit BlockCurveWork(int M)
+    : ek(M + 2), et(M + 2), sorted(M + 1), iota(M + 1), lo(M + 1), hi(M + 1),
+      stack(M + 1) {
+    for (int i = 0; i <= M; i++) iota[i] = i;
   }
-  e[n].k = m;
-  e[n].t = std::numeric_limits<int>::min() + 1;
-  // the state of the accumulator, in local variables (the compiler cannot
-  // keep acc.lo and acc.hi in registers across the stores into acc.wsum)
-  int64_t* wsum = acc.wsum.data();
-  uint64_t* bits = acc.bits.data();
-  size_t lo = acc.lo, hi = acc.hi;
-  // the stack holds edges of increasing offsets, above a sentinel
-  // (position 0, offset -Inf); its top is kept in top (the sentinel when
-  // sp == 0), the entries below it in st[1..sp]
+};
+
+// Build the PairCurve of one allele block (m haplotypes, divergences d[1..m-1])
+// up to offset cap. If check_cutoff is true (used when cap < t_cap and
+// cutoff < 1), returns false early without building the curve whenever
+// EHH(cap) > cutoff (so the caller can retry immediately with a larger cap).
+// Otherwise builds cv with all events up to cap and returns true.
+bool build_block_curve(const int* EHH_RESTRICT d, int m, int q, int cap,
+                       double cutoff, bool check_cutoff, PairCurve& cv,
+                       BlockCurveWork& wk) {
+  cv.tc.clear();
+  cv.wc.clear();
+  if (m <= 1 || cap <= 0) {
+    if (check_cutoff && cv.H(cv.P0) > cutoff) return false;
+    return true;
+  }
+  const int q1 = q + 1;
+  const int d_min = q1 - cap;
+  int* EHH_RESTRICT ek = wk.ek.data();
+  int* EHH_RESTRICT et = wk.et.data();
+  ek[0] = 0;
+  int n = 0;
+  // Branch-free selection of edges with offset t = q + 1 - d[k] <= cap
+  // (equivalently d[k] >= q + 1 - cap).
+  for (int k = 1; k < m; k++) {
+    int dk = d[k];
+    ek[n + 1] = k;
+    et[n + 1] = q1 - dk;
+    n += (dk >= d_min);
+  }
+  ek[n + 1] = m;
+
+  // Early check: EHH(cap) is determined solely by the sizes of the n + 1 runs
+  // between the kept edges. If EHH(cap) > cutoff, decay cannot happen <= cap.
+  if (check_cutoff) {
+    int64_t two_P = 0;
+    for (int i = 0; i <= n; i++) {
+      int64_t sz = ek[i + 1] - ek[i];
+      two_P += sz * (sz - 1);
+    }
+    if (cv.H(static_cast<double>(two_P >> 1)) > cutoff) return false;
+  }
+  if (n == 0) return true;
+
+  // Branch-free counting-sort + flat compressed interval merge when cap is
+  // modest relative to n.
+  if (static_cast<int64_t>(cap) <= 4 * static_cast<int64_t>(n) + 64) {
+    const size_t need = static_cast<size_t>(cap) + 2;
+    if (wk.cnt.size() < need) {
+      size_t sz = std::max(need, 2 * wk.cnt.size());
+      wk.cnt.resize(sz);
+      wk.wsum.resize(sz, 0);
+    }
+    int* EHH_RESTRICT cnt = wk.cnt.data();
+    std::memset(cnt + 1, 0, static_cast<size_t>(cap) * sizeof(int));
+    for (int i = 1; i <= n; i++) {
+      cnt[et[i]]++;
+    }
+    int total = 0;
+    for (int t = cap; t >= 1; t--) {
+      int ct = cnt[t];
+      cnt[t] = total;
+      total += ct;
+    }
+    Edge* EHH_RESTRICT sorted = wk.sorted.data();
+    for (int i = 1; i <= n; i++) {
+      int ti = et[i];
+      sorted[cnt[ti]++] = {i, ti};
+    }
+    int* EHH_RESTRICT lo = wk.lo.data();
+    int* EHH_RESTRICT hi = wk.hi.data();
+    const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(int);
+    std::memcpy(lo, wk.iota.data(), nbytes);
+    std::memcpy(hi, wk.iota.data(), nbytes);
+    int64_t* EHH_RESTRICT wsum = wk.wsum.data();
+    // Single branch-free merge pass in descending offset order.
+    for (int j = 0; j < n; j++) {
+      const int i = sorted[j].k;
+      const int ti = sorted[j].t;
+      const int L = lo[i - 1];
+      const int R = hi[i];
+      const int km = ek[i];
+      wsum[ti] += static_cast<int64_t>(km - ek[L]) * (ek[R + 1] - km);
+      hi[L] = R;
+      lo[R] = L;
+    }
+    // Branch-free extraction in ascending offset order, resetting wsum to 0.
+    cv.tc.resize(cap + 1);
+    cv.wc.resize(cap + 1);
+    int* EHH_RESTRICT tc_out = cv.tc.data();
+    double* EHH_RESTRICT wc_out = cv.wc.data();
+    int n_ev = 0;
+    for (int t = 1; t <= cap; t++) {
+      int64_t w = wsum[t];
+      wsum[t] = 0;
+      tc_out[n_ev] = t;
+      wc_out[n_ev] = static_cast<double>(w);
+      n_ev += (w != 0);
+    }
+    cv.tc.resize(n_ev);
+    cv.wc.resize(n_ev);
+    return true;
+  }
+
+  // Fallback for large cap (O(n) monotone stack + bitset accumulator).
+  wk.acc.ensure(cap);
+  int64_t* EHH_RESTRICT wsum = wk.acc.wsum.data();
+  uint64_t* EHH_RESTRICT bits = wk.acc.bits.data();
+  size_t lo_w = wk.acc.lo, hi_w = wk.acc.hi;
+  Edge* EHH_RESTRICT st = wk.stack.data();
   Edge top = {0, std::numeric_limits<int>::min()};
   int sp = 0;
-  // the last iteration (the end marker) pops all the edges
-  for (int i = 0; i <= n; i++) {
-    const Edge cur = e[i];
-    // pop the edges with offsets >= cur.t, with right bound cur.k: all
-    // have 1 <= t <= t_cap
+  ek[n + 1] = m;
+  et[n + 1] = std::numeric_limits<int>::min() + 1;
+  for (int i = 1; i <= n + 1; i++) {
+    const Edge cur = {ek[i], et[i]};
     while (top.t >= cur.t) {
       const Edge j = top;
-      const int left = st[sp].k;
-      top = st[sp];
-      --sp;
-      int64_t w = static_cast<int64_t>(j.k - left) * (cur.k - j.k);
+      const Edge below = st[sp--];
+      top = below;
+      int64_t w = static_cast<int64_t>(j.k - below.k) * (cur.k - j.k);
       wsum[j.t] += w;
       size_t kw = static_cast<size_t>(j.t) >> 6;
       bits[kw] |= static_cast<uint64_t>(1) << (j.t & 63);
-      lo = std::min(lo, kw);
-      hi = std::max(hi, kw);
+      lo_w = std::min(lo_w, kw);
+      hi_w = std::max(hi_w, kw);
     }
     st[++sp] = top;
     top = cur;
   }
-  acc.lo = lo;
-  acc.hi = hi;
+  wk.acc.lo = lo_w;
+  wk.acc.hi = hi_w;
+  wk.acc.extract(cv);
+  return true;
 }
 
 // number of pairs among m items, as a double (exact below 2^53)
@@ -909,8 +1027,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int dir = forward ? 0 : 1; // forward sweep = downstream extension
   if (M == 0) return; // no haplotypes: no core can be scored
   std::vector<unsigned char> x(M);
-  std::vector<Edge> edges(M + 1), stack(M + 1);
-  EventAccumulator acc;
+  BlockCurveWork wk(M);
   DecayCap dcap[3]; // one per block (allele)
   PairCurve cv[3], cc;
   for (int b = 0; b < 3; b++) {
@@ -978,36 +1095,41 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     // block finally has the events up to min(T_star, t_cap).
     int start[3] = {0, m[0], m[0] + m[1]};
     int cap[3] = {-1, -1, -1}; // -1: block not built yet
-    auto build = [&](int b, int c) {
-      cap[b] = c;
-      acc.ensure(c);
+    auto build = [&](int b, int c, bool check_cut) -> bool {
       cv[b].P0 = n_pairs(m[b]);
       cv[b].m = m[b];
       cv[b].alt = p.alt;
-      edge_events(pb.d.data() + start[b], m[b], q, c, edges.data(),
-                  stack.data(), acc);
-      acc.extract(cv[b]);
+      bool built = build_block_curve(pb.d.data() + start[b], m[b], q, c,
+                                     cutoff, check_cut && c < t_cap && cutoff < 1.0,
+                                     cv[b], wk);
+      if (built) cap[b] = c;
+      return built;
     };
-    if (p.phased) {
-      build(b_anc, dcap[b_anc].first(q, t_cap, false));
-      build(b_der, dcap[b_der].first(q, t_cap, false));
-    } else {
-      int c = std::max(dcap[b_anc].first(q, t_cap, false),
-                       dcap[b_der].first(q, t_cap, false));
-      build(b_anc, c);
-      build(b_der, c);
+    auto build_to_decay = [&](int b, int c0) -> int {
+      int c = c0;
+      while (!build(b, c, true)) {
+        c = DecayCap::next(c, t_cap);
+      }
+      int T = cv[b].first_decay(cutoff, 1.0);
+      while (T == T_INF && cap[b] < t_cap) {
+        c = DecayCap::next(cap[b], t_cap);
+        while (!build(b, c, true)) {
+          c = DecayCap::next(c, t_cap);
+        }
+        T = cv[b].first_decay(cutoff, 1.0);
+      }
+      return T;
+    };
+    int c_anc0 = dcap[b_anc].first(q, t_cap, false);
+    int c_der0 = dcap[b_der].first(q, t_cap, false);
+    if (!p.phased) {
+      int c = std::max(c_anc0, c_der0);
+      c_anc0 = c;
+      c_der0 = c;
     }
     // EHH starts at 1 at the core (as in selscan)
-    int T_d = cv[b_der].first_decay(cutoff, 1.0);
-    while (T_d == T_INF && cap[b_der] < t_cap) {
-      build(b_der, DecayCap::next(cap[b_der], t_cap));
-      T_d = cv[b_der].first_decay(cutoff, 1.0);
-    }
-    int T_a = cv[b_anc].first_decay(cutoff, 1.0);
-    while (T_a == T_INF && cap[b_anc] < t_cap) {
-      build(b_anc, DecayCap::next(cap[b_anc], t_cap));
-      T_a = cv[b_anc].first_decay(cutoff, 1.0);
-    }
+    int T_a = build_to_decay(b_anc, c_anc0);
+    int T_d = build_to_decay(b_der, c_der0);
     dcap[b_der].update(q, T_d);
     dcap[b_anc].update(q, T_a);
     int T_star = std::max(T_d, T_a);
@@ -1016,12 +1138,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
       // until their own EHH is 0, i.e. until all individuals are distinct
       // (the heterozygotes too), or up to the maximum extension, as in
       // selscan v3 (v2.0 stopped them with the homozygous curves)
-      build(1, std::min(T_star, t_cap));
-      int T_h = cv[1].first_decay(cutoff, 1.0);
-      while (T_h == T_INF && cap[1] < t_cap) {
-        build(1, DecayCap::next(cap[1], t_cap));
-        T_h = cv[1].first_decay(cutoff, 1.0);
-      }
+      int T_h = build_to_decay(1, std::min(T_star, t_cap));
       T_star = std::max(T_star, T_h);
     }
     if (p.alt) {
@@ -1035,7 +1152,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
       int T_u = 0;
       for (int b = 0; b < (p.phased ? 2 : 3); b++) {
         if (m[b] < 2) continue;
-        if (cap[b] < lim) build(b, lim);
+        if (cap[b] < lim) build(b, lim, false);
         int z = cv[b].first_distinct();
         if (z == T_INF) {
           T_u = T_INF;
@@ -1048,9 +1165,9 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     if (!p.phased) {
       // min(T_star, t_cap) is T_fin, below
       int need = std::min(T_star, t_cap);
-      if (cap[b_anc] < need) build(b_anc, need);
-      if (cap[b_der] < need) build(b_der, need);
-      build(1, need);
+      if (cap[b_anc] < need) build(b_anc, need, false);
+      if (cap[b_der] < need) build(b_der, need, false);
+      if (cap[1] < need) build(1, need, false);
     }
 
     double* out = task.out;
