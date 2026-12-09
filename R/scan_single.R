@@ -188,7 +188,8 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   gpos <- if (stat == "ihs") .map_positions(loci, map) else loci$position
 
   rows_list <- .group_rows(.x)
-  counts <- .allele_counts(.x, n_cores)
+  counts <- .allele_counts(.x, n_cores, rows_list = rows_list, fbm = fbm,
+                           loci = loci)
 
   # (the fixed settings of each statistic, e.g. the cutoff of 0 of nSL, are
   # applied by ehh::scan_params(), in src/ehh_results.cpp)

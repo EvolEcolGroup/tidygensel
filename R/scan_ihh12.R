@@ -61,7 +61,8 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   .check_loci_order(.x, genetic_dist = map == "genetic")
   gpos <- .map_positions(loci, map)
   rows_list <- .group_rows(.x)
-  counts <- .allele_counts(.x, n_cores)
+  counts <- .allele_counts(.x, n_cores, rows_list = rows_list, fbm = fbm,
+                           loci = loci)
   # (iHH12 is phased, without alt: ehh::scan_params())
   params <- list(
     stat = "ihh12", phased = TRUE, cutoff = cutoff, max_extend = max_extend,

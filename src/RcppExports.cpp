@@ -96,6 +96,32 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// ehh_allele_counts_cpp
+List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols, int n_cores);
+RcppExport SEXP _tidygensel_ehh_allele_counts_cpp(SEXP BMSEXP, SEXP rows_listSEXP, SEXP colsSEXP, SEXP n_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Environment >::type BM(BMSEXP);
+    Rcpp::traits::input_parameter< List >::type rows_list(rows_listSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cols(colsSEXP);
+    Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_allele_counts_cpp(BM, rows_list, cols, n_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ehh_flat_chroms_cpp
+CharacterVector ehh_flat_chroms_cpp(SEXP chrom, NumericVector gpos);
+RcppExport SEXP _tidygensel_ehh_flat_chroms_cpp(SEXP chromSEXP, SEXP gposSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type chrom(chromSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type gpos(gposSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_flat_chroms_cpp(chrom, gpos));
+    return rcpp_result_gen;
+END_RCPP
+}
 // parse_genetic_map_cpp
 List parse_genetic_map_cpp(RawVector bytes, std::string file);
 RcppExport SEXP _tidygensel_parse_genetic_map_cpp(SEXP bytesSEXP, SEXP fileSEXP) {
@@ -116,6 +142,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 6},
     {"_tidygensel_ehh_kernel_params_cpp", (DL_FUNC) &_tidygensel_ehh_kernel_params_cpp, 1},
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 6},
+    {"_tidygensel_ehh_allele_counts_cpp", (DL_FUNC) &_tidygensel_ehh_allele_counts_cpp, 4},
+    {"_tidygensel_ehh_flat_chroms_cpp", (DL_FUNC) &_tidygensel_ehh_flat_chroms_cpp, 2},
     {"_tidygensel_parse_genetic_map_cpp", (DL_FUNC) &_tidygensel_parse_genetic_map_cpp, 2},
     {NULL, NULL, 0}
 };

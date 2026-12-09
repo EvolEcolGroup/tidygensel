@@ -111,11 +111,10 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
   int st = factor_code(ehh::locus_result(s, phased, nullptr, nullptr,
                                          ehh::ST_NOT_CORE, ehh::ST_NOT_CORE,
                                          NA_REAL, v.data(), d.data()));
-  for (R_xlen_t i = 0; i < n; i++) {
-    for (int c = 0; c < nv; c++) vp[c][i] = v[c];
-    for (int c = 0; c < nd; c++) dp[c][i] = d[c];
-    sp[i] = st;
-  }
+  // fill each output column contiguously rather than striding across columns
+  for (int c = 0; c < nv; c++) std::fill(vp[c], vp[c] + n, v[c]);
+  for (int c = 0; c < nd; c++) std::fill(dp[c], dp[c] + n, d[c]);
+  std::fill(sp, sp + n, st);
   // then the loci of each task
   for (R_xlen_t t = 0; t < res.size(); t++) {
     List r = res[t];
