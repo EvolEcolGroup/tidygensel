@@ -2,6 +2,16 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-09 (laptopX1gen14, manica01): speed review of tidygensel, gensel and the VCF readers
+
+- **Done:** Merged #12 (CI green) and pinned gensel to it (gensel#4). Profiled whole runs at full scale (chr19, 3202 x 1.4M; xp_chr1; scale_500k) and sped up three code bases, all outputs identical:
+  - **tidygensel #16** (`perf/scan2`, agent B): SSE2 counts and per-locus preparation in C++, so fewer R garbage collections; loci_ihs at 8 threads 1.29 to 0.97 s.
+  - **gensel#5** (`perf/reader`): libdeflate 1.27 bundled, SIMD decoding, less serial work; chr19 ihs at 8 threads 4.49 to 1.91 s, at 1 thread 24.3 to 9.6 s.
+  - **tidypopgen** `perf/vcf-reader` (agent A): gen_tibble(chr19) 31.9 to 13.7 s at 1 thread, 6.6 to 3.2 s at 8.
+- **Where:** tidygensel #16 (open), gensel#5 (open), tidypopgen `perf/vcf-reader` (PR into dev).
+- **Decisions:** libdeflate as a git submodule of gensel (Andrea); no libdeflate in tidypopgen for now (Andrea, to think about).
+- **Notes changed:** `speed_2026-12.md` (new), `README.md`, `handover.md`, `summary.md`.
+
 ## 2026-12-08 (laptopX1): alt stop, benchmark on v3.1.0 only, merged into main
 
 - **Done:** With `alt = TRUE`, iHS and nSL now also stop once all

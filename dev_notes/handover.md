@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-08 (laptopX1). For the next session: read this and
+Updated 2026-12-09 (laptopX1gen14; speed review). For the next session: read this and
 `summary.md` first. History is in `progress.md`; the project, its parts and
 its conventions are in `project.md`, and the designs in the topic documents
 listed in `README.md`.
@@ -21,9 +21,28 @@ into it before more paper work.
 | `phased_tibble` | an earlier move to tidypopgen's phased `gen_tibble`s (superseded on `main`) | `main` | yes | no: check, then delete |
 | `ccr-b9133e3a-zzy7vf` | a cloud review branch | `main` | yes | no: delete |
 | `standalone` | the pure C++ core for gensel | `main` | yes | yes (into `main`): delete |
+| `perf/speed` | PR #12: faster kernel and allele counts (merged into `main` at `05f3c89`, version 0.0.0.9003) | `main` | yes | yes: delete |
+| `perf/scan2` | PR #16 (open, CI green): SSE2 counts, per-locus preparation in C++, kernel outputs in C++ memory (fewer R garbage collections), version 0.0.0.9004; worktree `~/git/tidygensel_scanspeed` (laptopX1gen14). Also carries these notes | `main` | yes | no: review and merge |
+| `article-benchmark` | the benchmark article (another session); its handover has the article's next steps | `main` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
 ## Next tasks
+
+**Speed review, 2026-12-09 (`speed_2026-12.md`).** Three PRs wait for
+Andrea, all with identical outputs and desktop timings:
+- tidygensel #16 (`perf/scan2`): merge into `main` (CI green). gensel's
+  pin need not change: #16 leaves `ehh_core.*` and `ehh_results.*` as they
+  are.
+- gensel#5 (`perf/reader`): libdeflate 1.27 as a submodule
+  (`external/libdeflate`), SIMD decoding, less serial work. gensel has no
+  CI: `ctest` 11/11 and identical outputs on chr19, xp_chr1 were checked
+  on both machines.
+- tidypopgen `perf/vcf-reader` (PR into `dev`): the VCF reader, 2.3x at
+  1 thread.
+After the merges, tell the benchmark article's session (it held gensel's
+whole runs until re-timed) the merged commits, so that it reinstalls and
+re-times tidygensel, gensel and tidypopgen on manica01.
+
 
 **New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
 manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel
@@ -75,5 +94,9 @@ The next steps of `summary.md`, in the same order and with the same labels.
 - Currently active in tmux `tidygensel_bench` on `manica01`: `bash ~/git/tidygensel/dev_notes/benchmark/run_desktop.sh`.
 
 ## Backlog
+
+- Kernel: parallelism within a locus for very many haplotypes (scale_500k: 16 threads slower than 8 in the scan; the PBWT warm-up of independent chunks is limited by memory bandwidth). See `speed_2026-12.md`.
+- tidypopgen `gt_load()`: ~1.1 s on chr19, mostly `readRDS()` of the loci table; factors for the alleles and cheaper names would halve it, and the names cost every R garbage collection in a scan.
+- gensel: fuse BGZF decompression with genotype decoding for records of very many samples (memory bound at 250k samples).
 
 - gensel: options that do not apply to a statistic (errors now; selscan ignores them), and continuous integration (CMake and CTest, with the submodule). When tidygensel's core changes, update gensel's pin and run its tests (`project.md`, section 4).
