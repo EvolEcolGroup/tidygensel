@@ -40,15 +40,10 @@ abstract: |
   method is implemented in a dependency-free C++ library with two front
   ends, the R package tidygensel (on tidypopgen file-backed matrices) and
   the command-line tool gensel (on VCF files). Both run in parallel and
-  reproduce selscan v3.1.0 at every core where EHH is defined. In 51
-  analyses of human chromosomes and simulated data with 16 threads, the
-  scan of tidygensel, which leaves out reading the input, was 5 to 270
-  times faster than that of selscan v3.1.0 (median 11), and 22 and 55
-  times faster in the two whole-chromosome analyses run with one thread.
-  From the VCF file, a single analysis, including its one-off import into
-  tidypopgen, was a median of 2.8 times faster than a run of selscan (up
-  to 40 times), and each further analysis of the same data a median of 8
-  times faster.
+  reproduce selscan v3.1.0 at every core where EHH is defined. On whole
+  human chromosomes and simulated data, their scans were much faster than
+  those of selscan, and tidygensel remained faster when the import of the
+  VCF file is included.
 keywords:
   - positive selection
   - extended haplotype homozygosity
