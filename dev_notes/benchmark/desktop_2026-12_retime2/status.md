@@ -62,3 +62,10 @@
 - Wed 09 Dec 17:53: done ss_chr1 (21 min, free 559G)
 - Wed 09 Dec 17:56: start ss_sim_neutral (load 0.45 3.65 5.18, free 559G)
 - Wed 09 Dec 19:13: done ss_sim_neutral (77 min, free 559G)
+- Wed 09 Dec 19:13: pushed the selscan re-timing: bench-workflows@00a1a21
+- Wed 09 Dec 19:16: start workflows (load 0.42 3.99 5.97, free 559G)
+- Wed 09 Dec 20:13: done workflows (56 min, free 541G)
+- Wed 09 Dec 20:16: start workflow_tables (load 0.54 4.16 5.49, free 541G)
+- Wed 09 Dec 20:16: done workflow_tables (0 min, free 541G)
+- Wed 09 Dec 20:16: all phases finished
+- Wed 09 Dec 20:16: reporting (free 550G)
