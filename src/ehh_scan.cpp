@@ -28,6 +28,7 @@
 
 #include "ehh_core.h"
 #include "ehh_results.h"
+#include "ehh_task_output.h"
 
 using namespace Rcpp;
 
@@ -231,14 +232,18 @@ List ehh_kernel_params_cpp(List params) {
 //'   table (.scan_loci()), rather than copies of them for each task (R
 //'   vectors of one value per locus that made the scans of large data sets
 //'   spend much time in garbage collection)
+//' @param external if TRUE, the outputs of each task are kept in C++
+//'   memory (an external pointer, read by ehh_results_cpp()), which R does
+//'   not count when it decides to collect garbage
 //' @returns a list (one element per task) of lists with elements values
-//'   (matrix) and status (matrix, downstream and upstream)
+//'   (matrix) and status (matrix, downstream and upstream), or, with
+//'   external = TRUE, of external pointers to the same (EhhTaskOutput)
 //' @keywords internal
 //' @noRd
 // [[Rcpp::export]]
 List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
                   IntegerVector lut_unphased, List params, int n_cores,
-                  SEXP loci = R_NilValue) {
+                  SEXP loci = R_NilValue, bool external = false) {
   XPtr<FBM> xpBM = BM["address"];
   ehh::GenotypeMatrix gm;
   gm.base = static_cast<const unsigned char*>(xpBM->matrix());
@@ -325,12 +330,25 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
       t.gpos.assign(gpos.begin(), gpos.end());
     }
     t.is_core.assign(is_core.begin(), is_core.end());
-    NumericMatrix vals(n, 2 * n_val);
-    std::fill(vals.begin(), vals.end(), NA_REAL);
-    IntegerMatrix status(n, 2);
-    t.out = vals.begin();
-    t.status = status.begin();
-    res[i] = List::create(_["values"] = vals, _["status"] = status);
+    if (external) {
+      // (owned by the external pointer from the start, so that nothing
+      // leaks if a later step fails)
+      XPtr<EhhTaskOutput> o(new EhhTaskOutput, true);
+      res[i] = o;
+      o->n = static_cast<size_t>(n);
+      o->ncol = 2 * n_val;
+      o->values.assign(static_cast<size_t>(n) * 2 * n_val, NA_REAL);
+      o->status.assign(static_cast<size_t>(n) * 2, 0);
+      t.out = o->values.data();
+      t.status = o->status.data();
+    } else {
+      NumericMatrix vals(n, 2 * n_val);
+      std::fill(vals.begin(), vals.end(), NA_REAL);
+      IntegerMatrix status(n, 2);
+      t.out = vals.begin();
+      t.status = status.begin();
+      res[i] = List::create(_["values"] = vals, _["status"] = status);
+    }
   }
 
   // cheap checks of the tasks (lengths, indices, populations), reported as

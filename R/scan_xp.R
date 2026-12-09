@@ -197,7 +197,7 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   )
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
-    n_cores = n_cores, loci = .scan_loci(loci, gpos)
+    n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
   )
   task_loci <- lapply(tasks, `[[`, "loci_index")
   rm(tasks)

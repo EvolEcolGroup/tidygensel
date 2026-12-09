@@ -92,7 +92,7 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   rm(sets)
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
-    n_cores = n_cores, loci = .scan_loci(loci, gpos)
+    n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
   )
   # (as in .scan_single(), only the loci of the tasks are needed from now
   # on, and group_output() frees the results of the tasks of each group, and

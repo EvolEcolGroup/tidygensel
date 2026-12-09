@@ -113,12 +113,16 @@ ehh_kernel_params_cpp <- function(params) {
 #'   table (.scan_loci()), rather than copies of them for each task (R
 #'   vectors of one value per locus that made the scans of large data sets
 #'   spend much time in garbage collection)
+#' @param external if TRUE, the outputs of each task are kept in C++
+#'   memory (an external pointer, read by ehh_results_cpp()), which R does
+#'   not count when it decides to collect garbage
 #' @returns a list (one element per task) of lists with elements values
-#'   (matrix) and status (matrix, downstream and upstream)
+#'   (matrix) and status (matrix, downstream and upstream), or, with
+#'   external = TRUE, of external pointers to the same (EhhTaskOutput)
 #' @keywords internal
 #' @noRd
-ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci = NULL) {
-    .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores, loci)
+ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci = NULL, external = FALSE) {
+    .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores, loci, external)
 }
 
 #' Find contiguous chromosomes whose genetic_dist is constant (internal)
@@ -163,10 +167,10 @@ ehh_flat_chroms_cpp <- function(chrom, gpos) {
 #'   for XP statistics), tasks (one per chromosome with retained loci, each
 #'   a list of loci_index, the 1-based indices of its retained loci, and
 #'   is_core, whether each is a core), first (the 1-based index of the
-#'   first retained locus of each task), n_missing_retained (the number of retained loci with missing genotypes
-#'   in any of its populations) and n_missing (the number of loci with
-#'   missing genotypes in its populations pooled); the counts are integers
-#'   if they fit
+#'   first retained locus of each task), n_missing_retained (the number of
+#'   retained loci with missing genotypes in any of its populations) and
+#'   n_missing (the number of loci with missing genotypes in its
+#'   populations pooled); the counts are integers if they fit
 #' @keywords internal
 #' @noRd
 ehh_scan_loci_cpp <- function(BM, rows_list, cols, chrom, stat, maf, keep_low_freq, n_cores) {

@@ -36,7 +36,7 @@ ns <- asNamespace("tidygensel")
 orig <- get("ehh_scan_cpp", envir = ns)
 captured <- NULL
 wrapper <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores,
-                    loci = NULL) {
+                    loci = NULL, external = FALSE) {
   # (the scans give the columns and positions of all the loci in `loci`,
   # and only the indices of its loci in each task: the tasks are written
   # with the values of their loci)
@@ -51,7 +51,7 @@ wrapper <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores,
   }
   captured <<- list(BM = BM, tasks = full, lut_phased = lut_phased,
     lut_unphased = lut_unphased, params = params)
-  orig(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci)
+  orig(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci, external)
 }
 unlockBinding("ehh_scan_cpp", ns)
 assign("ehh_scan_cpp", wrapper, envir = ns)
