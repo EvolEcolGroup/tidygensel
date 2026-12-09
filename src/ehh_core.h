@@ -102,6 +102,11 @@ struct ScanParams {
                      // (ST_HETS); ignored otherwise
   bool xp;           // cross-population statistic
   int min_chunk = 2000; // minimum loci per parallel chunk of a sweep
+  int pack_min = 1 << 15; // phased data: fewest haplotypes from which the
+                          // PBWT update reads their alleles from one bit
+                          // each rather than one byte (faster once the
+                          // bytes no longer fit in the first level cache;
+                          // the results are the same)
 };
 
 // One task: one chromosome for one population (or, for XP statistics, for a

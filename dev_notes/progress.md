@@ -2,6 +2,13 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-09 (laptopX1gen14): kernel for very large samples (#17)
+
+- **Done:** Profiled the kernel alone on 500,000 simulated haplotypes; SSE2 edge selection and alleles packed into bits for the PBWT update: iHS 20.2 to 12.6 s on 1 thread, 7.2 to 4.6 s on 4, identical outputs, tests 1953/0. Parallelism within a locus prototyped and dropped (slower than the chunks).
+- **Where:** `perf/kernel-large-samples` (`37eed5d`), PR #17 (open), version 0.0.0.9005. Prototype on `perf/within-locus` (local only).
+- **Decisions:** try the memory-traffic changes, and wait for manica01's benchmark to finish before any desktop run (Andrea).
+- **Notes changed:** `speed_2026-12.md` (section "Very large samples"), `speed_2026-12/large_samples/`.
+
 ## 2026-12-09 (laptopX1gen14): speed review merged
 
 - **Done:** Merged tidygensel #16 (`e584e72`), tidypopgen#281 (squash into `dev`, `0fb0023`) and gensel#5 (`1446bca`), all CI green (gensel has no CI: `ctest` 11/11 after pinning its core to `e584e72`, which changes no code it builds). Corrected #281's comment on libdeflate (its trial used 1.23 without padding).
