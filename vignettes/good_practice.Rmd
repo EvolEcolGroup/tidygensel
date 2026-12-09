@@ -20,8 +20,9 @@ summarised. This vignette collects good practice for selection scans with
 
 The guidance here draws heavily on the comprehensive overview of EHH-based
 statistics, their normalisation and downstream analysis by **Rahman, Smith &
-Szpiech (2026)**, and on the selscan manual (Szpiech & Hernandez 2014), on
-which the definitions in `tidygensel` are based; we adapt their
+Szpiech (2026)**, and on selscan (Szpiech & Hernandez 2014) and its manual: the definitions
+and rules of `tidygensel` follow selscan's current version, v3.1.0, whose
+results it reproduces wherever EHH is defined; we adapt their
 recommendations to the `tidypopgen` workflow, and refer to the original
 papers for each statistic. Readers are encouraged to consult Rahman et al.
 (2026) for simulations illustrating the behaviour of each statistic.
@@ -164,7 +165,9 @@ explaining why (selscan omits them, with a warning in its log):
 count(ihs, group, status)
 ```
 
-- `not_core`: the locus is not a core (minor allele frequency below `maf`).
+- `not_core`: the locus is not a core (minor allele frequency below `maf`;
+  for XP statistics, a locus that does not segregate in the two populations
+  pooled, which is not used at all).
 - `edge`: the extension reached the end of the chromosome before EHH
   decayed. Set `trunc_ok = TRUE` to integrate up to the end instead (scores
   near chromosome ends are then based on truncated curves).
@@ -189,9 +192,15 @@ with unreliable genetic distances) to mask, as discussed by Rahman et al.
 (2026). Scattered missing values are not a problem for window-based
 summaries.
 
-The defaults follow selscan: EHH is integrated until it decays below
-`cutoff = 0.05`, up to `max_extend = 1` Mb from the core for iHS, XP-EHH and
-iHH12, or 100 loci for nSL and XP-nSL.
+The defaults and rules follow selscan v3.1.0. EHH is integrated until it
+decays to `cutoff = 0.05`, up to `max_extend = 1` Mb from the core, for iHS
+(each allele until its own EHH decays), XP-EHH (until the EHH of the two
+populations pooled decays) and iHH12 (until EHH12 itself decays). nSL has
+no cutoff: its curves are integrated until all haplotypes are distinct, up
+to 100 loci; XP-nSL stops on the pooled EHH, up to 100 loci. With
+`alt = TRUE`, EHH never falls below one over the number of haplotypes, so
+iHS and nSL also stop as soon as all haplotypes (for unphased data, all
+individuals) are distinct, as in selscan.
 
 ## 4. Normalisation
 

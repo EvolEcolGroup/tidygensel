@@ -17,3 +17,4 @@ reference:
   - title: "Data"
     contents:
       - example_phased_gt
+      - gt_add_genetic_dist

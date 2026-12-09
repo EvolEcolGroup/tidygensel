@@ -64,22 +64,26 @@ Before and after calling the kernel, the R wrappers (`R/scan_single.R`,
    non-decreasing genetic positions
    (`tidypopgen::is_loci_table_ordered(error_on_false = TRUE)`), and a
    genetic map on every chromosome;
-2. count alternate and valid alleles at every locus for every group with
-   `tidypopgen::loci_alt_freq(as_counts = TRUE)` (one pass over the FBM,
-   multithreaded in tidypopgen), giving allele frequencies and the number
-   of missing genotypes;
+2. count alternate and valid alleles at every locus for every group, in
+   one multithreaded pass over the FBM (SSE2 byte matching when the
+   `code256` has at most 4 non-missing values, all integer dosages, and the
+   rows of the group are contiguous; a look-up table otherwise), giving
+   allele frequencies and the number of missing genotypes;
 3. choose, for each group, the **retained loci** (used to build haplotypes:
    minor allele frequency at least `maf`, unless `keep_low_freq = TRUE`; all
    loci for XP statistics) and the **core loci** (where a score is computed:
    minor allele frequency at least `maf` and polymorphic; for XP, loci that
-   segregate in the pooled sample: `ehh::locus_role()`, through
-   `ehh_loci_cpp()`), and stop if a retained locus has a missing genotype.
+   segregate in the pooled sample: `ehh::locus_role()`), and stop if a
+   retained locus has a missing genotype (XP: any locus).
    The minor allele frequency is computed from the allele counts
    (`ehh::minor_allele_freq()`), so that a locus whose frequency equals
    `maf` is kept, as in selscan v3;
 4. build one **task** per group (or pair of groups) and chromosome: the FBM
-   rows of the individuals, the FBM columns, physical and genetic positions
-   of the retained loci, and which of them are cores;
+   rows of the individuals, the indices of the retained loci in the loci
+   table, and which of them are cores. Steps 2-4 are one C++ call,
+   `ehh_scan_loci_cpp()`, which returns only the frequencies and the tasks
+   to R; `ehh_scan_cpp()` takes the FBM columns and positions of the loci
+   of each task from the columns of the loci table (`.scan_loci()`);
 5. call the kernel (with the parameters of `ehh::scan_params()`), then turn
    the per-direction results of the tasks of each group into the scores and
    statuses of its loci, and standardise them (`ehh::locus_result()` and
@@ -115,7 +119,29 @@ chromosome (O(number of loci); section 2.7).
 
 Missing genotypes (bytes decoding to NA) stop the computation with an error;
 the R wrappers check for them first with the counts from
-`loci_alt_freq()`.
+`ehh_scan_loci_cpp()`.
+
+### 1.5 Garbage collection: no R vectors of one value per locus
+
+On whole chromosomes, R's garbage collection was most of the time spent
+outside the kernel (December 2026, PR "scan preparation"): every full
+collection marks the whole heap, including the 1.4M locus names of chr19
+(about 0.15 s each on laptopX1gen14), and the scans allocated 150-270 MB of
+R vectors of one value per locus (allele counts, roles, frequencies,
+per-task copies of columns and positions, kernel output matrices),
+setting off 3-4 full collections per call (0.42 s for `loci_ihs()` on
+chr19, 0.64 s for `loci_xpehh()` on xp_chr1 with 1.33M loci; 23% and 40%
+of the call at 8 threads on manica01). The counts, the roles and the
+kernel's outputs (external pointers to `EhhTaskOutput`,
+`src/ehh_task_output.h`) now stay in C++ memory, which R does not count
+when it decides to collect: 1 full collection for `loci_ihs()` (0.16 s)
+and 2 for `loci_xpehh()` (0.30 s). What is left is set off by the output
+columns themselves and by the first allocation after `gt_load()`. Keep new
+per-locus intermediates in C++.
+
+Tried and dropped: software prefetching of the FBM column 8 KB ahead in
+the allele counts (the hardware prefetchers stop at 4 KB pages): 5-8%
+slower (0.75 s instead of 0.70 s for chr19, 1 thread).
 
 ## 2. The algorithm
 

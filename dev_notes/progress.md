@@ -2,6 +2,52 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-09 (laptopX1gen14): tests of the handover from tidypopgen's VCF reader (#19, open); old branches deleted
+
+- **Done:** Ported the tests of the unmerged branch `phased_tibble` (November 2026) to `gen_tibble(phased = TRUE)`: `tests/testthat/test-tidypopgen_handover.R` (25 expectations): a phased VCF read by tidypopgen, the same VCF read unphased, two VCFs merged with `rbind()` and a `gt_as_vcf()` round trip give the same scans as the matrix of haplotypes, and match selscan v3.1.0. Until now no test read a VCF.
+- **Where:** `test/tidypopgen-handover`, PR #19 (open, CI green, version 0.0.0.9007, tests only): for Andrea to merge.
+- **Deleted on origin (Andrea agreed):** `phased_tibble` (tip `a2403e3`) and `ccr-b9133e3a-zzy7vf` (tip `0145fbf`, the first commit of `phased_tibble`); the rest of their content was superseded on `main`.
+- **Notes changed:** `summary.md`, `handover.md`.
+
+## 2026-12-09 (laptopX1gen14, manica01): very large samples documented (#18, gensel#7); the article's second re-time
+
+- **Done:** Merged #18 (`653ecd7`, version 0.0.0.9006, CI green) and gensel#7 (`0e06e7b`): `n_cores` and gensel's `--threads` say that past about 300,000 haplotypes fewer threads can be faster. Documentation only: gensel's pin stays at `75184b5`.
+- **Re-time (the article's session, `retime2`):** tidygensel `75184b5`, gensel `9f0ca14`, tidypopgen `0fb0023`, 1 and 8 threads on the P-cores; all 116 outputs identical to December's. Data: `bench-workflows@fb5bf67`, `dev_notes/benchmark/desktop_2026-12_retime2/`.
+- **Headline:** scans of a data set summed over its statistics, 8 threads: chr1 gensel 8.1 s, tidygensel 20.0 s, selscan 643 s; scale_500k 7.1, 9.2 and 582 s. scale_500k phased iHS at 1/4/8 threads: gensel 10.2/3.6/5.6 s, tidygensel 12.2/4.2/7.2 s (4 threads fastest, as the kernel timings predicted); unphased keeps scaling (tidygensel 11.3/3.5/2.0 s).
+- **Decisions (Andrea):** a note rather than a cap in the kernel, since the best number depends on the machine and the data; merge the two PRs once the re-time is in.
+- **Notes changed:** `summary.md`, `handover.md`, `speed_2026-12.md`.
+
+## 2026-12-09 (manica01, laptopX1gen14): #17 merged, desktop timings of the kernel with very large samples
+
+- **Done:** Timed the kernel alone on manica01 (December's pin, main before and with #17; 20,000 to 500,000 haplotypes). #17: iHS at 500,000 haplotypes 17.0 to 10.35 s on 1 thread, 7.05 to 6.55 s on 8; at 100,000, 0.50 to 0.35 s on 8. Merged #17 (`75184b5`, CI green); gensel pinned to it (gensel#6, `9f0ca14`, merged by the article's session).
+- **Found:** #16 was 10-15% slower on one thread on manica01 (recovered by #17); 16 threads with the E-cores are slower than 8 P-cores from 200,000 haplotypes; at 8 threads the chunks fall off a cache cliff between 300,000 and 400,000 haplotypes, where 4-6 threads are faster. `gen_tibble()` on chr1 is not slower after tidypopgen#281 (half its CPU is zlib).
+- **Decisions (Andrea):** merge #17 if it helps speed; small one-thread losses are fine if several threads gain, never the reverse; time on up to 8 P-cores, and run the whole article benchmark on 8 cores rather than 16.
+- **Open:** a cap on concurrent chunks for more than about 300,000 haplotypes, or a note in the documentation (Andrea).
+- **Notes changed:** `speed_2026-12.md` (section "Very large samples on manica01"), `speed_2026-12/large_samples/desktop/`.
+
+## 2026-12-09 (laptopX1gen14): kernel for very large samples (#17)
+
+- **Done:** Profiled the kernel alone on 500,000 simulated haplotypes; SSE2 edge selection and alleles packed into bits for the PBWT update: iHS 20.2 to 12.6 s on 1 thread, 7.2 to 4.6 s on 4, identical outputs, tests 1953/0. Parallelism within a locus prototyped and dropped (slower than the chunks).
+- **Where:** `perf/kernel-large-samples` (`37eed5d`), PR #17 (open), version 0.0.0.9005. Prototype on `perf/within-locus` (local only).
+- **Decisions:** try the memory-traffic changes, and wait for manica01's benchmark to finish before any desktop run (Andrea).
+- **Notes changed:** `speed_2026-12.md` (section "Very large samples"), `speed_2026-12/large_samples/`.
+
+## 2026-12-09 (laptopX1gen14): speed review merged
+
+- **Done:** Merged tidygensel #16 (`e584e72`), tidypopgen#281 (squash into `dev`, `0fb0023`) and gensel#5 (`1446bca`), all CI green (gensel has no CI: `ctest` 11/11 after pinning its core to `e584e72`, which changes no code it builds). Corrected #281's comment on libdeflate (its trial used 1.23 without padding).
+- **Decisions:** merge all three and update the benchmarks (Andrea); the benchmark article's session re-times them on manica01.
+- **Notes changed:** `summary.md`, `handover.md`, `speed_2026-12.md`.
+
+## 2026-12-09 (laptopX1gen14, manica01): speed review of tidygensel, gensel and the VCF readers
+
+- **Done:** Merged #12 (CI green) and pinned gensel to it (gensel#4). Profiled whole runs at full scale (chr19, 3202 x 1.4M; xp_chr1; scale_500k) and sped up three code bases, all outputs identical:
+  - **tidygensel #16** (`perf/scan2`, agent B): SSE2 counts and per-locus preparation in C++, so fewer R garbage collections; loci_ihs at 8 threads 1.29 to 0.97 s.
+  - **gensel#5** (`perf/reader`): libdeflate 1.27 bundled, SIMD decoding, less serial work; chr19 ihs at 8 threads 4.49 to 1.91 s, at 1 thread 24.3 to 9.6 s.
+  - **tidypopgen#281** (`perf/vcf-reader`, agent A): gen_tibble(chr19) 31.9 to 13.7 s at 1 thread, 6.6 to 3.2 s at 8.
+- **Where:** tidygensel #16 (open), gensel#5 (open), tidypopgen#281 (into dev).
+- **Decisions:** libdeflate as a git submodule of gensel (Andrea); no libdeflate in tidypopgen for now (Andrea, to think about).
+- **Notes changed:** `speed_2026-12.md` (new), `README.md`, `handover.md`, `summary.md`.
+
 ## 2026-12-08 (laptopX1): alt stop, benchmark on v3.1.0 only, merged into main
 
 - **Done:** With `alt = TRUE`, iHS and nSL now also stop once all

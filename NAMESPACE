@@ -3,6 +3,7 @@
 export(code_phased)
 export(ehh_decay)
 export(example_phased_gt)
+export(gt_add_genetic_dist)
 export(is_phased)
 export(loci_ihh12)
 export(loci_ihs)
