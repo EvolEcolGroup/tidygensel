@@ -406,9 +406,16 @@ void allele_counts(Environment BM, List rows_list, IntegerVector cols,
     }
   }
   // the values that are not missing, if there are at most 4 (counted with
-  // count_contig() for groups of contiguous rows)
+  // count_contig() for groups of contiguous rows; with SSE2 only: without
+  // it, the look-up table below is cheaper than comparing each byte with
+  // each value)
   ValueSet vs;
-  if (int_dosage) {
+#if defined(__SSE2__)
+  const bool use_values = int_dosage;
+#else
+  const bool use_values = false;
+#endif
+  if (use_values) {
     for (int b = 0; b < 256; b++) {
       if (!lut_ok[b]) continue;
       if (vs.n == 4) {
