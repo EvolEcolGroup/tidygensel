@@ -45,3 +45,10 @@
 - Wed 09 Dec 08:27: done gs_sim_neutral (10 min, free 584G)
 - Wed 09 Dec 08:29: start identical (load 0.46 1.57 1.77, free 602G)
 - Wed 09 Dec 08:31: done identical (1 min, free 602G)
+- Wed 09 Dec 08:31: pushed the headline re-timing: bench-workflows@5c735ea
+- Wed 09 Dec 08:31: start workflows (load 0.87 1.42 1.70, free 602G)
+- Wed 09 Dec 09:16: done workflows (45 min, free 585G)
+- Wed 09 Dec 09:19: start workflow_tables (load 0.72 7.07 8.19, free 585G)
+- Wed 09 Dec 09:19: done workflow_tables (0 min, free 585G)
+- Wed 09 Dec 09:19: all phases finished
+- Wed 09 Dec 09:19: reporting (free 594G)
