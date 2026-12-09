@@ -6,6 +6,11 @@
 # data.table::fread(), which misread about 0.03% of them by one unit in the
 # last place (dev_notes/memcheck_2026-12.md).
 #
+# Run on manica01 on 9 December 2026 at commit 9db3271, with
+# read_genetic_map() exported; it was then made internal, and the
+# benchmark adds the maps with gt_add_genetic_dist() (same reader), so the
+# check below calls tidygensel:::read_genetic_map().
+#
 # Untimed: the timings of the December run stand, since reading the map does
 # not change the speed of the scans. nSL and XP-nSL do not use the map, and
 # the outputs of gensel and selscan are kept as they are.
@@ -151,7 +156,7 @@ build_gt() {
   Rscript -e "
     .libPaths(c('$RLIB', .libPaths()))
     x <- tidypopgen::gt_load('$WORK/gt/$ds.gt')
-    m <- tidygensel::read_genetic_map('$WORK/filtered/$ds.map')
+    m <- tidygensel:::read_genetic_map('$WORK/filtered/$ds.map')
     loci <- tidypopgen::show_loci(x)
     stopifnot(nrow(m) == nrow(loci), identical(m\$genetic_dist, loci\$genetic_dist))
     cat('$ds: genetic positions identical to read_genetic_map() at',
