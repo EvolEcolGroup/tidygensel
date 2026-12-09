@@ -188,8 +188,8 @@ bench_cell <- function(cells, tool_id, dataset_id, stat_id, phasing_id,
 # selscan runs at one thread only on chr19 and the small datasets (Andrea,
 # 8 December 2026), and there only in the cells of the selscan 2.1
 # benchmark (paper_grid.tsv) and on the small windows: a missing
-# one-thread selscan cell is "not run" by design. Its multi-threaded runs
-# were made with 16 threads in December and again with 8 on 9 December.
+# one-thread selscan cell is "not run" by design. Every program runs with 8
+# threads on the performance cores (Andrea, 9 December 2026).
 
 #' A benchmark table: one row per analysis and thread count
 #'
@@ -197,20 +197,27 @@ bench_cell <- function(cells, tool_id, dataset_id, stat_id, phasing_id,
 #' @param analyses a data frame with columns `label`, `dataset`, `stat` and
 #'   `phasing`.
 #' @param threads thread counts.
+#' @param tbar the mean extensions (`mean_extension.tsv`), or NULL: the
+#'   column `$\bar T$` gives the mean number of loci crossed by an
+#'   extension in each direction, on the first row of each analysis.
 #' @return a data frame, for knitr::kable().
 #' @examples
 #' cells <- bench_cells(bench_timings())
 #' bench_table(cells, data.frame(
 #'   label = "chr19", dataset = "chr19", stat = "ihs", phasing = "phased"
 #' ))
-bench_table <- function(cells, analyses, threads = c(1, bench_threads)) {
+bench_table <- function(cells, analyses, threads = c(1, bench_threads),
+                        tbar = bench_read("mean_extension.tsv")) {
   rows <- list()
   for (i in seq_len(nrow(analyses))) {
     a <- analyses[i, ]
+    tbar_a <- bench_tbar(tbar, a$dataset, a$stat, a$phasing)
     for (th in threads) {
       selscan_note <- if (th == 1) "not run" else "–"
       rows[[length(rows) + 1]] <- data.frame(
-        Analysis = a$label, Threads = th,
+        Analysis = a$label,
+        "$\\bar T$" = if (th == threads[1]) tbar_a else "",
+        Threads = th,
         tidygensel = bench_cell(
           cells, "tidygensel", a$dataset, a$stat, a$phasing, th
         ),
@@ -226,6 +233,21 @@ bench_table <- function(cells, analyses, threads = c(1, bench_threads)) {
     }
   }
   do.call(rbind, rows)
+}
+
+#' The mean extension of an analysis, as printed in the tables
+#'
+#' @param tbar the mean extensions (`mean_extension.tsv`), or NULL.
+#' @param dataset_id,stat_id,phasing_id the analysis.
+#' @return the mean number of loci crossed by an extension in each
+#'   direction, rounded and formatted, or "–".
+#' @examples
+#' bench_tbar(bench_read("mean_extension.tsv"), "chr19", "ihs", "phased")
+bench_tbar <- function(tbar, dataset_id, stat_id, phasing_id) {
+  keep <- tbar$dataset == dataset_id & tbar$stat == stat_id &
+    tbar$phasing == phasing_id
+  x <- tbar$mean_T_per_dir[keep]
+  if (length(x)) format(round(x[1]), big.mark = ",") else "–"
 }
 
 #' Time and memory against the number of haplotypes
@@ -471,6 +493,27 @@ bench_numbers <- function(cells, timings) {
   }
   # the outputs of the re-timings, compared with those of December
   ident <- bench_read_retime("identical.tsv")
+  # the speedups of the scans against the mean extension of the analysis
+  # (mean_extension.tsv: loci crossed in each direction), at 8 threads
+  tbar <- bench_read("mean_extension.tsv")
+  in_set <- cells$dataset %in% headline & cells$threads == th
+  x_tbar <- merge(
+    merge(
+      cells[cells$tool == "selscan3" & in_set, c(k, "scan_s")],
+      cells[cells$tool == "tidygensel" & in_set, c(k, "scan_s")],
+      by = k, suffixes = c("_ss", "_tg")
+    ),
+    tbar[, c("dataset", "stat", "phasing", "mean_T_per_dir")],
+    by = c("dataset", "stat", "phasing")
+  )
+  tbar_of <- function(dataset_id, stat_id, phasing_id = "phased") {
+    bench_tbar(tbar, dataset_id, stat_id, phasing_id)
+  }
+  # scan speedup of gensel over selscan for one analysis
+  gs_x_of <- function(dataset_id, stat_id) {
+    ss <- get("selscan3", dataset_id, stat_id, "phased", th)
+    times(ss / get("gensel", dataset_id, stat_id, "phased", th))
+  }
   list(
     c19_loci = format(max(timings$n_scored[is_c19], na.rm = TRUE),
       big.mark = ","
@@ -536,6 +579,25 @@ bench_numbers <- function(cells, timings) {
     nn_mem_tg = mem("tidygensel", "sim_neutral"),
     nn_mem_ss = mem("selscan3", "sim_neutral"),
     nn_mem_gs = mem("gensel", "sim_neutral"),
+    # mean extensions, and their correlation with the speedups (logarithms)
+    tbar_r = if (nrow(x_tbar) > 2) {
+      sprintf("%.2f", stats::cor(
+        log(x_tbar$mean_T_per_dir), log(x_tbar$scan_s_ss / x_tbar$scan_s_tg)
+      ))
+    } else {
+      "–"
+    },
+    tbar_min = if (nrow(x_tbar)) {
+      format(round(min(x_tbar$mean_T_per_dir)), big.mark = ",")
+    } else {
+      "–"
+    },
+    tbar_c19 = tbar_of("chr19", "ihs"), tbar_c1 = tbar_of("chr1", "ihs"),
+    tbar_sw = tbar_of("sim_sweep", "ihs"),
+    tbar_xp = tbar_of("xp_chr1", "xpehh"),
+    # gensel's scans (the kernel, the genotypes in memory): XP-EHH against
+    # iHS on chromosome 1
+    xp_gs_x = gs_x_of("xp_chr1", "xpehh"), c1_gs_x = gs_x_of("chr1", "ihs"),
     ident_n = if (is.null(ident)) "–" else nrow(ident),
     ident_ok = !is.null(ident) && all(startsWith(ident$verdict, "identical"))
   )
@@ -550,8 +612,9 @@ bench_numbers <- function(cells, timings) {
 bench_workflows <- function() {
   # retime3: tidygensel's import pinned (with retime2's selscan and gensel
   # steps); before it, retime2
-  paths <- file.path(retime_dirs[c(3, 1)], "workflows", "tables",
-    "workflows.csv")
+  paths <- file.path(
+    retime_dirs[c(3, 1)], "workflows", "tables", "workflows.csv"
+  )
   paths <- paths[file.exists(paths)]
   if (!length(paths)) {
     return(NULL)
