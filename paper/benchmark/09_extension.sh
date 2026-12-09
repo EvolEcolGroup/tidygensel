@@ -34,7 +34,8 @@ record_ext() {
   local status wall maxrss cpu anon file
   status=$(run_status "$code")
   read -r wall maxrss cpu < <(parse_time "$tf")
-  read -r anon file < <(parse_mem "$tf.mem")
+  local _rss_s _nsamp
+  read -r _rss_s anon file _nsamp < <(cat "$tf.mem" 2> /dev/null || echo "0 0 0 0")
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$exp" "$tool" "$ver" "$ds" "$stat" "$ph" "$me" "$th" "$rep" "$status" \
     "$wall" "$anon" "$maxrss" "$load" "$inner" "$n" >> "$EXT_TIMINGS"
@@ -88,7 +89,7 @@ run_point() {
       run_timed "$tag" "$tf" -- "$bin" "${args[@]}" --out "$ob" || code=$?
       local load=NA inner=NA n=NA outf="${ob}.${stat}.out"
       if [ "$code" = 0 ] && [ -s "$outf" ]; then
-        read -r load inner < <(parse_selscan "$ob.$stat.log")
+        read -r load inner < <(parse_selscan_log "$ob.$stat.log")
         n=$(awk 'NR == 1 && ($1 == "id" || $1 == "chr") { next } NF { c++ } END { print c + 0 }' "$outf")
         rm -f "$outf" "$ob.$stat.log"
       fi

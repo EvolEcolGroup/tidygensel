@@ -8,3 +8,11 @@ xp_chr1.CHB	103	206	1328862	424311	/home/andrea/project_temp/claude/tidygensel/b
 chr19_small	3202	6404	117157	12123	/home/andrea/project_temp/claude/tidygensel/bench/filtered/chr19_small.vcf.gz
 xp_chr1_small	99	198	294251	95470	/home/andrea/project_temp/claude/tidygensel/bench/filtered/xp_chr1_small.CEU.vcf.gz
 xp_chr1_small.CHB	103	206	294251	91678	/home/andrea/project_temp/claude/tidygensel/bench/filtered/xp_chr1_small.CHB.vcf.gz
+scale_100k	50000	100000	48582	11832	/home/andrea/project_temp/claude/tidygensel/bench/filtered/scale_100k.vcf.gz
+scale_500k	250000	500000	53996	11136	/home/andrea/project_temp/claude/tidygensel/bench/filtered/scale_500k.vcf.gz
+chr10	2503	5006	3632297	350710	/home/andrea/project_temp/claude/tidygensel/bench/filtered/chr10.vcf.gz
+chr10	2503	5006	3632297	350710	/home/andrea/project_temp/claude/tidygensel/bench/filtered/chr10.vcf.gz
+chr10	2503	5006	3632297	350710	/home/andrea/project_temp/claude/tidygensel/bench/filtered/chr10.vcf.gz
+chr6	3202	6404	3713497	461437	/home/andrea/project_temp/claude/tidygensel/bench/filtered/chr6.vcf.gz
+chr1	2503	5006	5795045	524897	/home/andrea/project_temp/claude/tidygensel/bench/filtered/chr1.vcf.gz
+sim_neutral	5000	10000	3898135	1171034	/home/andrea/project_temp/claude/tidygensel/bench/filtered/sim_neutral.vcf.gz

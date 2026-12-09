@@ -77,7 +77,10 @@ physical position in Mb, as selscan's \code{--pmap}).}
 are phased (see \code{\link[=is_phased]{is_phased()}}) and the unphased ones otherwise; \code{FALSE}
 to use the unphased statistics on phased data.}
 
-\item{n_cores}{number of threads.}
+\item{n_cores}{number of threads. With very large samples (more than
+about 300,000 haplotypes) the scan is limited by the memory of the
+machine rather than by its processor, and can be faster with fewer
+threads (e.g. 4 instead of 8): it is worth timing a few values.}
 }
 \value{
 A tibble with one row per locus, with columns \code{name},

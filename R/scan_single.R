@@ -99,7 +99,10 @@
 #' @param detailed if `TRUE`, also return the integrals for each direction
 #'   from the core (`_down` towards lower positions and `_up` towards higher
 #'   positions).
-#' @param n_cores number of threads.
+#' @param n_cores number of threads. With very large samples (more than
+#'   about 300,000 haplotypes) the scan is limited by the memory of the
+#'   machine rather than by its processor, and can be faster with fewer
+#'   threads (e.g. 4 instead of 8): it is worth timing a few values.
 #' @returns A tibble with one row per locus (and group, if `.x` is grouped),
 #'   with columns `group` (only if `.x` is grouped), `name`, `chromosome`,
 #'   `position`, `freq` (frequency of the alternate allele), the integrated
@@ -188,7 +191,18 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   gpos <- if (stat == "ihs") .map_positions(loci, map) else loci$position
 
   rows_list <- .group_rows(.x)
-  counts <- .allele_counts(.x, n_cores)
+  # the loci of each group, from one pass over the genotypes (in C++: R
+  # vectors of one value per locus made the scans of large data sets spend
+  # much time in garbage collection): the frequency of the alternate
+  # allele, the number of loci used with missing genotypes, and the tasks
+  # (one per chromosome) of the loci used to build haplotypes (as selscan
+  # v3, and its manual: not those with a minor allele frequency below maf,
+  # unless keep_low_freq) and the cores (ehh::locus_role(), in the file
+  # src/ehh_results.cpp)
+  sets <- ehh_scan_loci_cpp(fbm, rows_list, loci$big_index, loci$chromosome,
+    stat,
+    maf = maf, keep_low_freq = keep_low_freq, n_cores = n_cores
+  )
 
   # (the fixed settings of each statistic, e.g. the cutoff of 0 of nSL, are
   # applied by ehh::scan_params(), in src/ehh_results.cpp)
@@ -204,21 +218,10 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   task_group <- integer(0)
   freqs <- list()
   for (k in seq_along(rows_list)) {
-    n_valid <- counts$n_valid[, k]
-    freq <- counts$n_alt[, k] / n_valid
-    n_missing <- 2 * length(rows_list[[k]]) - n_valid
-    freqs[[k]] <- freq
-    # the loci used to build haplotypes (as selscan v3, and its manual: not
-    # those with a minor allele frequency below maf, unless keep_low_freq)
-    # and the cores: ehh::locus_role(), in src/ehh_results.cpp
-    role <- ehh_loci_cpp(stat, counts$n_alt, counts$n_valid,
-      cols = k,
-      maf = maf, keep_low_freq = keep_low_freq
-    )
-    retained <- role$retained
-    if (any(n_missing[retained] > 0)) {
+    freqs[[k]] <- sets[[k]]$freq[[1]]
+    if (sets[[k]]$n_missing_retained > 0) {
       grp <- names(rows_list)[k]
-      stop(sum(n_missing[retained] > 0), " of the loci used ",
+      stop(sets[[k]]$n_missing_retained, " of the loci used ",
         if (dplyr::is_grouped_df(.x)) paste0("in group ", grp, " "),
         "have missing genotypes; EHH-based statistics require complete ",
         "data (remove loci with missing data, e.g. with ",
@@ -226,19 +229,18 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
         call. = FALSE
       )
     }
-    grp_tasks <- .chromosome_tasks(loci, retained, role$is_core, gpos,
-      rows = rows_list[[k]]
-    )
+    grp_tasks <- .chromosome_tasks(loci, sets[[k]], rows = rows_list[[k]])
+    sets[k] <- list(NULL)
     tasks <- c(tasks, grp_tasks)
     task_group <- c(task_group, rep(k, length(grp_tasks)))
   }
   # (objects that are no longer needed are removed as soon as possible, to
   # limit the peak memory with many groups: see .collect_groups())
-  rm(counts)
+  rm(sets)
 
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
-    n_cores = n_cores
+    n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
   )
   # (only the loci of the tasks are needed from now on)
   task_loci <- lapply(tasks, `[[`, "loci_index")

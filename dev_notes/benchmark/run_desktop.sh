@@ -114,9 +114,13 @@ run_one_full_dataset() {
   local ds=$1 kind=$2
   export PROFILE=full DATASETS="$ds"
   if [ "$kind" = real ]; then
-    bash "$BENCH/01_download.sh" vcf
-    bash "$BENCH/02_filter.sh" "$ds"
-    BENCH_DATASETS="$ds" Rscript "$BENCH/03_genetic_map.R" --all
+    # stop the phase if the input is not there (the steps below would fail
+    # one by one, and the clean-up at the end would delete the VCFs)
+    bash "$BENCH/01_download.sh" vcf || return 1
+    bash "$BENCH/02_filter.sh" "$ds" || return 1
+    FILT_DIR="$WORK/filtered" RAW_DIR="$WORK/raw" GMAP_SOURCE=beagle \
+      BENCH_DATASETS="$ds" Rscript "$BENCH/03_genetic_map.R" --all || return 1
+    [ -s "$WORK/filtered/$ds.map" ] || { echo "no map for $ds"; return 1; }
   else
     local args=""
     case "$ds" in
@@ -217,7 +221,9 @@ phase ws_hapbin       env PROFILE=ws bash "$BENCH/05b_run_hapbin.sh"
 phase ws_rehh         env PROFILE=ws Rscript "$BENCH/05c_run_rehh.R"
 phase ws_selscan_fast env PROFILE=ws bash "$BENCH/05_run_selscan.sh" chr19_small xp_chr1_small scale_10k scale_50k xp_chr1
 phase ws_selscan_c19  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" chr19
-phase ws_extension    env PROFILE=ws bash "$BENCH/09_extension.sh" chr19_small_nsl
+# 09_extension.sh skips tidygensel without the gen_tibble, which the clean-up
+# before the full datasets deletes: rebuild it if this phase runs again
+phase ws_extension    env PROFILE=ws bash -c "{ [ -f '$WORK/gt/chr19_small.gt' ] || Rscript '$BENCH/06_run_tidygensel.R' build chr19_small; } && bash '$BENCH/09_extension.sh' chr19_small_nsl"
 phase ws_selscan_swp  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" sim_sweep
 phase ws_ext_sweep    env PROFILE=ws EXT_REPS_SELSCAN=1 bash "$BENCH/09_extension.sh" sim_sweep_ihs
 phase ws_accuracy_ss  env PROFILE=ws bash "$BENCH/05_run_selscan.sh" --accuracy

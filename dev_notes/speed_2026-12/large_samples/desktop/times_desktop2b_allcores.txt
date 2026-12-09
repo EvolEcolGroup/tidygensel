@@ -1,0 +1,4 @@
+# manica01 Wed  9 Dec 09:56:08 GMT 2026 load 0.58 0.91 2.25
+ihs 16 8e10003 scan=58.764 ok=91942 cpu=224.70+0.50 
+ihs 16 e584e72 scan=64.629 ok=91942 cpu=742.69+0.83 
+ihs 16 37eed5d scan=59.687 ok=91942 cpu=626.99+0.80 

@@ -70,6 +70,14 @@
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
 #endif
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+#if defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)
+#define EHH_RESTRICT __restrict
+#else
+#define EHH_RESTRICT
+#endif
 
 namespace ehh {
 
@@ -303,53 +311,187 @@ struct Edge {
   int k, t;
 };
 
-void edge_events(const int* d, int m, int q, int t_cap, Edge* e, Edge* st,
-                 EventAccumulator& acc) {
-  // the edges with t <= t_cap (the slot is always written, and kept if
-  // t <= t_cap), then the end marker (position m, an offset below that of
-  // any edge)
-  const int q1 = q + 1;
-  int n = 0;
-  for (int k = 1; k < m; k++) {
-    int tk = q1 - d[k];
-    e[n].k = k;
-    e[n].t = tk;
-    n += (tk <= t_cap);
+// Scratch buffers for building a single-block PairCurve.
+// For caps small relative to the number of kept edges (c <= 4 * n + 64, the
+// common case), the curve is built by counting-sorting the kept edges by
+// offset and merging adjacent runs of identical haplotypes from offset c down
+// to 1. This has no data-dependent stack branches (eliminating the main source
+// of branch mispredictions in iHS and nSL), requires no EventAccumulator
+// bitset, and checks EHH(c) from the run sizes before sorting so a cap guess
+// that is too small aborts after a single linear pass. When c > 4 * n + 64
+// (e.g. the first core of a chunk with a large t_cap), it falls back to the
+// monotone stack in O(n).
+struct BlockCurveWork {
+  std::vector<int> ek;       // kept edge positions (ek[0]=0, ek[1..n], ek[n+1]=m)
+  std::vector<int> et;       // kept edge offsets (et[1..n])
+  std::vector<int> cnt;      // counting-sort histogram / bucket ends (1..c)
+  std::vector<Edge> sorted;  // kept (edge index i, offset t) sorted by desc t
+  std::vector<int> iota;     // precomputed 0, 1, ..., M for fast lo/hi reset
+  std::vector<int> lo, hi;   // compressed run endpoints (0..n)
+  std::vector<int64_t> wsum; // weight accumulator per offset (1..c), always 0 between calls
+  std::vector<Edge> stack;   // fallback monotone stack (when c > 4 * n + 64)
+  EventAccumulator acc;      // fallback accumulator (when c > 4 * n + 64)
+
+  explicit BlockCurveWork(int M)
+    : ek(M + 2), et(M + 2), sorted(M + 1), iota(M + 1), lo(M + 1), hi(M + 1),
+      stack(M + 1) {
+    for (int i = 0; i <= M; i++) iota[i] = i;
   }
-  e[n].k = m;
-  e[n].t = std::numeric_limits<int>::min() + 1;
-  // the state of the accumulator, in local variables (the compiler cannot
-  // keep acc.lo and acc.hi in registers across the stores into acc.wsum)
-  int64_t* wsum = acc.wsum.data();
-  uint64_t* bits = acc.bits.data();
-  size_t lo = acc.lo, hi = acc.hi;
-  // the stack holds edges of increasing offsets, above a sentinel
-  // (position 0, offset -Inf); its top is kept in top (the sentinel when
-  // sp == 0), the entries below it in st[1..sp]
+};
+
+// Build the PairCurve of one allele block (m haplotypes, divergences d[1..m-1])
+// up to offset cap. If check_cutoff is true (used when cap < t_cap and
+// cutoff < 1), returns false early without building the curve whenever
+// EHH(cap) > cutoff (so the caller can retry immediately with a larger cap).
+// Otherwise builds cv with all events up to cap and returns true.
+bool build_block_curve(const int* EHH_RESTRICT d, int m, int q, int cap,
+                       double cutoff, bool check_cutoff, PairCurve& cv,
+                       BlockCurveWork& wk) {
+  cv.tc.clear();
+  cv.wc.clear();
+  if (m <= 1 || cap <= 0) {
+    if (check_cutoff && cv.H(cv.P0) > cutoff) return false;
+    return true;
+  }
+  const int q1 = q + 1;
+  const int d_min = q1 - cap;
+  int* EHH_RESTRICT ek = wk.ek.data();
+  int* EHH_RESTRICT et = wk.et.data();
+  ek[0] = 0;
+  int n = 0;
+  // Branch-free selection of edges with offset t = q + 1 - d[k] <= cap
+  // (equivalently d[k] >= q + 1 - cap).
+  int k = 1;
+#if defined(__SSE2__)
+  // Most edges are beyond the cap (with very many haplotypes, nearly all):
+  // four are tested at a time, and only the groups with an edge to keep go
+  // through the selection (d_min >= 1, as cap <= q).
+  {
+    const __m128i v_thresh = _mm_set1_epi32(d_min - 1);
+    for (; k + 3 < m; k += 4) {
+      __m128i vd = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d + k));
+      int mask = _mm_movemask_ps(
+        _mm_castsi128_ps(_mm_cmpgt_epi32(vd, v_thresh)));
+      if (mask) {
+        for (int j = 0; j < 4; j++) {
+          ek[n + 1] = k + j;
+          et[n + 1] = q1 - d[k + j];
+          n += (mask >> j) & 1;
+        }
+      }
+    }
+  }
+#endif
+  for (; k < m; k++) {
+    int dk = d[k];
+    ek[n + 1] = k;
+    et[n + 1] = q1 - dk;
+    n += (dk >= d_min);
+  }
+  ek[n + 1] = m;
+
+  // Early check: EHH(cap) is determined solely by the sizes of the n + 1 runs
+  // between the kept edges. If EHH(cap) > cutoff, decay cannot happen <= cap.
+  if (check_cutoff) {
+    int64_t two_P = 0;
+    for (int i = 0; i <= n; i++) {
+      int64_t sz = ek[i + 1] - ek[i];
+      two_P += sz * (sz - 1);
+    }
+    if (cv.H(static_cast<double>(two_P >> 1)) > cutoff) return false;
+  }
+  if (n == 0) return true;
+
+  // Branch-free counting-sort + flat compressed interval merge when cap is
+  // modest relative to n.
+  if (static_cast<int64_t>(cap) <= 4 * static_cast<int64_t>(n) + 64) {
+    const size_t need = static_cast<size_t>(cap) + 2;
+    if (wk.cnt.size() < need) {
+      size_t sz = std::max(need, 2 * wk.cnt.size());
+      wk.cnt.resize(sz);
+      wk.wsum.resize(sz, 0);
+    }
+    int* EHH_RESTRICT cnt = wk.cnt.data();
+    std::memset(cnt + 1, 0, static_cast<size_t>(cap) * sizeof(int));
+    for (int i = 1; i <= n; i++) {
+      cnt[et[i]]++;
+    }
+    int total = 0;
+    for (int t = cap; t >= 1; t--) {
+      int ct = cnt[t];
+      cnt[t] = total;
+      total += ct;
+    }
+    Edge* EHH_RESTRICT sorted = wk.sorted.data();
+    for (int i = 1; i <= n; i++) {
+      int ti = et[i];
+      sorted[cnt[ti]++] = {i, ti};
+    }
+    int* EHH_RESTRICT lo = wk.lo.data();
+    int* EHH_RESTRICT hi = wk.hi.data();
+    const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(int);
+    std::memcpy(lo, wk.iota.data(), nbytes);
+    std::memcpy(hi, wk.iota.data(), nbytes);
+    int64_t* EHH_RESTRICT wsum = wk.wsum.data();
+    // Single branch-free merge pass in descending offset order.
+    for (int j = 0; j < n; j++) {
+      const int i = sorted[j].k;
+      const int ti = sorted[j].t;
+      const int L = lo[i - 1];
+      const int R = hi[i];
+      const int km = ek[i];
+      wsum[ti] += static_cast<int64_t>(km - ek[L]) * (ek[R + 1] - km);
+      hi[L] = R;
+      lo[R] = L;
+    }
+    // Branch-free extraction in ascending offset order, resetting wsum to 0.
+    cv.tc.resize(cap + 1);
+    cv.wc.resize(cap + 1);
+    int* EHH_RESTRICT tc_out = cv.tc.data();
+    double* EHH_RESTRICT wc_out = cv.wc.data();
+    int n_ev = 0;
+    for (int t = 1; t <= cap; t++) {
+      int64_t w = wsum[t];
+      wsum[t] = 0;
+      tc_out[n_ev] = t;
+      wc_out[n_ev] = static_cast<double>(w);
+      n_ev += (w != 0);
+    }
+    cv.tc.resize(n_ev);
+    cv.wc.resize(n_ev);
+    return true;
+  }
+
+  // Fallback for large cap (O(n) monotone stack + bitset accumulator).
+  wk.acc.ensure(cap);
+  int64_t* EHH_RESTRICT wsum = wk.acc.wsum.data();
+  uint64_t* EHH_RESTRICT bits = wk.acc.bits.data();
+  size_t lo_w = wk.acc.lo, hi_w = wk.acc.hi;
+  Edge* EHH_RESTRICT st = wk.stack.data();
   Edge top = {0, std::numeric_limits<int>::min()};
   int sp = 0;
-  // the last iteration (the end marker) pops all the edges
-  for (int i = 0; i <= n; i++) {
-    const Edge cur = e[i];
-    // pop the edges with offsets >= cur.t, with right bound cur.k: all
-    // have 1 <= t <= t_cap
+  ek[n + 1] = m;
+  et[n + 1] = std::numeric_limits<int>::min() + 1;
+  for (int i = 1; i <= n + 1; i++) {
+    const Edge cur = {ek[i], et[i]};
     while (top.t >= cur.t) {
       const Edge j = top;
-      const int left = st[sp].k;
-      top = st[sp];
-      --sp;
-      int64_t w = static_cast<int64_t>(j.k - left) * (cur.k - j.k);
+      const Edge below = st[sp--];
+      top = below;
+      int64_t w = static_cast<int64_t>(j.k - below.k) * (cur.k - j.k);
       wsum[j.t] += w;
       size_t kw = static_cast<size_t>(j.t) >> 6;
       bits[kw] |= static_cast<uint64_t>(1) << (j.t & 63);
-      lo = std::min(lo, kw);
-      hi = std::max(hi, kw);
+      lo_w = std::min(lo_w, kw);
+      hi_w = std::max(hi_w, kw);
     }
     st[++sp] = top;
     top = cur;
   }
-  acc.lo = lo;
-  acc.hi = hi;
+  wk.acc.lo = lo_w;
+  wk.acc.hi = hi_w;
+  wk.acc.extract(cv);
+  return true;
 }
 
 // number of pairs among m items, as a double (exact below 2^53)
@@ -477,89 +619,228 @@ struct XpEdge {
   int k, t, c1;
 };
 
-// The edges of the pooled sorted order of a cross-population core needed by
-// edge_events_xp(). Only the edges with t <= t_cap are kept: the others give
-// no event, and never bound an edge with t <= t_cap (its bounds have a
-// smaller or equal t). The edges between haplotypes that differ at the core
-// (t = 0) are kept: they separate the blocks of the alleles. The kept edges
-// are followed by an end marker (position M, an offset below that of any
-// edge, all the haplotypes of population 1 before it).
-struct XpEdges {
-  std::vector<XpEdge> e;
-  int n;            // number of edges kept (without the end marker)
-  int64_t pairs[3]; // pairs sharing the core allele: pooled, pop 0, pop 1
+// Scratch buffers and kept edges for cross-population curves.
+// Kept edges occupy indices 1..n in ek/et/ec1, with sentinels at 0
+// (k=0, c1=0) and n+1 (k=M, c1=m1). Allele-boundary edges have t=0.
+struct XpCurveWork {
+  std::vector<int> ek, et, ec1;
+  int n = 0;
+  int64_t pairs[3] = {0, 0, 0};
 
-  explicit XpEdges(int M) : e(M + 1), n(0) {}
+  // Counting-sort + compressed interval-merge workspace.
+  std::vector<int> cnt;
+  std::vector<Edge> sorted;
+  std::vector<int> iota;
+  std::vector<int> lo, hi;
+  std::vector<int64_t> wsum; // 4 int64_t per offset (pooled, pop0, pop1, pad)
 
-  // a, d: the PBWT order and divergences at the core (step q); hpop: the
-  // population (0/1) of each haplotype; cnt: the sizes of the blocks of
-  // each allele (at most 3, in this order); m1: the number of haplotypes of
-  // population 1
-  void build(const int* a, const int* d, const int* hpop, const int* cnt,
-             int M, int m1, int q, int t_cap) {
+  // Fallback for large cap (cap > 4 * n + 64).
+  std::vector<XpEdge> stack;
+  EventAccumulator3 acc;
+
+  explicit XpCurveWork(int M)
+    : ek(M + 2), et(M + 2), ec1(M + 2), sorted(M + 1), iota(M + 1),
+      lo(M + 1), hi(M + 1), stack(M + 2) {
+    for (int i = 0; i <= M; i++) iota[i] = i;
+  }
+
+  // Build kept edges from existing PBWT arrays (uses SSE2 4-wide fast skip
+  // when PopSplit && __SSE2__, with portable branch-free fallback).
+  template <bool PopSplit>
+  void build_from_pbwt_impl(const int* EHH_RESTRICT a,
+                            const int* EHH_RESTRICT d,
+                            const int* EHH_RESTRICT hpop, int m0,
+                            const int* bcnt, int M, int m1, int q, int t_cap) {
     const int q1 = q + 1;
-    XpEdge* ep = e.data();
+    const int d_min = q1 - t_cap;
+    int* EHH_RESTRICT ekp = ek.data();
+    int* EHH_RESTRICT etp = et.data();
+    int* EHH_RESTRICT ec1p = ec1.data();
+    ekp[0] = 0;
+    etp[0] = 0;
+    ec1p[0] = 0;
     int nk = 0, c = 0, k = 1;
-    // keep the edges k <= k_last (branch free: the slot is always written,
-    // and kept if t <= t_cap)
-    auto run = [&](int k_last) {
-      for (; k <= k_last; k++) {
-        c += hpop[a[k - 1]];
-        int tk = q1 - d[k];
-        ep[nk].k = k;
-        ep[nk].t = tk;
-        ep[nk].c1 = c;
-        nk += (tk <= t_cap);
-      }
+    int bnd[3] = {bcnt[0], bcnt[0] + bcnt[1], M - 1};
+    int cb[2] = {0, 0};
+#if defined(__SSE2__)
+    // Number of set bits in pm & ((1 << (b + 1)) - 1), for 4-bit pm and b=0..3
+    static constexpr uint8_t pref4[16][4] = {
+      {0,0,0,0}, {1,1,1,1}, {0,1,1,1}, {1,2,2,2},
+      {0,0,1,1}, {1,1,2,2}, {0,1,2,2}, {1,2,3,3},
+      {0,0,0,1}, {1,1,1,2}, {0,1,1,2}, {1,2,2,3},
+      {0,0,1,2}, {1,1,2,3}, {0,1,2,3}, {1,2,3,4}
     };
-    // the number of haplotypes of population 1 before each block boundary
-    int bnd[2] = {cnt[0], cnt[0] + cnt[1]};
-    int cb[2];
-    for (int i = 0; i < 2; i++) {
-      run(std::min(bnd[i], M - 1));
-      cb[i] = (bnd[i] >= M) ? m1 : c;
+    const __m128i vd_thresh = _mm_set1_epi32(d_min - 1);
+    const __m128i vm0_thresh = _mm_set1_epi32(m0 - 1);
+#endif
+    for (int seg = 0; seg < 3; seg++) {
+      int k_last = (seg < 2) ? std::min(bnd[seg], M - 1) : (M - 1);
+#if defined(__SSE2__)
+      if constexpr (PopSplit) {
+        for (; k + 3 <= k_last; k += 4) {
+          __m128i va = _mm_loadu_si128(
+            reinterpret_cast<const __m128i*>(a + k - 1));
+          int pm = _mm_movemask_ps(
+            _mm_castsi128_ps(_mm_cmpgt_epi32(va, vm0_thresh)));
+          __m128i vd = _mm_loadu_si128(
+            reinterpret_cast<const __m128i*>(d + k));
+          int mask = _mm_movemask_ps(
+            _mm_castsi128_ps(_mm_cmpgt_epi32(vd, vd_thresh)));
+          const uint8_t* p4 = pref4[pm];
+          if (mask) {
+            ekp[nk + 1] = k;     etp[nk + 1] = q1 - d[k];     ec1p[nk + 1] = c + p4[0]; nk += (mask & 1);
+            ekp[nk + 1] = k + 1; etp[nk + 1] = q1 - d[k + 1]; ec1p[nk + 1] = c + p4[1]; nk += (mask >> 1) & 1;
+            ekp[nk + 1] = k + 2; etp[nk + 1] = q1 - d[k + 2]; ec1p[nk + 1] = c + p4[2]; nk += (mask >> 2) & 1;
+            ekp[nk + 1] = k + 3; etp[nk + 1] = q1 - d[k + 3]; ec1p[nk + 1] = c + p4[3]; nk += (mask >> 3);
+          }
+          c += p4[3];
+        }
+      }
+#endif
+      for (; k <= k_last; k++) {
+        int h = a[k - 1];
+        c += PopSplit ? (h >= m0) : hpop[h];
+        int dk = d[k];
+        ekp[nk + 1] = k;
+        etp[nk + 1] = q1 - dk;
+        ec1p[nk + 1] = c;
+        nk += (dk >= d_min);
+      }
+      if (seg < 2) cb[seg] = (bnd[seg] >= M) ? m1 : c;
     }
-    run(M - 1);
     n = nk;
-    ep[nk].k = M;
-    ep[nk].t = std::numeric_limits<int>::min() + 1;
-    ep[nk].c1 = m1;
-    // pairs of haplotypes in the same block (all pairs sharing the core
-    // allele), pooled and of each population
+    ekp[nk + 1] = M;
+    etp[nk + 1] = std::numeric_limits<int>::min() + 1;
+    ec1p[nk + 1] = m1;
     int n1[3] = {cb[0], cb[1] - cb[0], m1 - cb[1]};
     auto c2 = [](int64_t x) { return x * (x - 1) / 2; };
     pairs[0] = pairs[1] = pairs[2] = 0;
     for (int b = 0; b < 3; b++) {
-      pairs[0] += c2(cnt[b]);
-      pairs[1] += c2(cnt[b] - n1[b]);
+      pairs[0] += c2(bcnt[b]);
+      pairs[1] += c2(bcnt[b] - n1[b]);
       pairs[2] += c2(n1[b]);
+    }
+  }
+
+  void build_from_pbwt(const int* a, const int* d, const int* hpop,
+                       bool pop_split, int m0, const int* bcnt, int M, int m1,
+                       int q, int t_cap) {
+    if (pop_split) {
+      build_from_pbwt_impl<true>(a, d, hpop, m0, bcnt, M, m1, q, t_cap);
+    } else {
+      build_from_pbwt_impl<false>(a, d, hpop, m0, bcnt, M, m1, q, t_cap);
     }
   }
 };
 
-// as edge_events(), for the pooled sorted order (the edges kept in e), with
-// the prefix counts of population 1 carried in the stack (st: room for
-// e.n + 2 entries)
-void edge_events_xp(const XpEdges& e, XpEdge* st, EventAccumulator3& acc) {
-  int64_t* wsum = acc.wsum.data();
-  uint64_t* bits = acc.bits.data();
-  size_t lo = acc.lo, hi = acc.hi;
-  // the stack, as in edge_events(): its top in top, the entries below it in
-  // st[1..sp]; the sentinel has position 0 and no haplotype before it
+// Build the three XP curves (pooled, pop 0, pop 1) from the kept edges in wk.
+void build_xp_curves(XpCurveWork& wk, int cap, PairCurve* cvs) {
+  const int n = wk.n;
+  for (int c = 0; c < 3; c++) {
+    cvs[c].P0 = static_cast<double>(wk.pairs[c]);
+    cvs[c].tc.clear();
+    cvs[c].wc.clear();
+  }
+  if (n == 0 || cap <= 0) return;
+
+  const int* EHH_RESTRICT ek = wk.ek.data();
+  const int* EHH_RESTRICT et = wk.et.data();
+  const int* EHH_RESTRICT ec1 = wk.ec1.data();
+
+  if (static_cast<int64_t>(cap) <= 4 * static_cast<int64_t>(n) + 64) {
+    const size_t need = static_cast<size_t>(cap) + 2;
+    if (wk.cnt.size() < need) {
+      size_t sz = std::max(need, 2 * wk.cnt.size());
+      wk.cnt.resize(sz);
+      wk.wsum.resize(4 * sz, 0);
+    }
+    int* EHH_RESTRICT cnt = wk.cnt.data();
+    std::memset(cnt, 0, static_cast<size_t>(cap + 1) * sizeof(int));
+    for (int i = 1; i <= n; i++) {
+      cnt[et[i]]++;
+    }
+    int total = 0;
+    for (int t = cap; t >= 1; t--) {
+      int ct = cnt[t];
+      cnt[t] = total;
+      total += ct;
+    }
+    const int n_pos = total;
+    if (n_pos == 0) return;
+    cnt[0] = n_pos; // allele-boundary edges (t = 0) land past n_pos
+    Edge* EHH_RESTRICT sorted = wk.sorted.data();
+    for (int i = 1; i <= n; i++) {
+      int ti = et[i];
+      sorted[cnt[ti]++] = {i, ti};
+    }
+    int* EHH_RESTRICT lo = wk.lo.data();
+    int* EHH_RESTRICT hi = wk.hi.data();
+    const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(int);
+    std::memcpy(lo, wk.iota.data(), nbytes);
+    std::memcpy(hi, wk.iota.data(), nbytes);
+    int64_t* EHH_RESTRICT wsum = wk.wsum.data();
+    // Single branch-free merge pass over positive-offset edges.
+    for (int j = 0; j < n_pos; j++) {
+      const int i = sorted[j].k;
+      const int ti = sorted[j].t;
+      const int L = lo[i - 1];
+      const int R = hi[i];
+      const int km = ek[i];
+      const int c1m = ec1[i];
+      const int n_l = km - ek[L];
+      const int n_r = ek[R + 1] - km;
+      const int l1 = c1m - ec1[L];
+      const int r1 = ec1[R + 1] - c1m;
+      int64_t* ws = wsum + 4 * static_cast<size_t>(ti);
+      ws[0] += static_cast<int64_t>(n_l) * n_r;
+      ws[1] += static_cast<int64_t>(n_l - l1) * (n_r - r1);
+      ws[2] += static_cast<int64_t>(l1) * r1;
+      hi[L] = R;
+      lo[R] = L;
+    }
+    // Branch-free extraction in ascending offset order for all 3 curves.
+    for (int c = 0; c < 3; c++) {
+      cvs[c].tc.resize(cap + 1);
+      cvs[c].wc.resize(cap + 1);
+    }
+    int* EHH_RESTRICT tc0 = cvs[0].tc.data();
+    int* EHH_RESTRICT tc1 = cvs[1].tc.data();
+    int* EHH_RESTRICT tc2 = cvs[2].tc.data();
+    double* EHH_RESTRICT wc0 = cvs[0].wc.data();
+    double* EHH_RESTRICT wc1 = cvs[1].wc.data();
+    double* EHH_RESTRICT wc2 = cvs[2].wc.data();
+    int n0 = 0, n1 = 0, n2 = 0;
+    for (int t = 1; t <= cap; t++) {
+      int64_t* ws = wsum + 4 * static_cast<size_t>(t);
+      int64_t w0 = ws[0], w1 = ws[1], w2 = ws[2];
+      ws[0] = 0;
+      ws[1] = 0;
+      ws[2] = 0;
+      tc0[n0] = t; wc0[n0] = static_cast<double>(w0); n0 += (w0 != 0);
+      tc1[n1] = t; wc1[n1] = static_cast<double>(w1); n1 += (w1 != 0);
+      tc2[n2] = t; wc2[n2] = static_cast<double>(w2); n2 += (w2 != 0);
+    }
+    cvs[0].tc.resize(n0); cvs[0].wc.resize(n0);
+    cvs[1].tc.resize(n1); cvs[1].wc.resize(n1);
+    cvs[2].tc.resize(n2); cvs[2].wc.resize(n2);
+    return;
+  }
+
+  // Fallback for large cap (monotone stack + EventAccumulator3).
+  wk.acc.ensure(cap);
+  int64_t* EHH_RESTRICT wsum = wk.acc.wsum.data();
+  uint64_t* EHH_RESTRICT bits = wk.acc.bits.data();
+  size_t lo_w = wk.acc.lo, hi_w = wk.acc.hi;
+  XpEdge* EHH_RESTRICT st = wk.stack.data();
   XpEdge top = {0, std::numeric_limits<int>::min(), 0};
   int sp = 0;
-  const XpEdge* ep = e.e.data();
-  // the last iteration (the end marker) pops all the edges
-  for (int i = 0; i <= e.n; i++) {
-    const XpEdge cur = ep[i];
-    // pop the edges with offsets >= cur.t, with right bound cur.k
+  for (int i = 1; i <= n + 1; i++) {
+    const XpEdge cur = {ek[i], et[i], ec1[i]};
     while (top.t >= cur.t) {
       const XpEdge j = top;
-      const XpEdge left = st[sp];
+      const XpEdge left = st[sp--];
       top = left;
-      --sp;
       if (j.t >= 1) {
-        // edges between blocks (t = 0) only bound the others
         int n_l = j.k - left.k, n_r = cur.k - j.k;
         int l1 = j.c1 - left.c1, r1 = cur.c1 - j.c1;
         int64_t* ws = wsum + 4 * static_cast<size_t>(j.t);
@@ -568,15 +849,16 @@ void edge_events_xp(const XpEdges& e, XpEdge* st, EventAccumulator3& acc) {
         ws[2] += static_cast<int64_t>(l1) * r1;
         size_t kw = static_cast<size_t>(j.t) >> 6;
         bits[kw] |= static_cast<uint64_t>(1) << (j.t & 63);
-        lo = std::min(lo, kw);
-        hi = std::max(hi, kw);
+        lo_w = std::min(lo_w, kw);
+        hi_w = std::max(hi_w, kw);
       }
     }
     st[++sp] = top;
     top = cur;
   }
-  acc.lo = lo;
-  acc.hi = hi;
+  wk.acc.lo = lo_w;
+  wk.acc.hi = hi_w;
+  wk.acc.extract(cvs);
 }
 
 /******************************************************************************/
@@ -688,8 +970,10 @@ struct Pbwt {
   // partition by the allele: block s holds the haplotypes with allele s)
   int cnt[3] = {0, 0, 0};
 
-  // before the first step
-  Pbwt(int M, int K) : M(M), K(K), a(M), d(M, 0), a_tmp(M), d_tmp(M) {
+  // before the first step (or starting a warm-up at step r_start, where all
+  // haplotypes match over the empty suffix beginning at r_start)
+  explicit Pbwt(int M, int K, int r_start = 0)
+    : M(M), K(K), a(M), d(M, r_start), a_tmp(M), d_tmp(M) {
     for (int i = 0; i < M; i++) a[i] = i;
   }
 
@@ -698,12 +982,17 @@ struct Pbwt {
     : M(M), K(K), a(std::move(st.a)), d(std::move(st.d)), a_tmp(M),
       d_tmp(M) {}
 
-  // add step k, with allele x[h] (0..K-1) for haplotype h
-  void update(int k, const std::vector<unsigned char>& x) {
+  // add step k, with allele x[h] (0..K-1) for haplotype h and allele counts
+  // al_cnt[0..K-1] already computed during decoding
+  void update(int k, const std::vector<unsigned char>& x, const int al_cnt[3]) {
     if (K == 2) {
-      update_2(k, x.data());
+      if (M >= pack_min) {
+        update_2_packed(k, x.data(), al_cnt);
+      } else {
+        update_2(k, x.data(), al_cnt);
+      }
     } else {
-      update_3(k, x.data());
+      update_3(k, x.data(), al_cnt);
     }
   }
 
@@ -712,19 +1001,23 @@ struct Pbwt {
   // divergence since the last haplotype of each allele). The haplotypes of
   // each allele come in runs in the sorted order, so the branch on the
   // allele is well predicted.
-  void update_2(int k, const unsigned char* x) {
+  void update_2(int k, const unsigned char* EHH_RESTRICT x,
+                const int al_cnt[3]) {
     const int m = M; // (a local copy: M could alias the int stores below)
-    int64_t n1, n2;
-    count_alleles(x, m, n1, n2);
-    cnt[0] = m - static_cast<int>(n1);
-    cnt[1] = static_cast<int>(n1);
+    cnt[0] = al_cnt[0];
+    cnt[1] = al_cnt[1];
     cnt[2] = 0;
-    int* at0 = a_tmp.data();
-    int* dt0 = d_tmp.data();
-    int* at1 = at0 + cnt[0];
-    int* dt1 = dt0 + cnt[0];
-    const int* ap = a.data();
-    const int* dp = d.data();
+    // Monomorphic locus: order a and divergences d[1..m-1] are unchanged.
+    if (cnt[0] == m || cnt[1] == m) {
+      if (m > 0) d[0] = k + 1;
+      return;
+    }
+    int* EHH_RESTRICT at0 = a_tmp.data();
+    int* EHH_RESTRICT dt0 = d_tmp.data();
+    int* EHH_RESTRICT at1 = at0 + cnt[0];
+    int* EHH_RESTRICT dt1 = dt0 + cnt[0];
+    const int* EHH_RESTRICT ap = a.data();
+    const int* EHH_RESTRICT dp = d.data();
     int p0 = k + 1, p1 = k + 1;
     for (int i = 0; i < m; i++) {
       int h = ap[i];
@@ -745,22 +1038,99 @@ struct Pbwt {
     d.swap(d_tmp);
   }
 
-  // the same for three alleles (unphased genotypes 0, 1, 2)
-  void update_3(int k, const unsigned char* x) {
+  // update_2() for very many haplotypes. The update reads the allele of
+  // each haplotype in the sorted order, i.e. at random: once the alleles
+  // (one byte each) no longer fit in the first level cache beside the
+  // order and the divergences that stream through it, most of these reads
+  // miss it. The alleles are therefore first packed into one bit each.
+  // The result is the same as that of update_2().
+  int pack_min = 1 << 15;      // ScanParams::pack_min
+  std::vector<uint64_t> xbits; // scratch space of update_2_packed()
+
+  void update_2_packed(int k, const unsigned char* EHH_RESTRICT x,
+                       const int al_cnt[3]) {
     const int m = M;
-    int64_t sum, n2;
-    count_alleles(x, m, sum, n2);
-    cnt[2] = static_cast<int>(n2);
-    cnt[1] = static_cast<int>(sum - 2 * n2);
-    cnt[0] = m - cnt[1] - cnt[2];
-    int* at0 = a_tmp.data();
-    int* dt0 = d_tmp.data();
-    int* at1 = at0 + cnt[0];
-    int* dt1 = dt0 + cnt[0];
-    int* at2 = at1 + cnt[1];
-    int* dt2 = dt1 + cnt[1];
-    const int* ap = a.data();
-    const int* dp = d.data();
+    cnt[0] = al_cnt[0];
+    cnt[1] = al_cnt[1];
+    cnt[2] = 0;
+    if (cnt[0] == m || cnt[1] == m) {
+      if (m > 0) d[0] = k + 1;
+      return;
+    }
+    const size_t n_words = (static_cast<size_t>(m) + 63) / 64;
+    if (xbits.size() < n_words) xbits.resize(n_words);
+    uint64_t* EHH_RESTRICT xb = xbits.data();
+    {
+      int i = 0;
+      size_t w = 0;
+#if defined(__SSE2__)
+      for (; i + 64 <= m; i += 64, w++) {
+        uint64_t bits = 0;
+        for (int j = 0; j < 4; j++) {
+          __m128i v = _mm_loadu_si128(
+            reinterpret_cast<const __m128i*>(x + i + 16 * j));
+          // the alleles are 0 or 1: bit 0 of each byte, moved to its top
+          uint64_t mk = static_cast<uint64_t>(
+            _mm_movemask_epi8(_mm_slli_epi16(v, 7)));
+          bits |= mk << (16 * j);
+        }
+        xb[w] = bits;
+      }
+#endif
+      for (; i < m; i += 64, w++) {
+        uint64_t bits = 0;
+        const int end = std::min(m, i + 64);
+        for (int j = i; j < end; j++) {
+          bits |= static_cast<uint64_t>(x[j] & 1) << (j - i);
+        }
+        xb[w] = bits;
+      }
+    }
+    int* EHH_RESTRICT at0 = a_tmp.data();
+    int* EHH_RESTRICT dt0 = d_tmp.data();
+    int* EHH_RESTRICT at1 = at0 + cnt[0];
+    int* EHH_RESTRICT dt1 = dt0 + cnt[0];
+    const int* EHH_RESTRICT ap = a.data();
+    const int* EHH_RESTRICT dp = d.data();
+    int p0 = k + 1, p1 = k + 1;
+    for (int i = 0; i < m; i++) {
+      int h = ap[i];
+      int dv = dp[i];
+      p0 = std::max(p0, dv);
+      p1 = std::max(p1, dv);
+      if ((xb[static_cast<unsigned>(h) >> 6] >> (h & 63)) & 1) {
+        *at1++ = h;
+        *dt1++ = p1;
+        p1 = 0;
+      } else {
+        *at0++ = h;
+        *dt0++ = p0;
+        p0 = 0;
+      }
+    }
+    a.swap(a_tmp);
+    d.swap(d_tmp);
+  }
+
+  // the same for three alleles (unphased genotypes 0, 1, 2)
+  void update_3(int k, const unsigned char* EHH_RESTRICT x,
+                const int al_cnt[3]) {
+    const int m = M;
+    cnt[0] = al_cnt[0];
+    cnt[1] = al_cnt[1];
+    cnt[2] = al_cnt[2];
+    if (cnt[0] == m || cnt[1] == m || cnt[2] == m) {
+      if (m > 0) d[0] = k + 1;
+      return;
+    }
+    int* EHH_RESTRICT at0 = a_tmp.data();
+    int* EHH_RESTRICT dt0 = d_tmp.data();
+    int* EHH_RESTRICT at1 = at0 + cnt[0];
+    int* EHH_RESTRICT dt1 = dt0 + cnt[0];
+    int* EHH_RESTRICT at2 = at1 + cnt[1];
+    int* EHH_RESTRICT dt2 = dt1 + cnt[1];
+    const int* EHH_RESTRICT ap = a.data();
+    const int* EHH_RESTRICT dp = d.data();
     int p0 = k + 1, p1 = k + 1, p2 = k + 1;
     for (int i = 0; i < m; i++) {
       int h = ap[i];
@@ -786,52 +1156,37 @@ struct Pbwt {
     a.swap(a_tmp);
     d.swap(d_tmp);
   }
+};
 
-  // the sum of the n alleles x[0..n-1] (each 0, 1 or 2), and the number of
-  // 2s, eight bytes at a time (each byte of a 64-bit word is a lane; at
-  // most 64 words are added before the lanes, at most 2 * 64, are summed)
-  static void count_alleles(const unsigned char* x, int n, int64_t& sum,
-                            int64_t& n2) {
-    const uint64_t lo7 = 0x7F7F7F7F7F7F7F7FULL;
-    const uint64_t even = 0x00FF00FF00FF00FFULL;
-    const uint64_t ones16 = 0x0001000100010001ULL;
-    // the sum of the 8 lanes of w (each <= 255)
-    auto hsum = [&](uint64_t w) {
-      uint64_t v = (w & even) + ((w >> 8) & even);
-      return static_cast<int64_t>((v * ones16) >> 48);
-    };
-    sum = 0;
-    n2 = 0;
-    int i = 0;
-    while (n - i >= 8) {
-      int words = std::min((n - i) / 8, 64);
-      uint64_t s1 = 0, s2 = 0;
-      for (int j = 0; j < words; j++, i += 8) {
-        uint64_t w;
-        std::memcpy(&w, x + i, 8);
-        s1 += w;
-        s2 += (w >> 1) & lo7;
+/******************************************************************************/
+// Decoding of a column of genotypes into haplotype alleles (with fused allele
+// counting and a contiguous-row fast path)
+
+struct RowAccess {
+  const size_t* rp;
+  size_t n;
+  size_t row0;
+  bool contig;
+
+  explicit RowAccess(const std::vector<size_t>& rows)
+    : rp(rows.data()), n(rows.size()), row0(rows.empty() ? 0 : rows[0]),
+      contig(true) {
+    for (size_t i = 1; i < n; i++) {
+      if (rp[i] != row0 + i) {
+        contig = false;
+        break;
       }
-      sum += hsum(s1);
-      n2 += hsum(s2);
-    }
-    for (; i < n; i++) {
-      sum += x[i];
-      n2 += x[i] >> 1;
     }
   }
 };
 
-/******************************************************************************/
-// Decoding of a column of genotypes into haplotype alleles
-
 struct Decoder {
   bool phased;
   // phased: the alleles of the two haplotypes of each byte value, as the
-  // two bytes written to x (0xFF 0xFF if missing); unphased: the dosage
-  // (0xFF if missing)
+  // two bytes written to x (0xFFFF if missing); unphased: low byte = dosage
+  // (0..2), high byte = dosage >> 1 (0..1), 0xFFFF if missing.
   uint16_t lut12[256];
-  unsigned char lutg[256];
+  uint16_t lutg[256];
 
   Decoder(bool phased, const ByteCode& code) : phased(phased) {
     // only the tables of the data type are read (hap1 and hap2, or dosage:
@@ -847,39 +1202,101 @@ struct Decoder {
           static_cast<unsigned char>(ok ? v1 : 0xFF),
           static_cast<unsigned char>(ok ? v2 : 0xFF)};
         std::memcpy(&lut12[b], pair, 2);
-        lutg[b] = 0xFF;
+        lutg[b] = 0xFFFF;
       } else {
         int g = code.dosage[b];
-        lutg[b] = static_cast<unsigned char>((g >= 0 && g <= 2) ? g : 0xFF);
+        if (g >= 0 && g <= 2) {
+          lutg[b] = static_cast<uint16_t>(g | ((g >> 1) << 8));
+        } else {
+          lutg[b] = 0xFFFF;
+        }
         lut12[b] = 0xFFFF;
       }
     }
   }
 
-  // returns false if a missing genotype is found (the whole column is
-  // decoded, and checked once: valid alleles have no bit above the lowest,
-  // valid dosages none above the second)
-  bool decode(const unsigned char* col, const std::vector<size_t>& rows,
-              std::vector<unsigned char>& x) const {
-    size_t n = rows.size();
-    const size_t* rp = rows.data();
-    unsigned char* xp = x.data();
+  // Decode one column into x and write the allele counts into al_cnt[0..2].
+  // Returns false if a missing genotype is found (checked once from bad).
+  bool decode(const unsigned char* EHH_RESTRICT col, const RowAccess& ra,
+              std::vector<unsigned char>& x, int al_cnt[3]) const {
+    const size_t n = ra.n;
+    unsigned char* EHH_RESTRICT xp = x.data();
     if (phased) {
+      const uint16_t* EHH_RESTRICT lut = lut12;
       uint16_t bad = 0;
-      for (size_t i = 0; i < n; i++) {
-        uint16_t v = lut12[col[rp[i]]];
-        bad |= v;
-        std::memcpy(xp + 2 * i, &v, 2);
+      size_t n1 = 0;
+      size_t i = 0;
+      if (ra.contig) {
+        const unsigned char* EHH_RESTRICT c = col + ra.row0;
+        while (i < n) {
+          const size_t end = std::min(n, i + static_cast<size_t>(255));
+          uint32_t acc = 0;
+          for (; i < end; i++) {
+            uint16_t v = lut[c[i]];
+            bad |= v;
+            acc += v;
+            std::memcpy(xp + 2 * i, &v, 2);
+          }
+          n1 += (acc & 0xFFu) + (acc >> 8);
+        }
+      } else {
+        const size_t* EHH_RESTRICT rp = ra.rp;
+        while (i < n) {
+          const size_t end = std::min(n, i + static_cast<size_t>(255));
+          uint32_t acc = 0;
+          for (; i < end; i++) {
+            uint16_t v = lut[col[rp[i]]];
+            bad |= v;
+            acc += v;
+            std::memcpy(xp + 2 * i, &v, 2);
+          }
+          n1 += (acc & 0xFFu) + (acc >> 8);
+        }
       }
-      return (bad & 0xFEFE) == 0;
+      if ((bad & 0xFEFEu) != 0) return false;
+      al_cnt[1] = static_cast<int>(n1);
+      al_cnt[0] = static_cast<int>(2 * n - n1);
+      al_cnt[2] = 0;
+      return true;
     } else {
-      unsigned char bad = 0;
-      for (size_t i = 0; i < n; i++) {
-        unsigned char g = lutg[col[rp[i]]];
-        bad |= g;
-        xp[i] = g;
+      const uint16_t* EHH_RESTRICT lut = lutg;
+      uint16_t bad = 0;
+      size_t sum = 0, n2 = 0;
+      size_t i = 0;
+      if (ra.contig) {
+        const unsigned char* EHH_RESTRICT c = col + ra.row0;
+        while (i < n) {
+          const size_t end = std::min(n, i + static_cast<size_t>(127));
+          uint32_t acc = 0;
+          for (; i < end; i++) {
+            uint16_t v = lut[c[i]];
+            bad |= v;
+            acc += v;
+            xp[i] = static_cast<unsigned char>(v);
+          }
+          sum += (acc & 0xFFu);
+          n2 += (acc >> 8);
+        }
+      } else {
+        const size_t* EHH_RESTRICT rp = ra.rp;
+        while (i < n) {
+          const size_t end = std::min(n, i + static_cast<size_t>(127));
+          uint32_t acc = 0;
+          for (; i < end; i++) {
+            uint16_t v = lut[col[rp[i]]];
+            bad |= v;
+            acc += v;
+            xp[i] = static_cast<unsigned char>(v);
+          }
+          sum += (acc & 0xFFu);
+          n2 += (acc >> 8);
+        }
       }
-      return (bad & 0xFC) == 0;
+      if ((bad & 0xFEFCu) != 0) return false;
+      al_cnt[2] = static_cast<int>(n2);
+      al_cnt[1] = static_cast<int>(sum - 2 * n2);
+      al_cnt[0] = static_cast<int>(n) - al_cnt[1] - al_cnt[2];
+      return true;
     }
   }
 };
@@ -908,9 +1325,10 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int n_val = p.phased ? 2 : 4;
   int dir = forward ? 0 : 1; // forward sweep = downstream extension
   if (M == 0) return; // no haplotypes: no core can be scored
+  const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
-  std::vector<Edge> edges(M + 1), stack(M + 1);
-  EventAccumulator acc;
+  int al_cnt[3];
+  BlockCurveWork wk(M);
   DecayCap dcap[3]; // one per block (allele)
   PairCurve cv[3], cc;
   for (int b = 0; b < 3; b++) {
@@ -923,11 +1341,11 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, task.rows, x)) {
+    if (!dec.decode(col, ra, x, al_cnt)) {
       *err = 1;
       return;
     }
-    pb.update(r, x);
+    pb.update(r, x, al_cnt);
     if (!task.is_core[s]) continue;
 
     int q = r;
@@ -978,36 +1396,41 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     // block finally has the events up to min(T_star, t_cap).
     int start[3] = {0, m[0], m[0] + m[1]};
     int cap[3] = {-1, -1, -1}; // -1: block not built yet
-    auto build = [&](int b, int c) {
-      cap[b] = c;
-      acc.ensure(c);
+    auto build = [&](int b, int c, bool check_cut) -> bool {
       cv[b].P0 = n_pairs(m[b]);
       cv[b].m = m[b];
       cv[b].alt = p.alt;
-      edge_events(pb.d.data() + start[b], m[b], q, c, edges.data(),
-                  stack.data(), acc);
-      acc.extract(cv[b]);
+      bool built = build_block_curve(pb.d.data() + start[b], m[b], q, c,
+                                     cutoff, check_cut && c < t_cap && cutoff < 1.0,
+                                     cv[b], wk);
+      if (built) cap[b] = c;
+      return built;
     };
-    if (p.phased) {
-      build(b_anc, dcap[b_anc].first(q, t_cap, false));
-      build(b_der, dcap[b_der].first(q, t_cap, false));
-    } else {
-      int c = std::max(dcap[b_anc].first(q, t_cap, false),
-                       dcap[b_der].first(q, t_cap, false));
-      build(b_anc, c);
-      build(b_der, c);
+    auto build_to_decay = [&](int b, int c0) -> int {
+      int c = c0;
+      while (!build(b, c, true)) {
+        c = DecayCap::next(c, t_cap);
+      }
+      int T = cv[b].first_decay(cutoff, 1.0);
+      while (T == T_INF && cap[b] < t_cap) {
+        c = DecayCap::next(cap[b], t_cap);
+        while (!build(b, c, true)) {
+          c = DecayCap::next(c, t_cap);
+        }
+        T = cv[b].first_decay(cutoff, 1.0);
+      }
+      return T;
+    };
+    int c_anc0 = dcap[b_anc].first(q, t_cap, false);
+    int c_der0 = dcap[b_der].first(q, t_cap, false);
+    if (!p.phased) {
+      int c = std::max(c_anc0, c_der0);
+      c_anc0 = c;
+      c_der0 = c;
     }
     // EHH starts at 1 at the core (as in selscan)
-    int T_d = cv[b_der].first_decay(cutoff, 1.0);
-    while (T_d == T_INF && cap[b_der] < t_cap) {
-      build(b_der, DecayCap::next(cap[b_der], t_cap));
-      T_d = cv[b_der].first_decay(cutoff, 1.0);
-    }
-    int T_a = cv[b_anc].first_decay(cutoff, 1.0);
-    while (T_a == T_INF && cap[b_anc] < t_cap) {
-      build(b_anc, DecayCap::next(cap[b_anc], t_cap));
-      T_a = cv[b_anc].first_decay(cutoff, 1.0);
-    }
+    int T_a = build_to_decay(b_anc, c_anc0);
+    int T_d = build_to_decay(b_der, c_der0);
     dcap[b_der].update(q, T_d);
     dcap[b_anc].update(q, T_a);
     int T_star = std::max(T_d, T_a);
@@ -1016,12 +1439,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
       // until their own EHH is 0, i.e. until all individuals are distinct
       // (the heterozygotes too), or up to the maximum extension, as in
       // selscan v3 (v2.0 stopped them with the homozygous curves)
-      build(1, std::min(T_star, t_cap));
-      int T_h = cv[1].first_decay(cutoff, 1.0);
-      while (T_h == T_INF && cap[1] < t_cap) {
-        build(1, DecayCap::next(cap[1], t_cap));
-        T_h = cv[1].first_decay(cutoff, 1.0);
-      }
+      int T_h = build_to_decay(1, std::min(T_star, t_cap));
       T_star = std::max(T_star, T_h);
     }
     if (p.alt) {
@@ -1035,7 +1453,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
       int T_u = 0;
       for (int b = 0; b < (p.phased ? 2 : 3); b++) {
         if (m[b] < 2) continue;
-        if (cap[b] < lim) build(b, lim);
+        if (cap[b] < lim) build(b, lim, false);
         int z = cv[b].first_distinct();
         if (z == T_INF) {
           T_u = T_INF;
@@ -1048,9 +1466,9 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     if (!p.phased) {
       // min(T_star, t_cap) is T_fin, below
       int need = std::min(T_star, t_cap);
-      if (cap[b_anc] < need) build(b_anc, need);
-      if (cap[b_der] < need) build(b_der, need);
-      build(1, need);
+      if (cap[b_anc] < need) build(b_anc, need, false);
+      if (cap[b_der] < need) build(b_der, need, false);
+      if (cap[1] < need) build(1, need, false);
     }
 
     double* out = task.out;
@@ -1103,7 +1521,9 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int n_val = 2;
   int dir = forward ? 0 : 1;
   if (M == 0) return; // no haplotypes: no core can be scored
+  const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
+  int al_cnt[3];
   std::vector<int> hap_pop(M);
   for (int i = 0; i < n_ind; i++) {
     if (p.phased) {
@@ -1115,15 +1535,22 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   }
   int m_pop[2] = {0, 0};
   for (int h = 0; h < M; h++) m_pop[hap_pop[h]]++;
+  // Check whether all population-0 haplotypes precede all population-1
+  // haplotypes (always true in tidygensel): then hpop[h] is just (h >= m0).
+  bool pop_split = true;
+  for (int h = 0; h < m_pop[0]; h++) {
+    if (hap_pop[h] != 0) {
+      pop_split = false;
+      break;
+    }
+  }
   // a population with fewer than 2 haplotypes (1 with alt), i.e. unphased
   // data from a single individual: its EHH is not defined, and every core
   // gets ST_TOO_FEW (see ehh_core.h)
   const bool too_few = m_pop[0] < (p.alt ? 1 : 2) ||
                        m_pop[1] < (p.alt ? 1 : 2);
 
-  XpEdges edges(M);
-  std::vector<XpEdge> stack(M + 2);
-  EventAccumulator3 acc;
+  XpCurveWork wk(M);
   DecayCap dcap;
   // pooled curve and curves of each population
   PairCurve cvs[3];
@@ -1141,11 +1568,11 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, task.rows, x)) {
+    if (!dec.decode(col, ra, x, al_cnt)) {
       *err = 1;
       return;
     }
-    pb.update(r, x);
+    pb.update(r, x, al_cnt);
     if (!task.is_core[s]) continue;
     {
       // a core must segregate in the pooled sample: for unphased data, loci
@@ -1163,21 +1590,14 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
-    // the edges of the pooled sorted order that can give an event, and the
-    // three curves, first with the events up to the bound on the decay of
-    // the pooled EHH (see DecayCap); selscan integrates while the pooled
-    // EHH is above the cutoff
+    // Build the kept edges up to the decay cap and the three curves (the retry
+    // loop is kept for safety; dcap.first(..., true) is a proven bound).
     int T_pool;
     for (int cap = dcap.first(q, t_cap, true);;
          cap = DecayCap::next(cap, t_cap)) {
-      acc.ensure(cap);
-      edges.build(pb.a.data(), pb.d.data(), hap_pop.data(), pb.cnt, M,
-                  m_pop[1], q, cap);
-      edge_events_xp(edges, stack.data(), acc);
-      acc.extract(cvs);
-      for (int c = 0; c < 3; c++) {
-        cvs[c].P0 = static_cast<double>(edges.pairs[c]);
-      }
+      wk.build_from_pbwt(pb.a.data(), pb.d.data(), hap_pop.data(), pop_split,
+                         m_pop[0], pb.cnt, M, m_pop[1], q, cap);
+      build_xp_curves(wk, cap, cvs);
       T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0));
       if (cap >= t_cap || T_pool != T_INF) break;
     }
@@ -1257,29 +1677,47 @@ int first_decay_steps(const StepFunction& sf, double cutoff, int T) {
 struct BlockSizes {
   std::vector<int> cnt;
   std::vector<uint64_t> bits;
-  int max_size;
-  // no block at all (for blocks to be added)
-  void clear(int M) {
+  int max_size = 0;
+
+  void init(int M) {
     cnt.assign(M + 1, 0);
     bits.assign(M / 64 + 1, 0);
     max_size = 0;
   }
-  void add(int s) {
-    if (cnt[s]++ == 0) bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
+
+  // Clear only the sizes still present (at the end of ehh12_steps, at most two
+  // blocks remain), avoiding an O(M) memset at every core.
+  void clear() {
+    if (max_size <= 0) return;
+    int last_w = max_size >> 6;
+    uint64_t* EHH_RESTRICT bp = bits.data();
+    int* EHH_RESTRICT cp = cnt.data();
+    for (int k = 0; k <= last_w; k++) {
+      uint64_t w = bp[k];
+      if (!w) continue;
+      bp[k] = 0;
+      while (w) {
+        int s = (k << 6) + ctz64(w);
+        w &= w - 1;
+        cp[s] = 0;
+      }
+    }
+    max_size = 0;
+  }
+
+  inline void add(int s) {
+    cnt[s]++;
+    bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
     if (s > max_size) max_size = s;
   }
-  // add n blocks of size s
-  void add_n(int s, int n) {
-    if (n <= 0) return;
-    if (cnt[s] == 0) bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
-    cnt[s] += n;
-    if (s > max_size) max_size = s;
+
+  inline void remove(int s) {
+    int c = --cnt[s];
+    bits[s >> 6] &= ~(static_cast<uint64_t>(c == 0) << (s & 63));
   }
-  void remove(int s) {
-    if (--cnt[s] == 0) bits[s >> 6] &= ~(static_cast<uint64_t>(1) << (s & 63));
-  }
+
   // the largest size present that is <= s (0 if none)
-  int largest_at_most(int s) const {
+  inline int largest_at_most(int s) const {
     if (s <= 0) return 0;
     int k = s >> 6;
     int r = s & 63;
@@ -1291,8 +1729,9 @@ struct BlockSizes {
       w = bits[--k];
     }
   }
+
   // the largest and second largest block sizes
-  void top2(int& first, int& second) const {
+  inline void top2(int& first, int& second) const {
     first = largest_at_most(max_size);
     if (first == 0) {
       second = 0;
@@ -1302,125 +1741,171 @@ struct BlockSizes {
   }
 };
 
-// EHH12 from the number of matching pairs and the two largest blocks
-inline double ehh12_value(double P, int first, int second, double Z) {
+// EHH12 from the number of matching pairs and the two largest blocks:
+// C(a + b, 2) - C(a, 2) - C(b, 2) = a * b (all exact integers below 2^53).
+inline double ehh12_value(int64_t P, int first, int second, double Z) {
   if (Z <= 0) return 0.0;
-  auto c2 = [](double k) { return k * (k - 1.0) / 2.0; };
-  return (P - c2(first) - c2(second) + c2(first + second)) / Z;
+  return static_cast<double>(P + static_cast<int64_t>(first) * second) / Z;
 }
+
+struct Ehh12Work {
+  BlockSizes bs;
+  std::vector<int> ek;     // kept edge positions (ek[0]=0, ek[1..n], ek[n+1]=M)
+  std::vector<int> el;     // kept edge match lengths (el[1..n])
+  std::vector<int> sorted; // kept edge indices (1..n) sorted by descending length
+  std::vector<int> iota;   // 0..M for fast lo/hi reset
+  std::vector<int> lo, hi; // compressed run endpoints (0..n)
+  std::vector<int> lcount; // counting-sort buckets (index = length + 1)
+  std::vector<std::pair<int, double>> rev;
+
+  explicit Ehh12Work(int M)
+    : ek(M + 2), el(M + 2), sorted(M + 1), iota(M + 1), lo(M + 1), hi(M + 1) {
+    bs.init(M);
+    for (int i = 0; i <= M; i++) iota[i] = i;
+  }
+};
 
 // EHH12 as a step function of the offset, up to offset T, from the match
 // lengths of adjacent haplotypes in the sorted order at the core (step q):
 // len(i) = q - d[i], between i - 1 and i (-1 if they differ at the core,
 // where d[i] = q + 1)
-void ehh12_steps(const int* d, int q, int M, int T, StepFunction& sf,
-                 BlockSizes& bs, std::vector<int>& order,
-                 std::vector<int>& sorted, std::vector<int>& lo,
-                 std::vector<int>& hi, std::vector<int>& lcount,
-                 std::vector<std::pair<int, double>>& rev) {
-  double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
-  auto len = [d, q](int i) { return q - d[i]; };
-  // blocks are intervals of the sorted order: lo[i] is the first item of
-  // the block ending at i, hi[i] the last item of the block starting at i
-  // (only the ends of the blocks are set and read)
-  lo.resize(M);
-  hi.resize(M);
-  double P = 0;
-  auto merge = [&](int k) {
-    int L = lo[k - 1];
-    int R = hi[k];
-    int a = k - L;
-    int b = R - k + 1;
-    bs.remove(a);
-    bs.remove(b);
-    bs.add(a + b);
-    P += static_cast<double>(a) * b;
-    hi[L] = R;
-    lo[R] = L;
-  };
-  // values in reverse order of offset: first the blocks at offset T, then
-  // adding edges of decreasing length, ordered by a counting sort of the
-  // lengths < T (or by a comparison sort when T is large compared with M).
-  // The blocks at offset T are the runs of edges with len >= T: they are
-  // set up directly (as merging their edges in any order would, since the
-  // blocks and the number of pairs do not depend on the order), without
-  // updating the counts of sizes edge by edge
-  rev.clear();
-  int T0 = std::max(T, 0);
-  bs.clear(M);
-  int n_single = 0;
-  auto end_run = [&](int start, int end) {
-    // the block of items start..end - 1
-    int sz = end - start;
-    hi[start] = end - 1;
-    lo[end - 1] = start;
-    if (sz == 1) {
-      n_single++;
-      return;
+void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
+                 StepFunction& sf, Ehh12Work& wk) {
+  const double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
+  const int T0 = std::max(T, 0);
+  // Branch-free selection of edges with len = q - d[i] < T0
+  // (equivalently d[i] >= q - T0 + 1).
+  const int d_min = q - T0 + 1;
+  int* EHH_RESTRICT ek = wk.ek.data();
+  int* EHH_RESTRICT el = wk.el.data();
+  ek[0] = 0;
+  int n = 0;
+  for (int i = 1; i < M; i++) {
+    int di = d[i];
+    ek[n + 1] = i;
+    el[n + 1] = q - di;
+    n += (di >= d_min);
+  }
+  ek[n + 1] = M;
+
+  BlockSizes& bs = wk.bs;
+  bs.clear();
+  int64_t two_P = 0;
+  if (M > 0) {
+    for (int r = 0; r <= n; r++) {
+      int sz = ek[r + 1] - ek[r];
+      bs.add(sz);
+      two_P += static_cast<int64_t>(sz) * (sz - 1);
     }
-    bs.add(sz);
-    P += static_cast<double>(static_cast<int64_t>(sz) * (sz - 1) / 2);
-  };
+  }
+  int64_t P = two_P >> 1;
+
+  int* EHH_RESTRICT lo = wk.lo.data();
+  int* EHH_RESTRICT hi = wk.hi.data();
+  const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(int);
+  std::memcpy(lo, wk.iota.data(), nbytes);
+  std::memcpy(hi, wk.iota.data(), nbytes);
+
+  wk.rev.clear();
+  int first, second;
+
   if (static_cast<int64_t>(T0) <= 8 * static_cast<int64_t>(M) + 64) {
-    lcount.assign(T0 + 1, 0);
-    // the edges with 0 <= len < T0, in order (counting sort, below)
-    order.resize(M);
-    int n_order = 0;
-    int start = 0;
-    for (int i = 1; i < M; i++) {
-      int l = len(i);
-      if (l < T0) {
-        end_run(start, i);
-        start = i;
-        if (l >= 0) {
-          lcount[l]++;
-          order[n_order++] = i;
-        }
-      }
+    // Counting sort of lengths in -1..T0-1 (shifted by +1 so -1 lands in
+    // bucket 0 and is ignored without a branch).
+    const size_t need = static_cast<size_t>(T0) + 2;
+    if (wk.lcount.size() < need) {
+      wk.lcount.resize(std::max(need, 2 * wk.lcount.size()));
     }
-    if (M > 0) end_run(start, M);
-    for (int l = T0 - 1, pos = 0; l >= 0; l--) {
-      int c = lcount[l];
-      lcount[l] = pos; // first position of length l (decreasing order)
+    int* EHH_RESTRICT lc = wk.lcount.data();
+    std::memset(lc, 0, static_cast<size_t>(T0 + 1) * sizeof(int));
+    for (int i = 1; i <= n; i++) {
+      lc[el[i] + 1]++;
+    }
+    int pos = 0;
+    for (int l = T0; l >= 1; l--) {
+      int c = lc[l];
+      lc[l] = pos;
       pos += c;
     }
-    sorted.resize(n_order);
-    for (int j = 0; j < n_order; j++) {
-      int i = order[j];
-      sorted[lcount[len(i)]++] = i;
+    int n_order = pos;
+    lc[0] = n_order; // sentinel bucket for len == -1 (el[i] + 1 == 0)
+    int* EHH_RESTRICT sorted = wk.sorted.data();
+    for (int i = 1; i <= n; i++) {
+      sorted[lc[el[i] + 1]++] = i;
     }
-    order.swap(sorted);
-    order.resize(n_order);
+    // Emit EHH12 at each length that has at least one edge, plus the final
+    // value at offset 0 (after all edges with len >= 0 are merged).
+    int* EHH_RESTRICT bcnt = bs.cnt.data();
+    uint64_t* EHH_RESTRICT bbits = bs.bits.data();
+    int max_sz = bs.max_size;
+    int start_l = 0;
+    for (int l = T0; l >= 1; l--) {
+      int end_l = lc[l];
+      if (end_l == start_l) continue;
+      bs.max_size = max_sz;
+      bs.top2(first, second);
+      // l here is length + 1, i.e. next_len + 1
+      wk.rev.emplace_back(l, ehh12_value(P, first, second, Z));
+      for (int j = start_l; j < end_l; j++) {
+        const int i = sorted[j];
+        const int L = lo[i - 1];
+        const int R = hi[i];
+        const int km = ek[i];
+        const int a = km - ek[L];
+        const int b = ek[R + 1] - km;
+        const int ca = --bcnt[a];
+        bbits[a >> 6] &= ~(static_cast<uint64_t>(ca == 0) << (a & 63));
+        const int cb = --bcnt[b];
+        bbits[b >> 6] &= ~(static_cast<uint64_t>(cb == 0) << (b & 63));
+        const int ab = a + b;
+        bcnt[ab]++;
+        bbits[ab >> 6] |= static_cast<uint64_t>(1) << (ab & 63);
+        if (ab > max_sz) max_sz = ab;
+        P += static_cast<int64_t>(a) * b;
+        hi[L] = R;
+        lo[R] = L;
+      }
+      start_l = end_l;
+    }
+    bs.max_size = max_sz;
+    bs.top2(first, second);
+    wk.rev.emplace_back(0, ehh12_value(P, first, second, Z));
   } else {
-    order.clear();
-    int start = 0;
-    for (int i = 1; i < M; i++) {
-      if (len(i) < T0) {
-        end_run(start, i);
-        start = i;
-        if (len(i) >= 0) order.push_back(i);
+    int* EHH_RESTRICT sorted = wk.sorted.data();
+    int n_order = 0;
+    for (int i = 1; i <= n; i++) {
+      sorted[n_order] = i;
+      n_order += (el[i] >= 0);
+    }
+    std::sort(sorted, sorted + n_order,
+              [el](int a, int b) { return el[a] > el[b]; });
+    int e = 0;
+    while (true) {
+      int next_len = (e < n_order) ? el[sorted[e]] : -1;
+      bs.top2(first, second);
+      wk.rev.emplace_back(next_len + 1, ehh12_value(P, first, second, Z));
+      if (e >= n_order) break;
+      int Llen = el[sorted[e]];
+      while (e < n_order && el[sorted[e]] == Llen) {
+        const int i = sorted[e++];
+        const int L = lo[i - 1];
+        const int R = hi[i];
+        const int km = ek[i];
+        const int a = km - ek[L];
+        const int b = ek[R + 1] - km;
+        bs.remove(a);
+        bs.remove(b);
+        bs.add(a + b);
+        P += static_cast<int64_t>(a) * b;
+        hi[L] = R;
+        lo[R] = L;
       }
     }
-    if (M > 0) end_run(start, M);
-    std::sort(order.begin(), order.end(),
-              [&len](int a, int b) { return len(a) > len(b); });
-  }
-  bs.add_n(1, n_single);
-  size_t e = 0;
-  int first, second;
-  while (true) {
-    // the blocks now hold for offsets in [next_len + 1, current upper end]
-    int next_len = (e < order.size()) ? len(order[e]) : -1;
-    bs.top2(first, second);
-    rev.emplace_back(next_len + 1, ehh12_value(P, first, second, Z));
-    if (e >= order.size()) break;
-    int L = len(order[e]);
-    while (e < order.size() && len(order[e]) == L) merge(order[e++]);
   }
   // reverse into ascending offsets (the first entry starts at offset 0)
   sf.t.clear();
   sf.h.clear();
-  for (auto it = rev.rbegin(); it != rev.rend(); ++it) {
+  for (auto it = wk.rev.rbegin(); it != wk.rev.rend(); ++it) {
     if (!sf.t.empty() && it->first == sf.t.back()) {
       sf.h.back() = it->second;
     } else {
@@ -1440,21 +1925,21 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int M = 2 * n_ind;
   if (M == 0) return; // no haplotypes: no core can be scored
   int dir = forward ? 0 : 1;
+  const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
-  std::vector<int> order, sorted, lo, hi, lcount;
-  std::vector<std::pair<int, double>> rev;
+  int al_cnt[3];
+  Ehh12Work wk(M);
   DecayCap dcap;
   StepFunction sf;
-  BlockSizes bs;
 
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, task.rows, x)) {
+    if (!dec.decode(col, ra, x, al_cnt)) {
       *err = 1;
       return;
     }
-    pb.update(r, x);
+    pb.update(r, x, al_cnt);
     if (!task.is_core[s]) continue;
     // a core must be polymorphic, as for iHS (EHH12 would be defined at a
     // monomorphic core, but neither tidygensel nor gensel uses such a core,
@@ -1476,8 +1961,7 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_12;
     for (int cap = dcap.first(q, t_cap, true);;
          cap = DecayCap::next(cap, t_cap)) {
-      ehh12_steps(pb.d.data(), q, M, cap, sf, bs, order, sorted, lo, hi,
-                  lcount, rev);
+      ehh12_steps(pb.d.data(), q, M, cap, sf, wk);
       T_12 = first_decay_steps(sf, p.cutoff, cap);
       if (cap >= t_cap || T_12 != T_INF) break;
     }
@@ -1723,57 +2207,197 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
           int n_chunks = std::max(1, std::min(n_chunks_max, n / min_chunk));
           // the positions and distances of the sweep, shared by its chunks
           auto geo = std::make_shared<const SweepGeometry>(*tp, p, forward);
-          Pbwt pb(M, K);
-          std::vector<unsigned char> x(M);
-          for (int c = 0; c < n_chunks; c++) {
-            int r_begin = static_cast<int>(static_cast<long long>(n) * c /
-                                           n_chunks);
-            int r_end = static_cast<int>(static_cast<long long>(n) * (c + 1) /
-                                         n_chunks);
-            if (c == n_chunks - 1) {
-              int e = 0;
-              run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
-                        *geo, pb, &e);
-              if (e) ep->store(1, std::memory_order_relaxed);
-              break;
+          // For any core q >= r_begin, no match extending before
+          // r_warm = r_begin - first_max_extend(r_begin) is ever used (since
+          // dist is non-decreasing, q - first_max_extend(q) >= r_warm for all
+          // q >= r_begin). Starting a chunk's PBWT at r_warm with d = r_warm
+          // produces bit-identical results while letting all chunks start in
+          // parallel with no serial pre-pass.
+          auto warm_start = [&](int r_begin) -> int {
+            if (r_begin <= 0) return 0;
+            int T_m = geo->first_max_extend(r_begin, p.max_extend, p.stat);
+            return (T_m == T_INF || T_m >= r_begin) ? 0 : (r_begin - T_m);
+          };
+          auto sum_warm = [&](int nc) -> long long {
+            long long w = 0;
+            for (int c = 1; c < nc; c++) {
+              int rb = static_cast<int>(static_cast<long long>(n) * c / nc);
+              w += rb - warm_start(rb);
             }
-            // the chunk works on its own copy of the PBWT state (order and
-            // divergences only), taken here, inside the try block: a copy
-            // made by the task construct itself (firstprivate(pb)) happens
-            // inside the OpenMP runtime, where an exception (bad_alloc)
-            // cannot be caught and terminates the program, whereas copying
-            // a shared_ptr cannot throw
-            auto st = std::make_shared<PbwtState>(PbwtState{pb.a, pb.d});
+            return w;
+          };
+          int n_indep = 1;
 #ifdef EHH_OMP_TASKS
-#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st, geo)
+          if (n_cores > 1 && n_sweeps < 2 * n_cores) {
+            int max_c = std::max(1, n / min_chunk);
+            // Choose a chunk count per sweep that fills all n_cores threads
+            // evenly (either 1x or 2x threads_per_sweep, avoiding awkward
+            // waves like 6 chunks on 4 threads).
+            int t1 = (n_cores + n_sweeps - 1) / n_sweeps;
+            int t2 = 2 * t1;
+            if (t2 <= max_c && t2 > 1 && sum_warm(t2) <= n / 3) {
+              n_indep = t2;
+            } else if (t1 <= max_c && t1 > 1 && sum_warm(t1) <= n) {
+              n_indep = t1;
+            } else if (max_c > 1 && max_c < t1 && sum_warm(max_c) <= n) {
+              n_indep = max_c;
+            }
+          }
 #endif
-            {
-              // (pb must not be named in here: as a variable private to the
-              // enclosing task, it would be firstprivate by default)
-              try {
-                Pbwt pb_chunk(M, K, std::move(*st));
-                st.reset();
-                int e = 0;
+          if (n_indep > 1) {
+            // Balance chunk 0 (no warm-up) against chunks 1..n_indep-1
+            // (which each pay a PBWT-only warm-up, ~0.45x the cost per locus
+            // of a full scan chunk), so all chunks finish together.
+            std::vector<int> bounds(n_indep + 1);
+            bounds[0] = 0;
+            bounds[n_indep] = n;
+            // Estimate warm-up length from the midpoint of the sweep.
+            int mid = n / 2;
+            int est_warm = mid - warm_start(mid);
+            // Warm-up is PBWT-only (~0.45x of a scanned locus).
+            int bonus = static_cast<int>(0.45 * est_warm);
+            // Chunk 0 gets L1 + bonus, chunks 1..n_indep-1 get L1 each,
+            // with L0 + (n_indep - 1) * L1 = n.
+            int l1 = std::max(1, (n - bonus) / n_indep);
+            int l0 = n - (n_indep - 1) * l1;
+            if (l0 < n && l0 > 0) {
+              bounds[1] = l0;
+              for (int c = 2; c < n_indep; c++) {
+                bounds[c] = l0 + static_cast<int>(
+                  static_cast<long long>(n - l0) * (c - 1) / (n_indep - 1));
+              }
+            } else {
+              for (int c = 1; c < n_indep; c++) {
+                bounds[c] = static_cast<int>(
+                  static_cast<long long>(n) * c / n_indep);
+              }
+            }
+            // Independent warm-up chunks: spawn chunks 0..n_indep-2 immediately
+            // so all threads start at t = 0, and run the last chunk here.
+            auto run_chunk = [&](int r_begin, int r_end) {
+              int r_warm = warm_start(r_begin);
+              Pbwt pb_chunk(M, K, r_warm);
+              pb_chunk.pack_min = p.pack_min;
+              int e = 0;
+              if (r_warm < r_begin && M > 0) {
+                const RowAccess ra(tp->rows);
+                std::vector<unsigned char> xw(M);
+                int al_cnt[3];
+                for (int r = r_warm; r < r_begin; r++) {
+                  int s = forward ? r : n - 1 - r;
+                  if (!dec.decode(base + nrow_fbm * tp->cols[s], ra, xw,
+                                  al_cnt)) {
+                    e = 1;
+                    break;
+                  }
+                  pb_chunk.update(r, xw, al_cnt);
+                }
+              }
+              if (!e) {
                 run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
                           *geo, pb_chunk, &e);
-                if (e) ep->store(1, std::memory_order_relaxed);
-              } catch (...) {
+              }
+              if (e) ep->store(1, std::memory_order_relaxed);
+            };
+            for (int c = 0; c < n_indep - 1; c++) {
+              int r_begin = bounds[c];
+              int r_end = bounds[c + 1];
+              int r_warm = warm_start(r_begin);
+#ifdef EHH_OMP_TASKS
+#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, r_warm, M, K, n, geo)
+#endif
+              {
+                try {
+                  Pbwt pb_chunk(M, K, r_warm);
+                  pb_chunk.pack_min = p.pack_min;
+                  int e = 0;
+                  if (r_warm < r_begin && M > 0) {
+                    const RowAccess ra(tp->rows);
+                    std::vector<unsigned char> xw(M);
+                    int al_cnt[3];
+                    for (int r = r_warm; r < r_begin; r++) {
+                      int s = forward ? r : n - 1 - r;
+                      if (!dec.decode(base + nrow_fbm * tp->cols[s], ra, xw,
+                                      al_cnt)) {
+                        e = 1;
+                        break;
+                      }
+                      pb_chunk.update(r, xw, al_cnt);
+                    }
+                  }
+                  if (!e) {
+                    run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin,
+                              r_end, *geo, pb_chunk, &e);
+                  }
+                  if (e) ep->store(1, std::memory_order_relaxed);
+                } catch (...) {
 #ifdef _OPENMP
 #pragma omp critical(ehh_scan_exception)
 #endif
-                if (!*exc_p) *exc_p = std::current_exception();
+                  if (!*exc_p) *exc_p = std::current_exception();
+                }
               }
             }
-            // advance the PBWT to the start of the next chunk
-            bool ok = true;
-            for (int r = r_begin; r < r_end && ok; r++) {
-              int s = forward ? r : n - 1 - r;
-              ok = dec.decode(base + nrow_fbm * tp->cols[s], tp->rows, x);
-              if (ok) pb.update(r, x);
-            }
-            if (!ok) {
-              ep->store(1, std::memory_order_relaxed);
-              break;
+            run_chunk(bounds[n_indep - 1], n);
+          } else {
+            // Fallback when max_extend is unbounded or larger than the
+            // chromosome: exact serial PBWT pre-pass.
+            Pbwt pb(M, K);
+            pb.pack_min = p.pack_min;
+            const RowAccess ra(tp->rows);
+            std::vector<unsigned char> x(M);
+            int al_cnt[3];
+            for (int c = 0; c < n_chunks; c++) {
+              int r_begin = static_cast<int>(static_cast<long long>(n) * c /
+                                             n_chunks);
+              int r_end = static_cast<int>(static_cast<long long>(n) * (c + 1) /
+                                           n_chunks);
+              if (c == n_chunks - 1) {
+                int e = 0;
+                run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
+                          *geo, pb, &e);
+                if (e) ep->store(1, std::memory_order_relaxed);
+                break;
+              }
+              // the chunk works on its own copy of the PBWT state (order and
+              // divergences only), taken here, inside the try block: a copy
+              // made by the task construct itself (firstprivate(pb)) happens
+              // inside the OpenMP runtime, where an exception (bad_alloc)
+              // cannot be caught and terminates the program, whereas copying
+              // a shared_ptr cannot throw
+              auto st = std::make_shared<PbwtState>(PbwtState{pb.a, pb.d});
+#ifdef EHH_OMP_TASKS
+#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st, geo)
+#endif
+              {
+                // (pb must not be named in here: as a variable private to the
+                // enclosing task, it would be firstprivate by default)
+                try {
+                  Pbwt pb_chunk(M, K, std::move(*st));
+                  pb_chunk.pack_min = p.pack_min;
+                  st.reset();
+                  int e = 0;
+                  run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin,
+                            r_end, *geo, pb_chunk, &e);
+                  if (e) ep->store(1, std::memory_order_relaxed);
+                } catch (...) {
+#ifdef _OPENMP
+#pragma omp critical(ehh_scan_exception)
+#endif
+                  if (!*exc_p) *exc_p = std::current_exception();
+                }
+              }
+              // advance the PBWT to the start of the next chunk
+              bool ok = true;
+              for (int r = r_begin; r < r_end && ok; r++) {
+                int s = forward ? r : n - 1 - r;
+                ok = dec.decode(base + nrow_fbm * tp->cols[s], ra, x, al_cnt);
+                if (ok) pb.update(r, x, al_cnt);
+              }
+              if (!ok) {
+                ep->store(1, std::memory_order_relaxed);
+                break;
+              }
             }
           }
         } catch (...) {

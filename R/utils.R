@@ -90,7 +90,7 @@
     return(as.numeric(loci$position) / 1e6)
   }
   gpos <- as.numeric(loci$genetic_dist)
-  if (any(is.na(gpos))) {
+  if (anyNA(gpos)) {
     stop("`genetic_dist` contains NAs; use `map = \"physical\"` to use ",
       "physical distances instead",
       call. = FALSE
@@ -103,13 +103,12 @@
     )
   }
   # a chromosome without a map (all its loci at the same genetic position)
-  # would silently give zero integrals at every core
-  chrom <- as.character(loci$chromosome)
-  flat <- vapply(split(gpos, factor(chrom, levels = unique(chrom))),
-    function(g) length(g) > 1 && max(g) == min(g), logical(1)
-  )
-  if (any(flat)) {
-    stop("chromosome(s) ", paste(names(flat)[flat], collapse = ", "),
+  # would silently give zero integrals at every core; chromosomes are contiguous
+  # and genetic_dist is non-decreasing (checked by .check_loci_order())
+  flat_chr <- ehh_flat_chroms_cpp(loci$chromosome, gpos)
+  if (length(flat_chr) > 0L) {
+    stop("chromosome(s) ",
+      paste(flat_chr, collapse = ", "),
       " have no genetic map (all `genetic_dist` values are equal); use ",
       "`map = \"physical\"`, or remove them",
       call. = FALSE
@@ -191,58 +190,39 @@
   )
 }
 
-# split the retained loci by chromosome into tasks for the C++ code
-.chromosome_tasks <- function(loci, retained, is_core, gpos, rows, pop = NULL) {
-  chrom <- as.character(loci$chromosome)
-  idx <- which(retained)
-  by_chrom <- split(idx, factor(chrom[idx], levels = unique(chrom)))
-  by_chrom <- by_chrom[lengths(by_chrom) > 0]
-  lapply(by_chrom, function(i) {
-    list(
-      loci_index = i,
-      rows = as.integer(rows),
-      pop = if (is.null(pop)) integer(0) else as.integer(pop),
-      cols = as.integer(loci$big_index[i]),
-      pos = as.numeric(loci$position[i]),
-      gpos = as.numeric(gpos[i]),
-      is_core = as.logical(is_core[i])
+# the tasks for the C++ code (one per chromosome) of a set of the loci of a
+# scan (an element of the value of ehh_scan_loci_cpp(): the indices of the
+# retained loci of each chromosome, in `loci`, and whether each is a core),
+# with the FBM rows of the individuals (and, for XP statistics, their
+# populations). The FBM columns and the positions of the loci of each task
+# are taken by ehh_scan_cpp() from the vectors of all the loci
+# (.scan_loci()), rather than copied for each task (vectors of one value
+# per locus made the scans of large data sets spend much time in garbage
+# collection)
+.chromosome_tasks <- function(loci, set, rows, pop = NULL) {
+  out <- set$tasks
+  if (length(out) == 0L) {
+    return(list())
+  }
+  rows_int <- as.integer(rows)
+  pop_int <- if (is.null(pop)) integer(0) else as.integer(pop)
+  names(out) <- as.character(loci$chromosome[set$first])
+  for (k in seq_along(out)) {
+    out[[k]] <- list(
+      loci_index = out[[k]]$loci_index,
+      rows = rows_int,
+      pop = pop_int,
+      is_core = out[[k]]$is_core
     )
-  })
+  }
+  out
 }
 
-# counts of alternate and valid (non-missing) alleles at each locus for each
-# group, from tidypopgen::loci_alt_freq(): matrices with one row per locus and
-# one column per group, in the order of .group_rows() (loci_alt_freq() drops
-# dimensions with a single locus or group, so the matrices are rebuilt from
-# the known numbers of loci and groups)
-.allele_counts <- function(.x, n_cores) {
-  n_loci <- tidypopgen::count_loci(.x)
-  n_groups <- if (dplyr::is_grouped_df(.x)) dplyr::n_groups(.x) else 1L
-  if (dplyr::is_grouped_df(.x)) {
-    # type = "matrix": a list of two matrices, n_alt and n_valid (the default
-    # for grouped data is a tidy tibble, with one row per locus and group)
-    cnt <- tidypopgen::loci_alt_freq(.x,
-      as_counts = TRUE, n_cores = n_cores,
-      type = "matrix"
-    )
-  } else {
-    cnt <- tidypopgen::loci_alt_freq(.x, as_counts = TRUE, n_cores = n_cores)
-  }
-  if (!is.list(cnt)) {
-    # ungrouped: n_alt and n_valid side by side
-    cnt <- matrix(as.numeric(cnt), nrow = n_loci, ncol = 2)
-    cnt <- list(n_alt = cnt[, 1], n_valid = cnt[, 2])
-  }
-  # (as.numeric() and matrix() both copy the counts, so they are only used
-  # if loci_alt_freq() did not return a plain matrix of the right shape)
-  as_matrix <- function(m) {
-    if (is.double(m) && identical(names(attributes(m)), "dim") &&
-      all(dim(m) == c(n_loci, n_groups))) {
-      return(m)
-    }
-    matrix(as.numeric(m), nrow = n_loci, ncol = n_groups)
-  }
-  list(n_alt = as_matrix(cnt$n_alt), n_valid = as_matrix(cnt$n_valid))
+# the FBM columns and the positions (physical, and those used for the
+# distances: `gpos`) of all the loci, from which ehh_scan_cpp() takes those
+# of the loci of each task (see .chromosome_tasks())
+.scan_loci <- function(loci, gpos) {
+  list(cols = loci$big_index, pos = loci$position, gpos = gpos)
 }
 
 # Bind the output tibbles of the groups of a scan into one tibble with a
