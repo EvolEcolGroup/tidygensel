@@ -67,23 +67,11 @@ ehh_standardise_cpp <- function(score, freq, n_bins, min_n) {
 #'   or two for XP statistics (pop_a and pop_b)
 #' @param maf,keep_low_freq the parameters of the scan (single population
 #'   statistics only)
-#' @param n_alleles optional: the number of alleles (2 x the number of
-#'   individuals) of each population of `cols`, to also get the frequency of
-#'   the alternate allele in each population and the number of loci with
-#'   missing genotypes (computed here rather than in R, whose vectors of
-#'   one value per locus made the scans of large data sets spend much time
-#'   in garbage collection)
-#' @returns a list of two logical vectors, retained and is_core; with
-#'   n_alleles, also freq (a list of the frequency of the alternate allele
-#'   in each population of `cols`, n_alt / n_valid), n_missing_retained (the
-#'   number of retained loci with missing genotypes in any population of
-#'   `cols`) and n_missing (the number of loci where the populations of
-#'   `cols` together have missing genotypes); the counts are integers if
-#'   they fit
+#' @returns a list of two logical vectors, retained and is_core
 #' @keywords internal
 #' @noRd
-ehh_loci_cpp <- function(stat, n_alt, n_valid, cols, maf, keep_low_freq, n_alleles = as.numeric( c())) {
-    .Call(`_tidygensel_ehh_loci_cpp`, stat, n_alt, n_valid, cols, maf, keep_low_freq, n_alleles)
+ehh_loci_cpp <- function(stat, n_alt, n_valid, cols, maf, keep_low_freq) {
+    .Call(`_tidygensel_ehh_loci_cpp`, stat, n_alt, n_valid, cols, maf, keep_low_freq)
 }
 
 #' The kernel's parameters of a scan (internal)
@@ -133,22 +121,6 @@ ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, l
     .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores, loci)
 }
 
-#' Count alternate and valid alleles per locus and group (internal)
-#'
-#' Direct OpenMP pass over the memory-mapped FBM.code256 bytes, replacing
-#' `tidypopgen::loci_alt_freq(as_counts = TRUE)` inside tidygensel scans.
-#'
-#' @param BM the FBM.code256 (an environment)
-#' @param rows_list list of 1-based FBM row integer vectors, one per group
-#' @param cols 1-based FBM column integer vector (one per locus)
-#' @param n_cores number of threads
-#' @returns a list with numeric matrices `n_alt` and `n_valid` (loci x groups)
-#' @keywords internal
-#' @noRd
-ehh_allele_counts_cpp <- function(BM, rows_list, cols, n_cores) {
-    .Call(`_tidygensel_ehh_allele_counts_cpp`, BM, rows_list, cols, n_cores)
-}
-
 #' Find contiguous chromosomes whose genetic_dist is constant (internal)
 #'
 #' Assumes chromosomes are contiguous and `gpos` is non-decreasing within each
@@ -164,26 +136,41 @@ ehh_flat_chroms_cpp <- function(chrom, gpos) {
     .Call(`_tidygensel_ehh_flat_chroms_cpp`, chrom, gpos)
 }
 
-#' Tasks of the retained loci, one per chromosome (internal)
+#' Loci of the scans of a gen_tibble (internal)
 #'
-#' The C++ part of .chromosome_tasks(): the indices of the retained loci,
-#' split into the runs of loci of the same chromosome (chromosomes are
-#' contiguous, as checked by .check_loci_order()), with whether each is a
-#' core, without the R vectors of one value per locus that the same work
-#' in R allocated (which made the scans of large data sets spend much time
-#' in garbage collection).
+#' Everything the scans need about the loci before the kernel runs, from
+#' one parallel pass over the genotypes: the numbers of alternate and valid
+#' alleles of each locus in each group, the roles of the loci
+#' (ehh::locus_role(), as ehh_loci_cpp()), the frequency of the alternate
+#' allele, the loci with missing genotypes, and the tasks. The counts and
+#' the roles stay in C++: as R vectors of one value per locus, they made
+#' the scans of large data sets spend much time in garbage collection.
 #'
+#' @param BM the FBM.code256 (an environment)
+#' @param rows_list list of 1-based FBM row integer vectors, one per group
+#'   (for XP statistics, the two populations, pop_a first)
+#' @param cols 1-based FBM column of each locus
 #' @param chrom character, factor or integer vector of the chromosome of
 #'   each locus
-#' @param retained,is_core logical vectors, one value per locus
-#' @returns a list with one element per chromosome with retained loci, each
-#'   a list of loci_index (1-based indices of its retained loci) and
-#'   is_core (whether each is a core), and the 1-based index of the first
-#'   retained locus of each chromosome (first, an integer vector)
+#' @param stat the name of the statistic (ehh::statistic_name())
+#' @param maf,keep_low_freq the parameters of the scan (single population
+#'   statistics only)
+#' @param n_cores number of threads (for the counts)
+#' @returns for single population statistics, a list with one element per
+#'   group; for XP statistics, a list of one element (the two populations
+#'   pooled). Each element is a list of freq (a list of the frequency of
+#'   the alternate allele, n_alt / n_valid, in each population: one, or two
+#'   for XP statistics), tasks (one per chromosome with retained loci, each
+#'   a list of loci_index, the 1-based indices of its retained loci, and
+#'   is_core, whether each is a core), first (the 1-based index of the
+#'   first retained locus of each task), n_missing_retained (the number of retained loci with missing genotypes
+#'   in any of its populations) and n_missing (the number of loci with
+#'   missing genotypes in its populations pooled); the counts are integers
+#'   if they fit
 #' @keywords internal
 #' @noRd
-ehh_task_loci_cpp <- function(chrom, retained, is_core) {
-    .Call(`_tidygensel_ehh_task_loci_cpp`, chrom, retained, is_core)
+ehh_scan_loci_cpp <- function(BM, rows_list, cols, chrom, stat, maf, keep_low_freq, n_cores) {
+    .Call(`_tidygensel_ehh_scan_loci_cpp`, BM, rows_list, cols, chrom, stat, maf, keep_low_freq, n_cores)
 }
 
 parse_genetic_map_cpp <- function(bytes, file) {

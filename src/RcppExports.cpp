@@ -54,8 +54,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // ehh_loci_cpp
-List ehh_loci_cpp(std::string stat, NumericMatrix n_alt, NumericMatrix n_valid, IntegerVector cols, double maf, bool keep_low_freq, NumericVector n_alleles);
-RcppExport SEXP _tidygensel_ehh_loci_cpp(SEXP statSEXP, SEXP n_altSEXP, SEXP n_validSEXP, SEXP colsSEXP, SEXP mafSEXP, SEXP keep_low_freqSEXP, SEXP n_allelesSEXP) {
+List ehh_loci_cpp(std::string stat, NumericMatrix n_alt, NumericMatrix n_valid, IntegerVector cols, double maf, bool keep_low_freq);
+RcppExport SEXP _tidygensel_ehh_loci_cpp(SEXP statSEXP, SEXP n_altSEXP, SEXP n_validSEXP, SEXP colsSEXP, SEXP mafSEXP, SEXP keep_low_freqSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -65,8 +65,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< IntegerVector >::type cols(colsSEXP);
     Rcpp::traits::input_parameter< double >::type maf(mafSEXP);
     Rcpp::traits::input_parameter< bool >::type keep_low_freq(keep_low_freqSEXP);
-    Rcpp::traits::input_parameter< NumericVector >::type n_alleles(n_allelesSEXP);
-    rcpp_result_gen = Rcpp::wrap(ehh_loci_cpp(stat, n_alt, n_valid, cols, maf, keep_low_freq, n_alleles));
+    rcpp_result_gen = Rcpp::wrap(ehh_loci_cpp(stat, n_alt, n_valid, cols, maf, keep_low_freq));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -98,20 +97,6 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// ehh_allele_counts_cpp
-List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols, int n_cores);
-RcppExport SEXP _tidygensel_ehh_allele_counts_cpp(SEXP BMSEXP, SEXP rows_listSEXP, SEXP colsSEXP, SEXP n_coresSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< Environment >::type BM(BMSEXP);
-    Rcpp::traits::input_parameter< List >::type rows_list(rows_listSEXP);
-    Rcpp::traits::input_parameter< IntegerVector >::type cols(colsSEXP);
-    Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(ehh_allele_counts_cpp(BM, rows_list, cols, n_cores));
-    return rcpp_result_gen;
-END_RCPP
-}
 // ehh_flat_chroms_cpp
 CharacterVector ehh_flat_chroms_cpp(SEXP chrom, NumericVector gpos);
 RcppExport SEXP _tidygensel_ehh_flat_chroms_cpp(SEXP chromSEXP, SEXP gposSEXP) {
@@ -124,16 +109,21 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// ehh_task_loci_cpp
-List ehh_task_loci_cpp(SEXP chrom, LogicalVector retained, LogicalVector is_core);
-RcppExport SEXP _tidygensel_ehh_task_loci_cpp(SEXP chromSEXP, SEXP retainedSEXP, SEXP is_coreSEXP) {
+// ehh_scan_loci_cpp
+List ehh_scan_loci_cpp(Environment BM, List rows_list, IntegerVector cols, SEXP chrom, std::string stat, double maf, bool keep_low_freq, int n_cores);
+RcppExport SEXP _tidygensel_ehh_scan_loci_cpp(SEXP BMSEXP, SEXP rows_listSEXP, SEXP colsSEXP, SEXP chromSEXP, SEXP statSEXP, SEXP mafSEXP, SEXP keep_low_freqSEXP, SEXP n_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Environment >::type BM(BMSEXP);
+    Rcpp::traits::input_parameter< List >::type rows_list(rows_listSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cols(colsSEXP);
     Rcpp::traits::input_parameter< SEXP >::type chrom(chromSEXP);
-    Rcpp::traits::input_parameter< LogicalVector >::type retained(retainedSEXP);
-    Rcpp::traits::input_parameter< LogicalVector >::type is_core(is_coreSEXP);
-    rcpp_result_gen = Rcpp::wrap(ehh_task_loci_cpp(chrom, retained, is_core));
+    Rcpp::traits::input_parameter< std::string >::type stat(statSEXP);
+    Rcpp::traits::input_parameter< double >::type maf(mafSEXP);
+    Rcpp::traits::input_parameter< bool >::type keep_low_freq(keep_low_freqSEXP);
+    Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_scan_loci_cpp(BM, rows_list, cols, chrom, stat, maf, keep_low_freq, n_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -154,12 +144,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_results_cpp", (DL_FUNC) &_tidygensel_ehh_results_cpp, 9},
     {"_tidygensel_ehh_status_labels_cpp", (DL_FUNC) &_tidygensel_ehh_status_labels_cpp, 0},
     {"_tidygensel_ehh_standardise_cpp", (DL_FUNC) &_tidygensel_ehh_standardise_cpp, 4},
-    {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 7},
+    {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 6},
     {"_tidygensel_ehh_kernel_params_cpp", (DL_FUNC) &_tidygensel_ehh_kernel_params_cpp, 1},
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 7},
-    {"_tidygensel_ehh_allele_counts_cpp", (DL_FUNC) &_tidygensel_ehh_allele_counts_cpp, 4},
     {"_tidygensel_ehh_flat_chroms_cpp", (DL_FUNC) &_tidygensel_ehh_flat_chroms_cpp, 2},
-    {"_tidygensel_ehh_task_loci_cpp", (DL_FUNC) &_tidygensel_ehh_task_loci_cpp, 3},
+    {"_tidygensel_ehh_scan_loci_cpp", (DL_FUNC) &_tidygensel_ehh_scan_loci_cpp, 8},
     {"_tidygensel_parse_genetic_map_cpp", (DL_FUNC) &_tidygensel_parse_genetic_map_cpp, 2},
     {NULL, NULL, 0}
 };

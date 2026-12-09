@@ -136,6 +136,9 @@ struct NumVec {
   }
 };
 
+void allele_counts(Environment BM, List rows_list, IntegerVector cols,
+                   int n_cores, double* alt_p, double* val_p);
+
 // The kernel's parameters from the list of parameters of ehh_scan_cpp():
 // with stat the name of a statistic (ehh::statistic_name(), as the scans
 // do), those of ehh::scan_params(), which applies the fixed settings of the
@@ -345,27 +348,20 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
   return res;
 }
 
-//' Count alternate and valid alleles per locus and group (internal)
-//'
-//' Direct OpenMP pass over the memory-mapped FBM.code256 bytes, replacing
-//' `tidypopgen::loci_alt_freq(as_counts = TRUE)` inside tidygensel scans.
-//'
-//' @param BM the FBM.code256 (an environment)
-//' @param rows_list list of 1-based FBM row integer vectors, one per group
-//' @param cols 1-based FBM column integer vector (one per locus)
-//' @param n_cores number of threads
-//' @returns a list with numeric matrices `n_alt` and `n_valid` (loci x groups)
-//' @keywords internal
-//' @noRd
-// [[Rcpp::export]]
-List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols,
-                           int n_cores) {
+namespace {
+
+// The numbers of alternate and valid (non-missing) alleles of each locus
+// (FBM column `cols`, 1-based) in each group of rows (rows_list, 1-based FBM
+// rows), from one parallel pass over the bytes of the memory-mapped
+// FBM.code256, written to alt_p and val_p (loci x groups, column-major)
+void allele_counts(Environment BM, List rows_list, IntegerVector cols,
+                   int n_cores, double* alt_p, double* val_p) {
   XPtr<FBM> xpBM = BM["address"];
   const unsigned char* base = static_cast<const unsigned char*>(xpBM->matrix());
   const size_t nrow_fbm = xpBM->nrow();
   const size_t ncol_fbm = xpBM->ncol();
   NumericVector code = BM["code256"];
-  if (code.size() != 256) stop("ehh_allele_counts_cpp: invalid code256");
+  if (code.size() != 256) stop("allele counts: invalid code256");
 
   // Check whether all non-missing entries of code256 are integer dosages in
   // 0..2 (true for all standard phased and unphased gen_tibbles).
@@ -413,7 +409,7 @@ List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols,
   for (R_xlen_t j = 0; j < n_loci; j++) {
     int c = cols[j];
     if (c == NA_INTEGER || c < 1 || static_cast<size_t>(c) > ncol_fbm) {
-      stop("ehh_allele_counts_cpp: column index out of bounds");
+      stop("allele counts: column index out of bounds");
     }
     col_idx[static_cast<size_t>(j)] = static_cast<size_t>(c - 1);
   }
@@ -433,7 +429,7 @@ List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols,
     for (size_t i = 0; i < gr.n; i++) {
       int r = rv[static_cast<R_xlen_t>(i)];
       if (r == NA_INTEGER || r < 1 || static_cast<size_t>(r) > nrow_fbm) {
-        stop("ehh_allele_counts_cpp: row index out of bounds");
+        stop("allele counts: row index out of bounds");
       }
       gr.idx[i] = static_cast<size_t>(r - 1);
     }
@@ -447,13 +443,7 @@ List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols,
     }
   }
 
-  NumericMatrix n_alt(n_loci, n_groups);
-  NumericMatrix n_valid(n_loci, n_groups);
-  double* alt_p = n_alt.begin();
-  double* val_p = n_valid.begin();
-  if (n_loci == 0 || n_groups == 0) {
-    return List::create(_["n_alt"] = n_alt, _["n_valid"] = n_valid);
-  }
+  if (n_loci == 0 || n_groups == 0) return;
 
   if (n_cores < 1) n_cores = 1;
   const size_t nl = static_cast<size_t>(n_loci);
@@ -520,9 +510,9 @@ List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols,
       val_p[off] = v_sum;
     }
   }
-
-  return List::create(_["n_alt"] = n_alt, _["n_valid"] = n_valid);
 }
+
+} // namespace
 
 //' Find contiguous chromosomes whose genetic_dist is constant (internal)
 //'
@@ -594,38 +584,23 @@ CharacterVector ehh_flat_chroms_cpp(SEXP chrom, NumericVector gpos) {
   stop("ehh_flat_chroms_cpp: unsupported chromosome vector type");
 }
 
-//' Tasks of the retained loci, one per chromosome (internal)
-//'
-//' The C++ part of .chromosome_tasks(): the indices of the retained loci,
-//' split into the runs of loci of the same chromosome (chromosomes are
-//' contiguous, as checked by .check_loci_order()), with whether each is a
-//' core, without the R vectors of one value per locus that the same work
-//' in R allocated (which made the scans of large data sets spend much time
-//' in garbage collection).
-//'
-//' @param chrom character, factor or integer vector of the chromosome of
-//'   each locus
-//' @param retained,is_core logical vectors, one value per locus
-//' @returns a list with one element per chromosome with retained loci, each
-//'   a list of loci_index (1-based indices of its retained loci) and
-//'   is_core (whether each is a core), and the 1-based index of the first
-//'   retained locus of each chromosome (first, an integer vector)
-//' @keywords internal
-//' @noRd
-// [[Rcpp::export]]
-List ehh_task_loci_cpp(SEXP chrom, LogicalVector retained,
-                       LogicalVector is_core) {
-  const R_xlen_t n = retained.size();
-  if (Rf_xlength(chrom) != n || is_core.size() != n) {
-    stop("ehh_task_loci_cpp: inconsistent arguments");
-  }
-  if (n > INT_MAX) stop("ehh_task_loci_cpp: too many loci");
+namespace {
+
+// The runs of retained loci on the same chromosome (chromosomes are
+// contiguous, as checked by .check_loci_order()): a list of tasks, each a
+// list of loci_index (1-based indices of its retained loci) and is_core
+// (whether each is a core), and the 1-based index of the first retained
+// locus of each run (first). retained and is_core are R logicals (TRUE,
+// FALSE or NA), one per locus.
+List task_runs(SEXP chrom, R_xlen_t n, const int* rp, const int* cp) {
+  if (Rf_xlength(chrom) != n) stop("task_runs: inconsistent arguments");
+  if (n > INT_MAX) stop("task_runs: too many loci");
   // whether loci i and j are on the same chromosome, as R's != compared the
   // subsets of a character, factor or integer vector (a comparison with NA
   // is NA, which is not a change of chromosome)
   const int type = TYPEOF(chrom);
   if (type != STRSXP && type != INTSXP) {
-    stop("ehh_task_loci_cpp: unsupported chromosome vector type");
+    stop("task_runs: unsupported chromosome vector type");
   }
   auto same = [&](R_xlen_t i, R_xlen_t j) -> bool {
     if (type == STRSXP) {
@@ -636,9 +611,8 @@ List ehh_task_loci_cpp(SEXP chrom, LogicalVector retained,
     const int a = INTEGER(chrom)[i], b = INTEGER(chrom)[j];
     return a == NA_INTEGER || b == NA_INTEGER || a == b;
   };
-  const int* rp = LOGICAL(retained);
-  const int* cp = LOGICAL(is_core);
-  // the runs of retained loci on the same chromosome
+  // the runs (as which(retained) and the changes of chromosome between
+  // consecutive retained loci)
   std::vector<R_xlen_t> first, len;
   R_xlen_t prev = -1;
   for (R_xlen_t i = 0; i < n; i++) {
@@ -653,12 +627,11 @@ List ehh_task_loci_cpp(SEXP chrom, LogicalVector retained,
   const R_xlen_t n_runs = static_cast<R_xlen_t>(first.size());
   List out(n_runs);
   IntegerVector first_locus(n_runs);
-  R_xlen_t i = 0;
   for (R_xlen_t k = 0; k < n_runs; k++) {
     IntegerVector li(len[k]);
     LogicalVector ic(len[k]);
     R_xlen_t m = 0;
-    for (i = first[k]; m < len[k]; i++) {
+    for (R_xlen_t i = first[k]; m < len[k]; i++) {
       if (rp[i] != TRUE) continue;
       li[m] = static_cast<int>(i) + 1;
       ic[m] = cp[i];
@@ -668,4 +641,116 @@ List ehh_task_loci_cpp(SEXP chrom, LogicalVector retained,
     out[k] = List::create(_["loci_index"] = li, _["is_core"] = ic);
   }
   return List::create(_["tasks"] = out, _["first"] = first_locus);
+}
+
+// a count of loci, as an R integer if it fits
+SEXP count_sexp(R_xlen_t k) {
+  return (k <= INT_MAX) ? wrap(static_cast<int>(k)) :
+    wrap(static_cast<double>(k));
+}
+
+} // namespace
+
+//' Loci of the scans of a gen_tibble (internal)
+//'
+//' Everything the scans need about the loci before the kernel runs, from
+//' one parallel pass over the genotypes: the numbers of alternate and valid
+//' alleles of each locus in each group, the roles of the loci
+//' (ehh::locus_role(), as ehh_loci_cpp()), the frequency of the alternate
+//' allele, the loci with missing genotypes, and the tasks. The counts and
+//' the roles stay in C++: as R vectors of one value per locus, they made
+//' the scans of large data sets spend much time in garbage collection.
+//'
+//' @param BM the FBM.code256 (an environment)
+//' @param rows_list list of 1-based FBM row integer vectors, one per group
+//'   (for XP statistics, the two populations, pop_a first)
+//' @param cols 1-based FBM column of each locus
+//' @param chrom character, factor or integer vector of the chromosome of
+//'   each locus
+//' @param stat the name of the statistic (ehh::statistic_name())
+//' @param maf,keep_low_freq the parameters of the scan (single population
+//'   statistics only)
+//' @param n_cores number of threads (for the counts)
+//' @returns for single population statistics, a list with one element per
+//'   group; for XP statistics, a list of one element (the two populations
+//'   pooled). Each element is a list of freq (a list of the frequency of
+//'   the alternate allele, n_alt / n_valid, in each population: one, or two
+//'   for XP statistics), tasks (one per chromosome with retained loci, each
+//'   a list of loci_index, the 1-based indices of its retained loci, and
+//'   is_core, whether each is a core), first (the 1-based index of the
+//'   first retained locus of each task), n_missing_retained (the number of
+//'   retained loci with missing genotypes in any of its populations) and
+//'   n_missing (the number of loci with missing genotypes in its
+//'   populations pooled); the counts are integers if they fit
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+List ehh_scan_loci_cpp(Environment BM, List rows_list, IntegerVector cols,
+                       SEXP chrom, std::string stat, double maf,
+                       bool keep_low_freq, int n_cores) {
+  ehh::Statistic s;
+  if (!ehh::statistic_from_name(stat, &s)) {
+    stop("unknown statistic \"%s\"", stat.c_str());
+  }
+  const int np = ehh::n_populations(s);
+  const R_xlen_t n = cols.size();
+  const int n_groups = rows_list.size();
+  if (np == 2 && n_groups != 2) {
+    stop("ehh_scan_loci_cpp: XP statistics need two groups");
+  }
+  if (Rf_xlength(chrom) != n) stop("ehh_scan_loci_cpp: inconsistent arguments");
+  // the counts, loci x groups (column-major)
+  std::vector<double> alt(static_cast<size_t>(n) * n_groups);
+  std::vector<double> val(static_cast<size_t>(n) * n_groups);
+  allele_counts(BM, rows_list, cols, n_cores, alt.data(), val.data());
+  // the sets of groups of the tasks: each group, or the two populations
+  const int n_sets = (np == 2) ? 1 : n_groups;
+  List out(n_sets);
+  std::vector<int> retained(n), is_core(n);
+  for (int k = 0; k < n_sets; k++) {
+    int g0 = (np == 2) ? 0 : k;
+    const double* pa[2];
+    const double* pv[2];
+    double n_alleles[2];
+    for (int g = 0; g < np; g++) {
+      pa[g] = alt.data() + static_cast<size_t>(g0 + g) * n;
+      pv[g] = val.data() + static_cast<size_t>(g0 + g) * n;
+      n_alleles[g] = 2.0 * Rf_xlength(rows_list[g0 + g]);
+    }
+    // the roles, and the loci with missing genotypes (as R's
+    // 2 * length(rows) - n_valid > 0)
+    double n_all = 0;
+    for (int g = 0; g < np; g++) n_all += n_alleles[g];
+    R_xlen_t n_miss_ret = 0, n_miss = 0;
+    double a[2], v[2];
+    for (R_xlen_t i = 0; i < n; i++) {
+      bool miss_any = false;
+      double v_all = 0;
+      for (int g = 0; g < np; g++) {
+        a[g] = pa[g][i];
+        v[g] = pv[g][i];
+        miss_any = miss_any || (n_alleles[g] - v[g] > 0);
+        v_all += v[g];
+      }
+      ehh::LocusRole r = ehh::locus_role(s, a, v, maf, keep_low_freq);
+      retained[i] = r.retained;
+      is_core[i] = r.core;
+      if (miss_any && r.retained) n_miss_ret++;
+      if (n_all - v_all > 0) n_miss++;
+    }
+    // the frequencies (as R's n_alt / n_valid)
+    List freq(np);
+    for (int g = 0; g < np; g++) {
+      NumericVector f(no_init(n));
+      double* fp = f.begin();
+      for (R_xlen_t i = 0; i < n; i++) fp[i] = pa[g][i] / pv[g][i];
+      freq[g] = f;
+    }
+    List runs = task_runs(chrom, n, retained.data(), is_core.data());
+    out[k] = List::create(_["freq"] = freq, _["tasks"] = runs["tasks"],
+                          _["first"] = runs["first"],
+                          _["n_missing_retained"] = count_sexp(n_miss_ret),
+                          _["n_missing"] = count_sexp(n_miss));
+  }
+  return out;
 }

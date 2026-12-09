@@ -163,39 +163,31 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   .check_loci_order(.x, genetic_dist = stat == "xpehh" && map == "genetic")
   gpos <- if (stat == "xpehh") .map_positions(loci, map) else loci$position
 
-  counts <- .allele_counts(.x, n_cores, rows_list = rows_list, fbm = fbm,
-                           loci = loci)
   # as in selscan v3.1.0, the loci that segregate in the pooled sample build
   # haplotypes and are the cores (monomorphic loci split no haplotypes, but
   # would count in XP-nSL's distance and change the gap scaling):
   # ehh::locus_role(), in src/ehh_results.cpp; with the frequency of the
   # alternate allele in each population and the number of loci with missing
-  # genotypes (computed in C++: vectors of one value per locus made R spend
-  # much time in garbage collection)
-  role <- ehh_loci_cpp(stat, counts$n_alt, counts$n_valid,
-    cols = 1:2, maf = 0,
-    keep_low_freq = FALSE,
-    n_alleles = 2 * lengths(rows_list)
-  )
-  rm(counts)
-  freq <- role$freq
-  retained <- role$retained
-  is_core <- role$is_core
-  if (role$n_missing > 0) {
-    stop(role$n_missing, " loci have missing ",
+  # genotypes, from one pass over the genotypes (in C++: R vectors of one
+  # value per locus made the scans of large data sets spend much time in
+  # garbage collection)
+  set <- ehh_scan_loci_cpp(fbm, rows_list, loci$big_index, loci$chromosome,
+    stat,
+    maf = 0, keep_low_freq = FALSE, n_cores = n_cores
+  )[[1]]
+  freq <- set$freq
+  if (set$n_missing > 0) {
+    stop(set$n_missing, " loci have missing ",
       "genotypes; EHH-based statistics require complete data (remove loci ",
       "with missing data, e.g. with ",
       "select_loci_if(loci_missingness(genotypes) == 0), or impute them)",
       call. = FALSE
     )
   }
-  rm(role)
   rows <- c(rows_list[[1]], rows_list[[2]])
   pop <- rep(c(0L, 1L), lengths(rows_list))
-  tasks <- .chromosome_tasks(loci, retained,
-    is_core = is_core,
-    rows = rows, pop = pop
-  )
+  tasks <- .chromosome_tasks(loci, set, rows = rows, pop = pop)
+  rm(set)
   # (XP statistics have no maf: ehh::scan_params())
   params <- list(
     stat = stat, phased = phased,
