@@ -99,7 +99,10 @@
 #' @param detailed if `TRUE`, also return the integrals for each direction
 #'   from the core (`_down` towards lower positions and `_up` towards higher
 #'   positions).
-#' @param n_cores number of threads.
+#' @param n_cores number of threads. With very large samples (more than
+#'   about 300,000 haplotypes) the scan is limited by the memory of the
+#'   machine rather than by its processor, and can be faster with fewer
+#'   threads (e.g. 4 instead of 8): it is worth timing a few values.
 #' @returns A tibble with one row per locus (and group, if `.x` is grouped),
 #'   with columns `group` (only if `.x` is grouped), `name`, `chromosome`,
 #'   `position`, `freq` (frequency of the alternate allele), the integrated
