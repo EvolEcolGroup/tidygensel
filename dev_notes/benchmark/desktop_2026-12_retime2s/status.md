@@ -32,3 +32,8 @@
 - Wed 09 Dec 21:28: done ss_scale_10k (0 min, free 549G)
 - Wed 09 Dec 21:30: start ss_scale_50k (load 0.61 1.20 0.95, free 549G)
 - Wed 09 Dec 21:32: done ss_scale_50k (2 min, free 549G)
+- Wed 09 Dec 21:32: pushed the selscan re-timing: bench-workflows@679a7ef
+- Wed 09 Dec 21:34: start hapbin (load 0.89 2.17 1.52, free 549G)
+- Wed 09 Dec 21:34: done hapbin (0 min, free 549G)
+- Wed 09 Dec 21:36: start rehh (load 0.44 1.68 1.45, free 549G)
+- Wed 09 Dec 21:54: done rehh (17 min, free 549G)
