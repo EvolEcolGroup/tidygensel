@@ -271,9 +271,18 @@ bench_numbers <- function(cells, timings) {
   import_s <- tapply(
     timings$wall_s[is_import], timings$dataset[is_import], min
   )
+  # the speed summaries cover the analyses that are a real challenge: whole
+  # chromosomes and samples of at least 100,000 haplotypes (the windows,
+  # made so that rehh and hapbin can run, and the smaller samples of the
+  # scaling series, which take selscan seconds, are in the tables only)
+  headline <- c(
+    "chr1", "chr6", "chr10", "chr19", "xp_chr1",
+    "sim_sweep", "sim_neutral", "scale_100k", "scale_500k"
+  )
   ratios <- function(tool_id, th, what = "scan_s", import = FALSE) {
-    ss <- cells[cells$tool == "selscan3" & cells$threads == th, c(k, what)]
-    tg <- cells[cells$tool == tool_id & cells$threads == th, c(k, what)]
+    in_set <- cells$dataset %in% headline & cells$threads == th
+    ss <- cells[cells$tool == "selscan3" & in_set, c(k, what)]
+    tg <- cells[cells$tool == tool_id & in_set, c(k, what)]
     m <- merge(ss, tg, by = k, suffixes = c("_ss", "_tool"))
     tool_s <- m[[paste0(what, "_tool")]]
     if (import) {

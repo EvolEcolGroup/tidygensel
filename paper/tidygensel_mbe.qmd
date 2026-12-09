@@ -912,7 +912,11 @@ each further analysis of the same data only its total time. Since gensel
 and tidygensel share the kernel, the pair also measures what importing
 once buys when several statistics are computed from the same data. We
 check on every analysis that their outputs are identical, which extends
-the validation of @sec-validation to gensel.
+the validation of @sec-validation to gensel. The speed summaries cover the
+analyses that are a real computational challenge, on the whole chromosomes
+and the samples of at least 100,000 haplotypes; the windows, made so that
+rehh and hapbin can run, and the smaller samples of the scaling series, on
+which selscan takes seconds, are reported in the tables only.
 
 We also compare two other implementations, rehh [@gautier2017] and hapbin
 [@maclean2015], as @rahman2025 do. Both are one to several orders of
@@ -972,6 +976,12 @@ acc_only_ss <- if (is.null(acc)) {
 } else {
   format(sum(acc$n_only_selscan), big.mark = ",")
 }
+# gensel against tidygensel: every analysis, at 1 and 16 threads
+acc_gs <- bench_read("accuracy_gensel.tsv")
+gs_runs <- if (is.null(acc_gs)) "–" else nrow(acc_gs)
+gs_identical <- !is.null(acc_gs) && all(startsWith(acc_gs$verdict, "OK")) &&
+  all(acc_gs$n_values_differ == 0) &&
+  all(acc_gs$n_only_gensel + acc_gs$n_only_tidygensel == 0)
 ```
 
 The same held on the benchmark data (@sec-bench-methods). Over
@@ -996,14 +1006,15 @@ from the value that gensel and selscan obtain with the C library's
 but none of chromosome 19). tidygensel therefore adds genetic maps with
 `gt_add_genetic_dist()`, which converts the positions with `strtod()`, and
 tidypopgen's `gen_tibble()` reads the genetic distances of PLINK and
-EIGENSTRAT files in the same way. In the
-benchmark, whose maps were read with R's conversion, these shifts changed
-the last digits of at most 80 scores in an analysis (of 1.3 million, for
-unphased XP-EHH on chromosome 1; relative difference below
-$3 \times 10^{-6}$), in nine of the 51 analyses, where the genetic map is
-nearly flat and the integrals are tiny; with the positions read by
-`strtod()`, tidygensel matched gensel at every locus of the chromosome 1
-window, phased and unphased. Address and undefined-behaviour sanitizers
+EIGENSTRAT files in the same way. With the maps read by R's conversion,
+these shifts changed the last digits of at most 80 scores in an analysis
+(of 1.3 million, for unphased XP-EHH on chromosome 1; relative difference
+below $3 \times 10^{-6}$), in nine of the 51 analyses, where the genetic
+map is nearly flat and the integrals are tiny. With the positions read by
+`strtod()`, gensel and tidygensel `r if (gs_identical) "gave identical results" else "did not give identical results"`
+in all `r gs_runs` comparisons (every analysis, with 1 and 16 threads:
+the same scored loci, and every value equal to the 10 significant digits
+that gensel writes). Address and undefined-behaviour sanitizers
 and valgrind found no memory errors in either program on the small
 datasets of the benchmark.
 
@@ -1129,7 +1140,8 @@ chromosome 19 (6,404 haplotypes, `r bn$c19_loci` loci) took
 `r bn$c19_tg1` with one thread and `r bn$c19_tg16` with 16 in tidygensel,
 against `r bn$c19_ss1` and `r bn$c19_ss16` in selscan v3.1.0:
 `r bn$c19_x1` and `r bn$c19_x16` times faster. Over the
-`r bn$n16` analyses that both programs ran with 16 threads, the scan of
+`r bn$n16` analyses of whole chromosomes and of samples of at least
+100,000 haplotypes that both programs ran with 16 threads, the scan of
 tidygensel was `r bn$tg16_min` to `r bn$tg16_max` times faster than that
 of selscan (median `r bn$tg16_med`), and that of gensel `r bn$gs16_min` to
 `r bn$gs16_max` times (median `r bn$gs16_med`). The speedups were largest
@@ -1143,25 +1155,21 @@ of phased iHS with 16 threads took `r bn$c1_tg16` in tidygensel on
 chromosome 1 (against `r bn$c1_ss16` in selscan) and `r bn$nn_tg16` on
 the 1 Gb neutral simulation (against `r bn$nn_ss16`).
 
-Whole runs from the VCF file add the reading of the input, which changes
-the comparison for gensel. With 16 threads, selscan read the VCF file of
-chromosome 19 in `r bn$c19_ss_read` and that of chromosome 1 in
-`r bn$c1_ss_read`, whereas gensel, whose parser runs on one thread, spent
-`r bn$c19_gs_read` and `r bn$c1_gs_read` outside its scans (reading the
-file, standardising and writing the scores). A run of gensel was
-therefore `r bn$gsrun16_min` to `r bn$gsrun16_max` times as fast as a run
-of selscan (median `r bn$gsrun16_med`), and slower in
-`r bn$gs_real_slower` of the `r bn$n_real16` single-population analyses of
-the four human chromosomes: phased iHS on chromosome 19 took `r bn$c19_gs_total`, against
-`r bn$c19_ss16_total`. tidygensel imports each VCF file into a
-`gen_tibble` once, in parallel (`r bn$c19_build` for chromosome 19 and
-`r bn$c1_build` for chromosome 1; @tbl-bench-build), and every analysis
-then starts from it: a whole run of phased iHS on chromosome 19, including
-starting R and loading the `gen_tibble`, took `r bn$c19_tg16_total`. A
-single analysis from the VCF file, import included, was
-`r bn$once16_min` to `r bn$once16_max` times as fast as a run of selscan
-(median `r bn$once16_med`; slower in `r bn$once16_slower` analyses`r if (isTRUE(bn$once16_slower_windows)) ", all on the small windows, where the import took longer than the scan" else ""`), and each further analysis of the same data
-`r bn$run16_min` to `r bn$run16_max` times (median `r bn$run16_med`).
+Whole runs from the VCF file add the reading of the input. With 16
+threads, selscan read the VCF file of chromosome 19 in `r bn$c19_ss_read`
+and that of chromosome 1 in `r bn$c1_ss_read`, on every run. tidygensel
+imports each VCF file into a `gen_tibble` once, in parallel
+(`r bn$c19_build` for chromosome 19 and `r bn$c1_build` for chromosome 1;
+@tbl-bench-build), and every analysis then starts from it: a whole run of
+phased iHS on chromosome 19, including starting R and loading the
+`gen_tibble`, took `r bn$c19_tg16_total`, against `r bn$c19_ss16_total`
+for selscan. Over the same `r bn$n16` analyses, a single analysis from the
+VCF file, import included, was `r bn$once16_min` to `r bn$once16_max`
+times as fast as a run of selscan (median `r bn$once16_med`), and each
+further analysis of the same data `r bn$run16_min` to `r bn$run16_max`
+times (median `r bn$run16_med`). [TODO: whole runs of gensel, re-timed
+with its parallel VCF reader; the December runs used a reader on one
+thread, which took `r bn$c19_gs_read` for chromosome 19.]
 
 On the small windows, the whole runs of rehh and hapbin took
 `r bn$small_min` to `r bn$small_max` times as long as those of tidygensel
@@ -1447,11 +1455,7 @@ statistics, could likewise reuse the stack pass. Support for missing data
 and for haploid samples, and normalisation against neutral simulations, as
 in selscan's `norm` [@rahman2026], are obvious future expansions. The analyses that only
 tidygensel offers, EHH decay around a focal locus and windows enriched in
-extreme scores, could be added to gensel. gensel parses VCF files on one
-thread, which made its whole runs on the human chromosomes no faster than
-selscan's (@sec-res-perf); decompressing and parsing in parallel, as
-tidypopgen does when it imports a VCF file, would bring them closer to
-its scan times.
+extreme scores, could be added to gensel.
 
 # Data and code availability {.unnumbered}
 
