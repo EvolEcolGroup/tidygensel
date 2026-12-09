@@ -44,7 +44,8 @@ TP_REF=${TP_REF:?set TP_REF to the tidypopgen commit to time}
 TP_REPO=${TP_REPO:-$HOME/git/tidypopgen}
 RLIB=${RLIB:-$HOME/project_temp/claude/tidygensel/rlib_retime}
 TAG=${TAG:-retime}
-RESULTS_IN_REPO=${RESULTS_IN_REPO:-dev_notes/benchmark/desktop_2026-12_retime}
+# a later re-timing: set TAG (e.g. retime2) for a fresh run beside this one
+RESULTS_IN_REPO=${RESULTS_IN_REPO:-dev_notes/benchmark/desktop_2026-12_$TAG}
 ISSUE=${ISSUE:-dramanica/claude_jobs/issues/6}
 IDLE_LOAD=${IDLE_LOAD:-1.0}
 NO_START_AFTER=${NO_START_AFTER:-2099-01-01 00:00}
