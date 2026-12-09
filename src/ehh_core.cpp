@@ -1708,20 +1708,6 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
   wk.rev.clear();
   int first, second;
 
-  auto merge_edge = [&](int i) {
-    const int L = lo[i - 1];
-    const int R = hi[i];
-    const int km = ek[i];
-    const int a = km - ek[L];
-    const int b = ek[R + 1] - km;
-    bs.remove(a);
-    bs.remove(b);
-    bs.add(a + b);
-    P += static_cast<int64_t>(a) * b;
-    hi[L] = R;
-    lo[R] = L;
-  };
-
   if (static_cast<int64_t>(T0) <= 8 * static_cast<int64_t>(M) + 64) {
     // Counting sort of lengths in -1..T0-1 (shifted by +1 so -1 lands in
     // bucket 0 and is ignored without a branch).
@@ -1748,18 +1734,39 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
     }
     // Emit EHH12 at each length that has at least one edge, plus the final
     // value at offset 0 (after all edges with len >= 0 are merged).
+    int* EHH_RESTRICT bcnt = bs.cnt.data();
+    uint64_t* EHH_RESTRICT bbits = bs.bits.data();
+    int max_sz = bs.max_size;
     int start_l = 0;
     for (int l = T0; l >= 1; l--) {
       int end_l = lc[l];
       if (end_l == start_l) continue;
+      bs.max_size = max_sz;
       bs.top2(first, second);
       // l here is length + 1, i.e. next_len + 1
       wk.rev.emplace_back(l, ehh12_value(P, first, second, Z));
       for (int j = start_l; j < end_l; j++) {
-        merge_edge(sorted[j]);
+        const int i = sorted[j];
+        const int L = lo[i - 1];
+        const int R = hi[i];
+        const int km = ek[i];
+        const int a = km - ek[L];
+        const int b = ek[R + 1] - km;
+        const int ca = --bcnt[a];
+        bbits[a >> 6] &= ~(static_cast<uint64_t>(ca == 0) << (a & 63));
+        const int cb = --bcnt[b];
+        bbits[b >> 6] &= ~(static_cast<uint64_t>(cb == 0) << (b & 63));
+        const int ab = a + b;
+        bcnt[ab]++;
+        bbits[ab >> 6] |= static_cast<uint64_t>(1) << (ab & 63);
+        if (ab > max_sz) max_sz = ab;
+        P += static_cast<int64_t>(a) * b;
+        hi[L] = R;
+        lo[R] = L;
       }
       start_l = end_l;
     }
+    bs.max_size = max_sz;
     bs.top2(first, second);
     wk.rev.emplace_back(0, ehh12_value(P, first, second, Z));
   } else {
@@ -1777,8 +1784,21 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
       bs.top2(first, second);
       wk.rev.emplace_back(next_len + 1, ehh12_value(P, first, second, Z));
       if (e >= n_order) break;
-      int L = el[sorted[e]];
-      while (e < n_order && el[sorted[e]] == L) merge_edge(sorted[e++]);
+      int Llen = el[sorted[e]];
+      while (e < n_order && el[sorted[e]] == Llen) {
+        const int i = sorted[e++];
+        const int L = lo[i - 1];
+        const int R = hi[i];
+        const int km = ek[i];
+        const int a = km - ek[L];
+        const int b = ek[R + 1] - km;
+        bs.remove(a);
+        bs.remove(b);
+        bs.add(a + b);
+        P += static_cast<int64_t>(a) * b;
+        hi[L] = R;
+        lo[R] = L;
+      }
     }
   }
   // reverse into ascending offsets (the first entry starts at offset 0)
