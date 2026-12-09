@@ -893,9 +893,9 @@ real datasets (phased iHS on chromosome 19, phased XP-nSL on chromosome 1)
 and on the small windows below: on the larger datasets a single-threaded
 selscan run takes from hours to more than half a day. We record
 wall-clock time and peak allocated memory. Each analysis is repeated two
-to five times (selscan's single-threaded runs once); when there are three
-or more repeats the first is discarded as a warm-up, and we report the
-fastest of the others.
+to five times (rehh and hapbin once); when there are three or more repeats
+the first is discarded as a warm-up, and we report the fastest of the
+others.
 
 We report two times for every analysis. The scan time leaves out reading
 the input: for selscan, the time it reports for the whole program minus
@@ -947,14 +947,13 @@ otherwise idle desktop computer (Intel Core i9-13900, 8 performance and 16
 efficiency cores, 125 GB of memory, Ubuntu 24.04, GCC 13.3, R 4.5.2), with
 single-threaded runs pinned to one performance core and 8-thread runs to the
 eight performance cores; we did not use the efficiency cores, on which run
-times varied from run to run. The import of each VCF file into tidypopgen
-was not pinned (it used on average 2 to 8 cores). tidygensel (0.0.0.9005)
+times varied from run to run. The import of each VCF file into tidypopgen is
+timed in the same way, with 1 and 8 threads. tidygensel (0.0.0.9005)
 and tidypopgen (1.1.0.9026) were installed with R's default optimisation
 (`-O2`), gensel (0.1.0) was built in CMake's release mode (`-O2`), and
-selscan, rehh and hapbin are their release versions. The single-threaded
-runs of selscan, rehh and hapbin were made on 8 December 2026, and all the
-other runs on 9 December 2026, after the last optimisations of the kernel,
-on the same computer and inputs.
+selscan, rehh and hapbin are their release versions. All the runs were made
+in one series on 9 and 10 December 2026, after the last optimisations of
+the kernel.
 
 # Results
 
@@ -1197,8 +1196,9 @@ gensel parse the VCF file on every run: with eight threads, selscan read
 that of chromosome 1 in `r bn$c1_ss_read`, and gensel, which decompresses
 and parses it in parallel, in `r bn$c1_gs_read` (`r bn$c1_gs_read1` with
 one thread). tidygensel imports each VCF file into a `gen_tibble` once
-(`r bn$c19_build` for chromosome 19 and `r bn$c1_build` for chromosome 1;
-@tbl-bench-build), and every analysis then starts from it. On chromosome 1,
+(with eight threads, `r bn$c19_build` for chromosome 19 and `r bn$c1_build`
+for chromosome 1, against `r bn$c1_build1` with one; @tbl-bench-build), and
+every analysis then starts from it. On chromosome 1,
 loading the `gen_tibble` took `r bn$c1_load` per analysis, and the scans of
 the `r bn$c1_n` analyses took `r bn$c1_tg_scans` together with eight
 threads (`r bn$c1_tg_scans1` with one): the import, made once, cost about
@@ -1374,17 +1374,22 @@ if (!is.null(small)) {
 
 ```{r}
 #| label: tbl-bench-build
-#| tbl-cap: "Import of the VCF files into tidypopgen (`gen_tibble`), once per dataset: time and peak allocated memory. The import was not pinned to particular cores."
-build <- bench_timings_all
-if (!is.null(build)) {
-  build |>
-    dplyr::filter(tool == "tidygensel", stat == "build", status == "ok") |>
-    dplyr::group_by(Dataset = dataset) |>
-    dplyr::summarise(
-      Time = bench_time(min(wall_s)),
-      `Memory (GB)` = sprintf("%.2f", min(anon_kb) / 1024^2),
-      .groups = "drop"
+#| tbl-cap: "Import of the VCF files into tidypopgen (`gen_tibble`), once per dataset, with 1 and 8 threads: time, and peak allocated memory with 8 threads."
+imports <- bench_imports(bench_timings_all)
+if (nrow(imports)) {
+  imports |>
+    dplyr::mutate(time = bench_time(time_s)) |>
+    tidyr::pivot_wider(
+      id_cols = dataset, names_from = threads, values_from = time,
+      names_prefix = "threads: "
     ) |>
+    dplyr::left_join(
+      imports |>
+        dplyr::filter(threads == max(threads)) |>
+        dplyr::transmute(dataset, `Memory (GB)` = sprintf("%.2f", memory_gb)),
+      by = "dataset"
+    ) |>
+    dplyr::rename(Dataset = dataset) |>
     knitr::kable()
 }
 ```
@@ -1398,7 +1403,7 @@ bench_workflow_table(bench_workflows()) |>
 
 ```{r}
 #| label: fig-scaling
-#| fig-cap: "Scaling of total time (A) and peak allocated memory (B) with the number of haplotypes (msprime simulations, 10,000 to 500,000 haplotypes, about 12,000 loci after filtering on allele frequency; phased iHS), for tidygensel and gensel with 1 and 8 threads and selscan v3.1.0 with 8, as in Fig. 3 of @rahman2025. The total time of selscan and gensel includes parsing the VCF file; that of tidygensel starts from an existing `gen_tibble` (its one-off import is in @tbl-bench-build)."
+#| fig-cap: "Scaling of total time (A) and peak allocated memory (B) with the number of haplotypes (msprime simulations, 10,000 to 500,000 haplotypes, about 12,000 loci after filtering on allele frequency; phased iHS), for tidygensel and gensel with 1 and 8 threads and selscan v3.1.0 with 8, as in Fig. 3 of @rahman2025. The total time of selscan and gensel includes parsing the VCF file; that of tidygensel starts from an existing `gen_tibble` (its one-off import is in @tbl-bench-build). Memory is sampled every 0.2 s; for gensel's runs shorter than that (8 threads, 10,000 haplotypes), it is the peak resident memory."
 #| fig-width: 6.5
 #| fig-height: 2.6
 fig_bench_scaling(bench_cells_all, bench_sites)

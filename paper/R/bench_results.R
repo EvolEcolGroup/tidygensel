@@ -4,12 +4,19 @@
 # - desktop_2026-12/ (run_desktop.sh, December 2026, after the map rerun):
 #   the accuracy comparisons, and the runs that stand: selscan, rehh and
 #   hapbin with one thread (their binaries and inputs did not change);
-# - desktop_2026-12_retime2/ and desktop_2026-12_retime2s/ (run_retime.sh,
-#   9 December 2026): tidygensel and gensel at their final commits with 1
-#   and 8 threads (and 4 for scale_500k), selscan, rehh and hapbin with 8
-#   threads, the extension experiment of gensel and tidygensel, and the
-#   workflows; retime2 holds the whole chromosomes and the samples of at
-#   least 100,000 haplotypes, retime2s the windows and the smaller samples.
+# - desktop_2026-12_retime2/, _retime2s/ and _retime3/ (run_retime.sh, 9
+#   and 10 December 2026, one series of runs with the final commits, every
+#   run pinned): retime2 holds tidygensel and gensel with 1 and 8 threads (and
+#   4 for scale_500k) and selscan with 8 on the whole chromosomes and the
+#   samples of at least 100,000 haplotypes, and the workflows; retime2s the
+#   same on the windows and the smaller samples, with rehh and hapbin at 8
+#   threads, and the extension experiment of gensel and tidygensel; retime3
+#   tidygensel's import pinned at 1 and 8 threads (those of retime2 and
+#   retime2s were not pinned, and are left out), selscan, rehh and hapbin
+#   with one thread, selscan's extension runs, and the workflows with
+#   tidygensel's import pinned.
+# Until retime3 is in, the December single-threaded runs of selscan, rehh
+# and hapbin stand in for its own.
 #
 # Multi-threaded runs use the 8 performance cores of the desktop (Andrea,
 # 9 December 2026: no 16 threads, which mixed performance and efficiency
@@ -22,7 +29,8 @@ suppressPackageStartupMessages(library(ggplot2))
 bench_dir <- file.path("..", "dev_notes", "benchmark", "desktop_2026-12")
 retime_dirs <- file.path(
   "..", "dev_notes", "benchmark",
-  c("desktop_2026-12_retime2", "desktop_2026-12_retime2s")
+  c("desktop_2026-12_retime2", "desktop_2026-12_retime2s",
+    "desktop_2026-12_retime3")
 )
 # the thread count of the multi-threaded runs
 bench_threads <- 8
@@ -59,20 +67,30 @@ bench_read_retime <- function(file) {
 
 #' The timings of the paper
 #'
-#' tidygensel and gensel from the re-timings only; selscan, rehh and hapbin
-#' with one thread from the December run, and with 8 threads from the
-#' re-timings.
+#' Every timing from the re-timings, except the unpinned imports of retime2
+#' and retime2s (retime3 has them pinned). Until retime3 is in, selscan,
+#' rehh and hapbin with one thread come from the December run.
 #'
 #' @return a data frame with the columns of `timings.tsv`, or NULL.
 #' @examples
 #' bench_timings()
 bench_timings <- function() {
-  dec <- bench_read("timings.tsv")
-  new <- bench_read_retime("timings.tsv")
-  if (is.null(new)) {
+  parts <- lapply(retime_dirs, function(d) {
+    x <- bench_read("timings.tsv", d)
+    # the imports of retime2 and retime2s were not pinned
+    if (!is.null(x) && !endsWith(d, "retime3")) {
+      x <- x[x$stat != "build", , drop = FALSE]
+    }
+    x
+  })
+  have_retime3 <- !is.null(parts[[3]])
+  parts <- parts[!vapply(parts, is.null, logical(1))]
+  if (!length(parts)) {
     return(NULL)
   }
-  if (is.null(dec)) {
+  new <- do.call(rbind, parts)
+  dec <- bench_read("timings.tsv")
+  if (have_retime3 || is.null(dec)) {
     return(new)
   }
   stand <- dec$tool %in% c("selscan3", "rehh", "hapbin") & dec$threads == 1
@@ -103,14 +121,24 @@ bench_cells <- function(timings) {
       role == "timing", status == "ok",
       !stat %in% c("build", "prepare")
     ) |>
-    dplyr::mutate(scan_s = dplyr::if_else(
-      startsWith(tool, "selscan"), inner_s - load_s, inner_s
-    )) |>
+    dplyr::mutate(
+      scan_s = dplyr::if_else(
+        startsWith(tool, "selscan"), inner_s - load_s, inner_s
+      ),
+      # the memory sampler (every 0.2 s) misses runs shorter than that
+      # (gensel with 8 threads on the smallest datasets): for the programs
+      # without a memory-mapped genotype file, whose allocated memory is
+      # otherwise 85-99% of their peak resident memory, take the latter
+      mem_kb = dplyr::if_else(
+        tool != "tidygensel" & anon_kb < 0.5 * maxrss_kb, maxrss_kb, anon_kb
+      )
+    ) |>
     dplyr::group_by(tool, version, dataset, stat, phasing, threads) |>
     dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
     dplyr::summarise(
       total_s = min(wall_s), scan_s = min(scan_s), load_s = min(load_s),
-      memory_gb = min(anon_kb) / 1024^2, .groups = "drop"
+      # the sampler can only miss the peak: the largest over the repeats
+      memory_gb = max(mem_kb) / 1024^2, .groups = "drop"
     )
 }
 
@@ -248,21 +276,18 @@ fig_bench_scaling <- function(cells, sites) {
 
 #' Time per core against the mean extension
 #'
-#' gensel and tidygensel from the re-timing (retime2s), selscan from the
-#' December run.
+#' gensel and tidygensel from the re-timing (retime2s), selscan from
+#' retime3.
 #'
 #' @return a ggplot, or a placeholder if there are no results yet.
 #' @examples
 #' fig_bench_extension()
 fig_bench_extension <- function() {
-  dec <- bench_read("extension_timings.tsv")
-  new <- bench_read_retime("extension_timings.tsv")
-  timings <- if (is.null(new)) {
-    dec
-  } else {
-    rbind(dec[dec$tool == "selscan3", names(new)], new)
-  }
-  tbar <- bench_read_retime("extension_tbar.tsv")
+  # gensel and tidygensel from retime2s, selscan from retime3 (its runs of
+  # December failed)
+  timings <- bench_read_retime("extension_timings.tsv")
+  if (is.null(timings)) timings <- bench_read("extension_timings.tsv")
+  tbar <- bench_read("extension_tbar.tsv", retime_dirs[2])
   if (is.null(tbar)) tbar <- bench_read("extension_tbar.tsv")
   if (is.null(timings) || is.null(tbar)) {
     return(placeholder_fig("Cost against extension", "results pending"))
@@ -301,6 +326,36 @@ fig_bench_extension <- function() {
     theme_minimal(base_size = 9)
 }
 
+#' The imports of the VCF files into tidypopgen
+#'
+#' The first repeat is dropped when there are at least three, and the
+#' fastest of the others is reported, as for the scans.
+#'
+#' @param timings the timings of the paper ([bench_timings()]).
+#' @return a data frame: dataset, threads, `time_s` (s), `memory_gb` (GB).
+#' @examples
+#' bench_imports(bench_timings())
+bench_imports <- function(timings) {
+  is_import <- timings$tool == "tidygensel" & timings$stat == "build" &
+    timings$status == "ok"
+  if (!any(is_import)) {
+    return(data.frame(
+      dataset = character(0), threads = integer(0), time_s = numeric(0),
+      memory_gb = numeric(0)
+    ))
+  }
+  timings |>
+    dplyr::filter(
+      tool == "tidygensel", stat == "build", status == "ok"
+    ) |>
+    dplyr::group_by(dataset, threads) |>
+    dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
+    dplyr::summarise(
+      time_s = min(wall_s), memory_gb = min(anon_kb) / 1024^2,
+      .groups = "drop"
+    )
+}
+
 #' Numbers quoted in the text of the results
 #'
 #' Multi-threaded numbers are at `bench_threads` (8) threads.
@@ -335,12 +390,12 @@ bench_numbers <- function(cells, timings) {
   }
   # the one-off import of each VCF file into a gen_tibble (tidygensel)
   k <- c("dataset", "stat", "phasing", "threads")
-  is_import <- timings$tool == "tidygensel" & timings$stat == "build" &
-    timings$status == "ok"
-  import_s <- tapply(
-    timings$wall_s[is_import], timings$dataset[is_import], min
-  )
-  import_cpu <- timings$cpu_pct[is_import] / 100
+  # (pinned at 1 and 8 threads; the fastest repeat, as for the scans)
+  imports <- bench_imports(timings)
+  import_of <- function(dataset_id, th) {
+    x <- imports$time_s[imports$dataset == dataset_id & imports$threads == th]
+    if (length(x)) x[1] else NA_real_
+  }
   # the speed summaries cover the analyses that are a real challenge: whole
   # chromosomes and samples of at least 100,000 haplotypes (the windows,
   # made so that rehh and hapbin can run, and the smaller samples of the
@@ -360,7 +415,7 @@ bench_numbers <- function(cells, timings) {
     m <- merge(ss, tg, by = k, suffixes = c("_ss", "_tool"))
     tool_s <- m[[paste0(what, "_tool")]]
     if (import) {
-      tool_s <- tool_s + import_s[as.character(m$dataset)]
+      tool_s <- tool_s + vapply(m$dataset, import_of, 1, th = th)
     }
     stats::setNames(
       m[[paste0(what, "_ss")]] / tool_s,
@@ -450,10 +505,9 @@ bench_numbers <- function(cells, timings) {
     c1_gs_read = bench_time(read_s("gensel", "chr1", th)),
     c1_gs_read1 = bench_time(read_s("gensel", "chr1", 1)),
     # tidygensel: the import once, then loading and scanning per analysis
-    c19_build = bench_time(import_s[["chr19"]]),
-    c1_build = bench_time(import_s[["chr1"]]),
-    import_cores_min = sprintf("%.0f", min(import_cpu)),
-    import_cores_max = sprintf("%.0f", max(import_cpu)),
+    c19_build = bench_time(import_of("chr19", th)),
+    c1_build = bench_time(import_of("chr1", th)),
+    c1_build1 = bench_time(import_of("chr1", 1)),
     c1_load = bench_time(
       get("tidygensel", "chr1", "ihs", "phased", th, "load_s")
     ),
@@ -487,18 +541,22 @@ bench_numbers <- function(cells, timings) {
   )
 }
 
-#' The workflows from the VCF file (retime2)
+#' The workflows from the VCF file (retime3, or retime2)
 #'
 #' @return a data frame with one row per workflow and tool (times in
 #'   seconds, `peak_gb` in GB), or NULL if there are no results yet.
 #' @examples
 #' bench_workflows()
 bench_workflows <- function() {
-  path <- file.path(retime_dirs[1], "workflows", "tables", "workflows.csv")
-  if (!file.exists(path)) {
+  # retime3: tidygensel's import pinned (with retime2's selscan and gensel
+  # steps); before it, retime2
+  paths <- file.path(retime_dirs[c(3, 1)], "workflows", "tables",
+    "workflows.csv")
+  paths <- paths[file.exists(paths)]
+  if (!length(paths)) {
     return(NULL)
   }
-  utils::read.csv(path, stringsAsFactors = FALSE)
+  utils::read.csv(paths[1], stringsAsFactors = FALSE)
 }
 
 #' The table of the workflows
