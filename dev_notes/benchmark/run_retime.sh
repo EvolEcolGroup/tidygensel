@@ -71,6 +71,18 @@ REPS_T8=${REPS_T8:-5}
 # the datasets also timed at 4 threads (gensel and tidygensel)
 EXTRA_T4=${EXTRA_T4:-scale_500k}
 RUN_SELSCAN=${RUN_SELSCAN:-1}
+# rehh and hapbin at 8 threads on the windows of the all-tools comparison
+# (SMALL_DATASETS of config.sh); their December 1-thread runs stand
+RUN_OTHERS=${RUN_OTHERS:-0}
+REHH_LIB=${REHH_LIB:-$HOME/project_temp/claude/tidygensel/rlib}
+# the cost-against-extension experiment (09_extension.sh) for gensel and
+# tidygensel, at 1 thread; selscan's December runs stand
+RUN_EXTENSION=${RUN_EXTENSION:-0}
+# The small datasets (Andrea, 2026-12-09) were re-timed in a second run
+# beside retime2, with the same commits:
+#   TAG=retime2s HEADLINE="chr19_small xp_chr1_small scale_10k scale_50k" \
+#     EXTRA_T4= RUN_WORKFLOWS=0 RUN_OTHERS=1 RUN_EXTENSION=1 TG_REF=... \
+#     GENSEL_REF=... TP_REF=... bash run_retime.sh
 unset OMP_NUM_THREADS OMP_THREAD_LIMIT
 # ------------------------------------------------------------------------------
 export PATH="$CONDA_BIN:$PATH"
@@ -80,6 +92,7 @@ export RES_DIR="$WORK/results_$TAG"
 export LOG_DIR="$WORK/logs_$TAG"
 export GT_DIR="$WORK/gt_$TAG"
 export TG_LIB="$RLIB"
+export REHH_LIB
 export GENSEL="$WORK/bin/gensel-$GENSEL_REF"
 export GENSEL_REF
 export GENSEL_CORE_DIR="" # the tidygensel submodule pinned by gensel
@@ -172,7 +185,13 @@ versions() {
     echo "cpu: $(lscpu | grep 'Model name' | head -1)"
     echo "gcc: $(g++ --version | head -1)"
     echo "R: $(Rscript --version 2>&1 | head -1)"
-    echo "threads: $THREADS (1: core $PIN_CPUS_1; 8: cores $PIN_CPUS_8; 4, for $EXTRA_T4: cores $PIN_CPUS_4)"
+    echo "threads: $THREADS (1: core $PIN_CPUS_1; 8: cores $PIN_CPUS_8${EXTRA_T4:+; 4, for $EXTRA_T4: cores $PIN_CPUS_4})"
+    echo "datasets: $HEADLINE"
+    if [ "$RUN_OTHERS" = 1 ]; then
+      echo "rehh: $(Rscript -e "cat(as.character(packageVersion('rehh', lib.loc = '$REHH_LIB')))" 2>/dev/null) at 8 threads (1 thread: December 2026 runs)"
+      echo "hapbin: $(. "$BENCH/config.sh" && echo "$HAPBIN_TAG") at 8 threads (1 thread: December 2026 runs)"
+    fi
+    [ "$RUN_EXTENSION" = 1 ] && echo "extension experiment: gensel and tidygensel at 1 thread (selscan: December 2026 runs)"
   } > "$RES_DIR/machine_info.txt"
 }
 
@@ -181,6 +200,8 @@ sync_results() {
   mkdir -p "$dest/workflows"
   cp -f "$RES_DIR/timings.tsv" "$RES_DIR/machine_info.txt" \
     "$RES_DIR/identical.tsv" "$dest/" 2> /dev/null || true
+  cp -f "$RES_DIR/extension_timings.tsv" "$RES_DIR/extension_tbar.tsv" \
+    "$dest/" 2> /dev/null || true
   cp -f "$RES_DIR/workflows/timings.tsv" "$RES_DIR/workflows/"*.groups.tsv \
     "$dest/workflows/" 2> /dev/null || true
   cp -rf "$RES_DIR/workflows/tables" "$dest/workflows/" 2> /dev/null || true
@@ -253,6 +274,27 @@ if [ "$RUN_SELSCAN" = 1 ]; then
   done
   pushed=$(sync_results selscan)
   say "pushed the selscan re-timing: ${pushed:-none}"
+fi
+
+# ---- 2b. rehh and hapbin at 8 threads, on the windows -----------------------
+if [ "$RUN_OTHERS" = 1 ]; then
+  phase hapbin env THREADS=8 bash "$BENCH/05b_run_hapbin.sh"
+  phase rehh env THREADS=8 Rscript "$BENCH/05c_run_rehh.R"
+  # hapbin's IMPUTE files, rebuilt from the filtered VCFs when needed
+  [ -e "$DONE/hapbin" ] && rm -rf "$WORK/hapbin_input/"*
+  pushed=$(sync_results others)
+  say "pushed the rehh and hapbin re-timing: ${pushed:-none}"
+fi
+
+# ---- 2c. cost against extension: gensel and tidygensel at 1 thread ---------
+if [ "$RUN_EXTENSION" = 1 ]; then
+  # the gen_tibbles it scans, built outside the timed results
+  phase ext_build env RES_DIR="$RES_DIR/ext_build" DATASETS="sim_sweep chr19_small" \
+    Rscript "$BENCH/06_run_tidygensel.R" build sim_sweep chr19_small
+  phase extension env TOOLS="gensel tidygensel" bash "$BENCH/09_extension.sh"
+  [ -e "$DONE/extension" ] && rm -f "$GT_DIR/sim_sweep".{bk,rds,gt} "$GT_DIR/chr19_small".{bk,rds,gt}
+  pushed=$(sync_results extension)
+  say "pushed the extension re-timing: ${pushed:-none}"
 fi
 
 # ---- 3. the workflows -------------------------------------------------------
