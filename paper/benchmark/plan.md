@@ -473,10 +473,14 @@ iHH_0 iHH_1 iHS "Std iHS"` with iHS = ln(iHH_0/iHH_1), `xpehhbin` writes
 | `06_run_tidygensel.R` | `build` (one `gen_tibble` per dataset, timed on its own), `scan` (timed), `accuracy` (untimed, without `trunc_ok`), `self-test` |
 | `07_compare_outputs.R` | accuracy, section 6 |
 | `08_tables.R` | the tables and figures, section 8 |
+| `10_workflows.sh` | whole workflows from the VCF, timed for selscan, gensel and tidygensel (section 5.1) |
+| `10b_workflow_tidygensel.R` | the tidygensel steps of 10 (import, grouped scans, XP pairs) |
+| `10c_workflow_tables.R` | the workflow table: preparation, analysis, total and scans per tool |
 | `Makefile` | `make PROFILE=ws all`, `make PROFILE=full all`, `make test-pipeline`, `make slurm`, `make check`, `make datasets` (lists the cells each tool will run) |
 | `config.sh`, `datasets.tsv`, `paper_grid.tsv` | the configuration, the datasets, the paper's cells |
 | `lib/common.sh` | registry, grids, tool support, `run_timed` (`/usr/bin/time -v`, memory sampler, 48 h cap), log parsers |
 | `lib/bench.R` | the same for the R drivers (06, 05c) |
+| `lib/scan_call.R` | loading the installed tidygensel, and the call of each statistic (06, 10b) |
 | `lib/phased_vcf.R` | **the stub**, the `gen_tibble` builder around it, and the haplotype-matrix path used by the test data |
 | `slurm/job.sbatch.tmpl` | one job per (tool, dataset, statistic), written by `make slurm` |
 | `environment.yml` | conda environment (R deliberately not included) |
@@ -487,6 +491,33 @@ trunc_ok, status, wall, allocated, peak RSS, file-backed, CPU %, load, scan,
 loci scored, output) and writes its output to
 `$RES_DIR/out/<tool>/<dataset>.<stat>.<phasing>.tr<0|1>.t<threads>.*`. Every
 script is restartable: finished work is detected and skipped.
+
+### 5.1 Workflows (10_workflows.sh, December 2026)
+
+The cells above time one statistic on one sample at a time. On whole
+chromosomes with 16 threads, reading the VCF then takes as long as the scans
+of tidygensel and gensel, so their whole runs mostly measure the readers.
+Users rarely stop at one scan: they scan each population of a panel, or
+every pair of groups. Two such workflows are timed from the filtered VCF of
+one whole chromosome (`WF_DATASET`, default chr19: NYGC, 3,202 individuals),
+phased, at the largest of `THREADS`:
+
+- **pop:** iHS and nSL in each of the 26 populations of the 1000 Genomes
+  samples (74 to 179 individuals each);
+- **xp:** XP-EHH between every pair of the continental groups AFR, AMR, EAS,
+  EUR and SAS (490 to 893 individuals each; 10 pairs).
+
+Each tool runs the workflow as a user would: selscan reads one population per
+VCF, so `bcftools +split` writes them in one pass (timed as its preparation),
+and each run is followed by `selscan norm`; gensel reads the whole VCF with a
+sample file (`--pops`: all populations in one run, one run per pair);
+tidygensel imports the VCF into a `gen_tibble` once (timed), then runs one R
+process per statistic grouped by population, or one for all the pairs. The
+whole workflow, preparation included, is repeated `WF_REPS` times (default
+2), alternating the order of the tools. `10c_workflow_tables.R` reports for
+each tool the preparation, the analysis, their total and the scans alone,
+the speed-ups over selscan, and the scored loci over all groups (the three
+tools must agree). Results: `$RES_DIR/workflows/`.
 
 ---
 
