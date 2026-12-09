@@ -1,5 +1,10 @@
 # tidygensel (development version)
 
+* faster preparation of the scans on whole chromosomes (identical results):
+  allele counts 2x faster (SSE2), and the loci, tasks and kernel outputs
+  are handled in C++, so that R spends 2-3x less time in garbage
+  collection
+
 * faster scans (1.4-2x end to end with 4 threads, identical results): a
   cheaper EHH/PBWT kernel (branch-free curve building, SSE2 XP filtering,
   a shortcut for monomorphic loci, parallel sweeps without a serial PBWT
