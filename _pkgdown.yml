@@ -17,3 +17,4 @@ reference:
   - title: "Data"
     contents:
       - example_phased_gt
+      - read_genetic_map
