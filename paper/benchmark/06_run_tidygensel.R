@@ -154,10 +154,9 @@ scan_one <- function(cfg, role, name, stat, phasing, th, rep, trunc, keep) {
 
 driver_scan <- function(cfg, ds) {
   cells <- grid_cells("tidygensel", ds$name)
-  reps <- reps_of(cfg, "tidygensel")
   first_th <- if (nrow(cells)) min(cells$threads) else 1L
   for (i in seq_len(nrow(cells))) {
-    for (rep in seq_len(reps)) {
+    for (rep in seq_len(reps_of(cfg, "tidygensel", cells$threads[i]))) {
       # the result does not depend on the number of threads or on the
       # repeat (tests/testthat/test-parallel.R checks that), and these
       # tibbles are large (one row per locus): keep the first repeat of the

@@ -90,8 +90,13 @@ tool_supports() { # tool_supports <tool> <stat> <phasing>
 # The largest thread count of THREADS (the paper's "16").
 max_threads() { printf '%s\n' $THREADS | sort -n | tail -1; }
 
-# Repeats of a tool (REPS_<tool>, or REPS).
-reps_of() { local v="REPS_$1"; printf '%s' "${!v:-$REPS}"; }
+# Repeats of a tool (REPS_<tool>, or REPS), or at a thread count when
+# REPS_T<threads> is set (config.sh).
+# reps_of <tool> [threads]
+reps_of() {
+  local v="REPS_$1" t="REPS_T${2:-none}"
+  printf '%s' "${!t:-${!v:-$REPS}}"
+}
 
 # The cells a tool runs, one per line: dataset<TAB>stat<TAB>phasing<TAB>threads
 # restricted to the datasets of the profile (or DATASETS), to STATS and

@@ -56,6 +56,9 @@ SETUP_ONLY=${SETUP_ONLY:-0}
 HEADLINE=${HEADLINE:-"chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral"}
 RUN_WORKFLOWS=${RUN_WORKFLOWS:-1}
 THREADS=${THREADS:-"1 16"}
+# more repeats at 16 threads (cores 0-15: P- and E-cores), whose times vary
+# more than those on one core (retime2 on; the first re-time had 3 and 2)
+REPS_T16=${REPS_T16:-5}
 unset OMP_NUM_THREADS OMP_THREAD_LIMIT
 # ------------------------------------------------------------------------------
 export PATH="$CONDA_BIN:$PATH"
@@ -69,7 +72,7 @@ export GENSEL="$WORK/bin/gensel-$GENSEL_REF"
 export GENSEL_REF
 export GENSEL_CORE_DIR="" # the tidygensel submodule pinned by gensel
 export PYTHON="$CONDA_BIN/python"
-export THREADS PROFILE=full
+export THREADS PROFILE=full REPS_T16
 export IO_THREADS=4
 export PIN_CPUS_1="2"
 export PIN_CPUS_16="0-15"

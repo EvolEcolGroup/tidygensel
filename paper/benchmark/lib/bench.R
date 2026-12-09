@@ -63,7 +63,12 @@ grid_cells <- function(tool, datasets = NULL) {
     threads = as.integer(f[, 4]), stringsAsFactors = FALSE)
 }
 
-reps_of <- function(cfg, tool) {
+reps_of <- function(cfg, tool, threads = NULL) {
+  # REPS_T<threads> (config.sh) sets the repeats at one thread count
+  if (!is.null(threads)) {
+    v <- cfg[[paste0("REPS_T", threads)]]
+    if (!is.null(v) && nzchar(v)) return(as.integer(v))
+  }
   v <- cfg[[paste0("REPS_", tool)]]
   if (!is.null(v) && nzchar(v)) as.integer(v) else as.integer(cfg$REPS)
 }
