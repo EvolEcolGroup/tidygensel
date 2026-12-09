@@ -20,6 +20,9 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 #include "ehh_core.h"
 #include "ehh_results.h"
@@ -29,6 +32,74 @@ using namespace Rcpp;
 // [[Rcpp::depends(bigstatsr, rmio)]]
 
 namespace {
+
+// The byte values of a code256 that are not missing, when there are at most
+// 4 of them and all are integer dosages (0..2): bytes 0, 1, 2 and 4 of the
+// phased gen_tibbles, 0, 1 and 2 of the unphased ones. Allele counts then
+// only need the number of bytes equal to each value, which SSE2 counts 16
+// bytes at a time (count_values()).
+struct ValueSet {
+  int n = 0;                  // number of values (0 if not usable)
+  unsigned char value[4] = {0, 0, 0, 0};
+  int dosage[4] = {0, 0, 0, 0};
+};
+
+// the number of bytes c[0..n) equal to each of the N values of vs (added to
+// cnt[0..N)), N = vs.n (a template parameter, so that the loops over the
+// values are unrolled)
+template <int N>
+void count_values(const unsigned char* c, size_t n, const ValueSet& vs,
+                  uint64_t cnt[4]) {
+  size_t i = 0;
+#if defined(__SSE2__)
+  __m128i val[N];
+  for (int k = 0; k < N; k++) {
+    val[k] = _mm_set1_epi8(static_cast<char>(vs.value[k]));
+  }
+  const __m128i zero = _mm_setzero_si128();
+  while (i + 16 <= n) {
+    // at most 255 blocks of 16 bytes before the 8-bit counters (one per
+    // byte lane, decremented by the -1 of each match) overflow
+    size_t n_blk = std::min((n - i) / 16, static_cast<size_t>(255));
+    __m128i acc[N];
+    for (int k = 0; k < N; k++) acc[k] = zero;
+    for (size_t b = 0; b < n_blk; b++, i += 16) {
+      __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(c + i));
+      for (int k = 0; k < N; k++) {
+        acc[k] = _mm_sub_epi8(acc[k], _mm_cmpeq_epi8(v, val[k]));
+      }
+    }
+    // horizontal sums of the 16 lanes (two 64-bit halves)
+    for (int k = 0; k < N; k++) {
+      __m128i s = _mm_sad_epu8(acc[k], zero);
+      cnt[k] += static_cast<uint64_t>(_mm_cvtsi128_si32(s)) +
+        static_cast<uint64_t>(_mm_cvtsi128_si32(_mm_unpackhi_epi64(s, s)));
+    }
+  }
+#endif
+  for (; i < n; i++) {
+    for (int k = 0; k < N; k++) cnt[k] += (c[i] == vs.value[k]);
+  }
+}
+
+// the alternate and valid allele counts of the bytes c[0..n), for a code
+// with a ValueSet
+inline void count_contig(const unsigned char* c, size_t n, const ValueSet& vs,
+                         uint64_t& n_alt, uint64_t& n_valid) {
+  uint64_t cnt[4] = {0, 0, 0, 0};
+  switch (vs.n) {
+  case 1: count_values<1>(c, n, vs, cnt); break;
+  case 2: count_values<2>(c, n, vs, cnt); break;
+  case 3: count_values<3>(c, n, vs, cnt); break;
+  default: count_values<4>(c, n, vs, cnt); break;
+  }
+  n_alt = 0;
+  n_valid = 0;
+  for (int k = 0; k < vs.n; k++) {
+    n_alt += static_cast<uint64_t>(vs.dosage[k]) * cnt[k];
+    n_valid += 2 * cnt[k];
+  }
+}
 
 // The kernel's parameters from the list of parameters of ehh_scan_cpp():
 // with stat the name of a statistic (ehh::statistic_name(), as the scans
@@ -242,6 +313,21 @@ List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols,
       }
     }
   }
+  // the values that are not missing, if there are at most 4 (counted with
+  // count_contig() for groups of contiguous rows)
+  ValueSet vs;
+  if (int_dosage) {
+    for (int b = 0; b < 256; b++) {
+      if (!lut_ok[b]) continue;
+      if (vs.n == 4) {
+        vs.n = 0;
+        break;
+      }
+      vs.value[vs.n] = static_cast<unsigned char>(b);
+      vs.dosage[vs.n] = lut_int[b] & 0xFF;
+      vs.n++;
+    }
+  }
 
   const R_xlen_t n_loci = cols.size();
   const int n_groups = rows_list.size();
@@ -305,7 +391,12 @@ List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols,
       const GroupRows& gr = grp_p[g];
       const size_t ni = gr.n;
       double a_sum = 0.0, v_sum = 0.0;
-      if (int_dosage) {
+      if (int_dosage && gr.contig && vs.n > 0) {
+        uint64_t ia = 0, iv = 0;
+        count_contig(col + gr.row0, ni, vs, ia, iv);
+        a_sum = static_cast<double>(ia);
+        v_sum = static_cast<double>(iv);
+      } else if (int_dosage) {
         uint64_t ia = 0, iv = 0;
         size_t i = 0;
         if (gr.contig) {
