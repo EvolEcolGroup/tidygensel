@@ -28,8 +28,11 @@ interpret the results, see `vignette("good_practice")`.
 
 All statistics are available for phased haplotypes, and all except iHH12
 (which has no unphased version) for unphased genotypes, following selscan
-2.0 (Szpiech 2024). Their definitions follow selscan (Szpiech & Hernandez
-2014), whose results they reproduce; Rahman, Smith & Szpiech (2026) give a
+2.0 (Szpiech 2024). Their definitions and rules follow selscan (Szpiech &
+Hernandez 2014) in its current version, v3.1.0, whose results they
+reproduce at every locus where EHH is defined (the only difference: cores
+with fewer than two haplotypes, or homozygous individuals, carrying one of
+the alleles, which selscan scores; see `vignette("good_practice")`); Rahman, Smith & Szpiech (2026) give a
 comprehensive description of these statistics, of their normalisation and
 of downstream analyses, on which much of this package's documentation is
 based.
@@ -116,7 +119,8 @@ genetic map in the `genetic_dist` column of the loci table; use
 `map = "physical"` to use physical distances instead.
 
 nSL measures the extension in number of loci, and does not need a genetic
-map:
+map. It has no EHH cutoff: each curve is integrated until all its
+haplotypes are distinct, up to `max_extend` loci (100 by default):
 
 ```{r}
 nsl <- loci_nsl(x_grouped)
@@ -137,7 +141,10 @@ standardised again across the whole genome with `standardise_by_freq()`.
 ## XP-EHH and XP-nSL
 
 Cross-population statistics compare a population (`pop_a`) with a reference
-(`pop_b`); positive scores indicate longer haplotypes in `pop_a`:
+(`pop_b`); positive scores indicate longer haplotypes in `pop_a`. They use
+the loci that segregate in the two populations pooled (at any frequency),
+and extend each core until the EHH of the pooled sample decays to the
+cutoff:
 
 ```{r}
 xpehh <- loci_xpehh(x_grouped, pop_a = "pop1", pop_b = "pop2")
@@ -160,7 +167,8 @@ ihh12[ihh12$status == "ok", ]
 For unphased data (or with `phased = FALSE`), each individual's multilocus
 genotype is treated as a haplotype, as in selscan 2.0. The unphased scores
 compare individuals homozygous for each allele at the core with the other
-individuals:
+individuals (for nSL, the curves of the other individuals are integrated
+until all individuals are distinct, as in selscan v3):
 
 ```{r}
 ihs_unphased <- loci_ihs(x_grouped, phased = FALSE)
