@@ -37,7 +37,7 @@ Andrea, all with identical outputs and desktop timings:
   (`external/libdeflate`), SIMD decoding, less serial work. gensel has no
   CI: `ctest` 11/11 and identical outputs on chr19, xp_chr1 were checked
   on both machines.
-- tidypopgen `perf/vcf-reader` (PR into `dev`): the VCF reader, 2.3x at
+- tidypopgen#281 (`perf/vcf-reader`, into `dev`; CI green): the VCF reader, 2.3x at
   1 thread.
 After the merges, tell the benchmark article's session (it held gensel's
 whole runs until re-timed) the merged commits, so that it reinstalls and

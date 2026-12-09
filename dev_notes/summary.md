@@ -9,16 +9,16 @@ paragraph, status and next steps are copied into the issue
 
 tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scale benchmark and the paper.
 
-**Status (2026-12-09).** `main` follows selscan v3.1.0 and has the faster kernel (#12, merged; gensel pinned to it), and the speed review left three PRs with identical outputs for review: tidygensel #16, gensel#5 and tidypopgen's `perf/vcf-reader` (gensel on chr19 at 8 threads: 4.49 to 1.91 s). The full benchmark (selscan v3.1.0 only) and its article are on `article-benchmark` (another session), and the paper review is in `dev_notes/paper_review_2026-12.md`. Handover: `dev_notes/handover.md`.
+**Status (2026-12-09).** `main` follows selscan v3.1.0 and has the faster kernel (#12, merged; gensel pinned to it), and the speed review left three PRs with identical outputs for review: tidygensel #16, gensel#5 and tidypopgen#281 (`perf/vcf-reader`) (gensel on chr19 at 8 threads: 4.49 to 1.91 s). The full benchmark (selscan v3.1.0 only) and its article are on `article-benchmark` (another session), and the paper review is in `dev_notes/paper_review_2026-12.md`. Handover: `dev_notes/handover.md`.
 
 **Earlier (2026-12-07).** PR #2 (`benchmark`) was ported to `tidypopgen::gen_tibble(phased = TRUE)`, validated end-to-end (`make test-pipeline`, 28/28 accuracy checks OK) and merged into `main`; all the tools are built on `manica01`, where the unattended benchmark runs (`dev_notes/benchmark/run_desktop.sh`).
 
 **Update 2026-12-08 (laptopX1).** selscan v3.1.0 is now the reference, and `main` follows it (merged from `selscan-3.1`): tidygensel matches it at every locus where EHH is defined (iHH12 stops on EHH12, XP drops pooled-monomorphic loci, unphased nSL complementary curves run until all individuals are distinct, `alt` stops once all are distinct; tests 1925/0). The benchmark now runs only selscan v3.1.0. gensel's pin follows `main`. The paper on `paper/math-and-clarity` (`7c3eab0`, not pushed) reports it.
 
-**Speed review (2026-12-09).** #12 is merged and gensel pinned to it. Three PRs with identical outputs wait for review: tidygensel #16 (fewer R garbage collections; `loci_ihs()` on chr19 at 8 threads 1.29 to 0.97 s), gensel#5 (VCF reader with libdeflate 1.27 bundled; chr19 at 8 threads 4.49 to 1.91 s) and tidypopgen's `perf/vcf-reader` (`gen_tibble()` 2.3x at 1 thread). Details in `dev_notes/speed_2026-12.md`.
+**Speed review (2026-12-09).** #12 is merged and gensel pinned to it. Three PRs with identical outputs wait for review: tidygensel #16 (fewer R garbage collections; `loci_ihs()` on chr19 at 8 threads 1.29 to 0.97 s), gensel#5 (VCF reader with libdeflate 1.27 bundled; chr19 at 8 threads 4.49 to 1.91 s) and tidypopgen#281 (`perf/vcf-reader`) (`gen_tibble()` 2.3x at 1 thread). Details in `dev_notes/speed_2026-12.md`.
 
 **Next steps**
-- [ ] **P1** [review] Merge tidygensel #16, gensel#5 and tidypopgen's `perf/vcf-reader` PR (the speed review; outputs identical, desktop timings in each PR), then have the benchmark article's session re-time them on manica01.
+- [ ] **P1** [review] Merge tidygensel #16, gensel#5 and tidypopgen#281 (the speed review; outputs identical, desktop timings in each PR), then have the benchmark article's session re-time them on manica01.
 - [ ] **P1** [desktop] Full benchmark rerun on `main` with selscan v3.1.0 only (handover: reinstall, move the old checkpoints aside, `run_desktop.sh`, ~4-5 h for ws): the paper's timings and accuracy.
 - [ ] **P2** [review] Push `paper/math-and-clarity` (`7c3eab0`, the v3.1.0 comparison) when ready, after merging `main` into it.
 - [ ] **P2** [desktop] Monitor and collect the `manica01` benchmark + $\bar{T}$ experiment results (`dev_notes/benchmark/desktop_2026-12/`, tmux `tidygensel_bench`): unblocks finalising the paper.
