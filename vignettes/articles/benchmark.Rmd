@@ -193,7 +193,9 @@ and a 1 Gb neutral genome (`sim_neutral`).
 rehh and hapbin are one to several orders of magnitude slower, or need much
 more memory, than the other tools, so they were run on the windows only
 (phased iHS on `chr19_small`, phased XP-EHH on `xp_chr1_small`). The total
-time includes reading the input.
+time is the whole run, including reading the input, except for tidygensel,
+which starts from a `gen_tibble` built once per dataset (its build time is
+given under Memory).
 
 ```{r alltools-table}
 small <- if (is.null(cells)) {
@@ -303,6 +305,79 @@ if (!is.null(chrom) && nrow(chrom)) {
     knitr::kable(caption = paste(
       "Scan time of selscan divided by that of tidygensel or gensel,",
       "over the cells above."
+    ))
+}
+```
+
+### Whole runs from the VCF file
+
+Whole runs include reading the input. selscan and gensel parse the VCF file
+on every run; tidygensel builds a `gen_tibble` from it once, and every
+analysis of the same data starts from it (its run includes starting R and
+loading the `gen_tibble`). For a single analysis, tidygensel therefore costs
+the build plus a run, and each further analysis only a run. gensel parses
+the VCF file on one thread, which takes longer than its scans on the human
+chromosomes: there its whole runs are no faster than selscan's.
+
+```{r whole-runs}
+if (!is.null(chrom) && nrow(chrom) && !is.null(timings)) {
+  # the one-off build of the gen_tibble of each dataset
+  build_s <- timings |>
+    dplyr::filter(tool == "tidygensel", stat == "build", status == "ok") |>
+    dplyr::group_by(dataset) |>
+    dplyr::summarise(build_s = min(wall_s), .groups = "drop")
+  whole <- chrom |>
+    dplyr::filter(threads == max(threads)) |>
+    dplyr::mutate(tool = dplyr::if_else(
+      startsWith(tool, "selscan"), "selscan", tool
+    )) |>
+    dplyr::filter(tool %in% c("selscan", "gensel", "tidygensel")) |>
+    dplyr::select(dataset, statistic, phasing, tool, total_s) |>
+    tidyr::pivot_wider(names_from = tool, values_from = total_s) |>
+    dplyr::left_join(build_s, by = "dataset")
+  whole |>
+    dplyr::transmute(
+      dataset, statistic, phasing,
+      selscan = format_time(selscan),
+      gensel = format_time(gensel),
+      `tidygensel: build (once) + run` = paste(
+        format_time(build_s), "+", format_time(tidygensel)
+      )
+    ) |>
+    dplyr::arrange(dataset, statistic, phasing) |>
+    knitr::kable(caption = "Whole runs from the VCF file at 16 threads.")
+}
+```
+
+```{r whole-speedup}
+if (!is.null(chrom) && nrow(chrom) && !is.null(timings)) {
+  ratio <- function(x) {
+    ifelse(x < 10, sprintf("%.1f x", x), sprintf("%.0f x", x))
+  }
+  tibble::tibble(
+    comparison = c(
+      "tidygensel, one analysis (build + run)",
+      "tidygensel, each further analysis (run)",
+      "gensel (run)"
+    ),
+    speedup = list(
+      whole$selscan / (whole$build_s + whole$tidygensel),
+      whole$selscan / whole$tidygensel,
+      whole$selscan / whole$gensel
+    )
+  ) |>
+    dplyr::transmute(
+      comparison,
+      cells = lengths(speedup),
+      `median speed-up over selscan` = ratio(vapply(speedup, stats::median, 1)),
+      range = paste(
+        ratio(vapply(speedup, min, 1)), "-", ratio(vapply(speedup, max, 1))
+      )
+    ) |>
+    knitr::kable(caption = paste(
+      "Whole run of selscan divided by that of tidygensel or gensel, at 16",
+      "threads, over the cells above (a speed-up below 1 is slower than",
+      "selscan)."
     ))
 }
 ```
