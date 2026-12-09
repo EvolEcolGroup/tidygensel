@@ -12,7 +12,9 @@
 # - runs phases with checkpoints in $DONE so that a rerun resumes;
 # - writes everything apart from the December results: RES_DIR, LOG_DIR and
 #   GT_DIR are new directories under $WORK, the gensel binary is
-#   bin/gensel-<ref>, tidygensel is installed into its own library;
+#   bin/gensel-<ref>, tidypopgen and tidygensel are installed into their own
+#   library (TG_LIB, first on .libPaths(), so that gen_tibble() is the
+#   tidypopgen at TP_REF, with its faster VCF reader);
 # - checks that the new outputs are identical to the December ones (after
 #   the map rerun) with compare_retime.R;
 # - copies the results into dev_notes/benchmark/desktop_2026-12_retime/ of
@@ -22,7 +24,11 @@
 # Launch on manica01 (inside tmux, or via systemd-run --user), from a
 # checkout of the branch that holds this script and 10_workflows.sh:
 #   TG_REF=<tidygensel commit> GENSEL_REF=<gensel commit> \
+#     TP_REF=<tidypopgen commit> \
 #     bash ~/git/tidygensel_retime/dev_notes/benchmark/run_retime.sh
+# TP_REF is fetched in TP_REPO (a checkout of tidypopgen on manica01) and
+# GENSEL_REF in the gensel clone of 01b_build_tools.sh, which also fetches
+# gensel's submodules (tidygensel core, libdeflate).
 set -uo pipefail
 # ---- CONFIG ------------------------------------------------------------------
 JOB=${JOB:-tidygensel_retime}
@@ -31,6 +37,8 @@ WORK=${WORK:-$HOME/project_temp/claude/tidygensel/bench}
 CONDA_BIN=${CONDA_BIN:-$HOME/project_temp/claude/tidygensel/conda_env/bin}
 TG_REF=${TG_REF:?set TG_REF to the tidygensel commit to time}
 GENSEL_REF=${GENSEL_REF:?set GENSEL_REF to the gensel commit to time}
+TP_REF=${TP_REF:?set TP_REF to the tidypopgen commit to time}
+TP_REPO=${TP_REPO:-$HOME/git/tidypopgen}
 RLIB=${RLIB:-$HOME/project_temp/claude/tidygensel/rlib_retime}
 TAG=${TAG:-retime}
 RESULTS_IN_REPO=${RESULTS_IN_REPO:-dev_notes/benchmark/desktop_2026-12_retime}
@@ -110,16 +118,25 @@ phase() {
   fi
 }
 
-# tidygensel at TG_REF, installed (-O2) into its own library
-install_tidygensel() {
-  local src="$WORK/src/tidygensel-$TG_REF"
-  git -C "$REPO" fetch -q origin || return 1
-  rm -rf "$src" "$RLIB"
-  mkdir -p "$src" "$RLIB"
-  git -C "$REPO" archive "$TG_REF" | tar -x -C "$src" || return 1
+# one package at a commit of its repository, installed (-O2) into RLIB
+# install_ref <repository> <commit> <name>
+install_ref() {
+  local repo=$1 ref=$2 name=$3 src="$WORK/src/$3-$2"
+  git -C "$repo" fetch -q origin || return 1
+  rm -rf "$src"
+  mkdir -p "$src"
+  git -C "$repo" archive "$ref" | tar -x -C "$src" || return 1
   MAKEFLAGS=-j8 R CMD INSTALL --library="$RLIB" "$src" || return 1
   # the shared object must be optimised (never -O0)
   readelf --debug-dump=info "$src/src/"*.o 2> /dev/null | grep -m1 DW_AT_producer || true
+}
+
+# tidypopgen at TP_REF, then tidygensel at TG_REF, into a fresh library
+install_packages() {
+  rm -rf "$RLIB"
+  mkdir -p "$RLIB"
+  install_ref "$TP_REPO" "$TP_REF" tidypopgen || return 1
+  install_ref "$REPO" "$TG_REF" tidygensel
 }
 
 versions() {
@@ -128,7 +145,7 @@ versions() {
     echo "host: $(hostname)"
     echo "benchmark scripts: $(git -C "$REPO" rev-parse HEAD)"
     echo "tidygensel: $TG_REF ($(Rscript -e "cat(as.character(packageVersion('tidygensel', lib.loc = '$RLIB')))" 2>/dev/null))"
-    echo "tidypopgen: $(Rscript -e "cat(as.character(packageVersion('tidypopgen')), format(packageDescription('tidypopgen')[['RemoteSha']]))" 2>/dev/null)"
+    echo "tidypopgen: $TP_REF ($(Rscript -e "cat(as.character(packageVersion('tidypopgen', lib.loc = '$RLIB')))" 2>/dev/null))"
     echo "gensel: $GENSEL_REF ($("$GENSEL" --version 2>/dev/null))"
     echo "selscan: not re-timed (December 2026 runs, results/timings.tsv)"
     echo "cpu: $(lscpu | grep 'Model name' | head -1)"
@@ -175,10 +192,10 @@ report() {
 }
 
 trap report EXIT
-say "run started on $(hostname): scripts $(git -C "$REPO" rev-parse --short HEAD), tidygensel $TG_REF, gensel $GENSEL_REF (threads: $THREADS, free $(free_gb)G)"
+say "run started on $(hostname): scripts $(git -C "$REPO" rev-parse --short HEAD), tidygensel $TG_REF, tidypopgen $TP_REF, gensel $GENSEL_REF (threads: $THREADS, free $(free_gb)G)"
 
 # ---- set-up (not timed; before waiting for the machine to be idle) ----------
-phase install_tidygensel install_tidygensel
+phase install_packages install_packages
 phase build_gensel bash "$BENCH/01b_build_tools.sh" gensel
 versions
 
