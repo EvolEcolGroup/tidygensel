@@ -116,14 +116,66 @@ vignettes. The example data are the example data distributed with selscan
 
 ## Speed
 
-A scan costs time linear in the number of haplotypes and loci: on a whole
-human chromosome (chromosome 19, 3,202 individuals, 160,000 loci with minor
-allele frequency at least 0.05), `tidygensel` computes iHS in about two
-seconds with 16 threads, from a `gen_tibble` built once. A benchmark
-against selscan v3.1.0, gensel, rehh and hapbin, on the datasets of
-Rahman, Smith & Szpiech (2025) and on simulations of up to 500,000
-haplotypes, is in `paper/benchmark/` (its results will be in an article on
-the website).
+`tidygensel` was benchmarked against selscan v3.1.0 and against gensel, a
+standalone command-line program that computes the same statistics directly
+from VCF files ([EvolEcolGroup/gensel](https://github.com/EvolEcolGroup/gensel)).
+The data were whole human chromosomes from the 1000 Genomes Project (the
+datasets of Rahman, Smith & Szpiech 2026) and simulations, all phased. Each
+time is the fastest of the repeated runs on a desktop with an Intel Core
+i9-13900 (December 2026).
+
+**Scans.** These times leave out reading the input: selscan's and gensel's
+parsing of the VCF file, and tidygensel's loading of the `gen_tibble`.
+
+| statistic | data | threads | selscan v3.1.0 | gensel | tidygensel |
+|---|---|---:|---:|---:|---:|
+| iHS | human chr19 (6,404 haplotypes, 1.4 M sites) | 1 | 6.8 min | 5.6 s | 7.5 s |
+| iHS | human chr19 | 16 | 31 s | 1.1 s | 1.8 s |
+| nSL | human chr19 | 16 | 14 s | 1.1 s | 1.7 s |
+| iHH12 | human chr19 | 16 | 24 s | 1.1 s | 1.7 s |
+| iHS | human chr1 (5,006 haplotypes, 5.8 M sites) | 16 | 1.2 min | 2.9 s | 6.0 s |
+| nSL | human chr1 | 16 | 34 s | 2.8 s | 5.7 s |
+| iHH12 | human chr1 | 16 | 57 s | 2.9 s | 6.0 s |
+| XP-EHH | human chr1, CEU (198 haplotypes) vs CHB (206), 1.3 M sites | 16 | 16 s | 1.0 s | 1.6 s |
+| XP-nSL | human chr1, CEU vs CHB | 16 | 8.7 s | 1.0 s | 1.3 s |
+| iHS | simulated sweep (20,000 haplotypes, 0.8 M sites) | 16 | 7.1 min | 1.0 s | 1.6 s |
+| iHS | simulated, neutral (10,000 haplotypes, 3.9 M sites) | 16 | 8.4 min | 11 s | 12 s |
+| iHS | simulated (500,000 haplotypes, 54,000 sites) | 16 | 4.1 min | 7.1 s | 8.1 s |
+
+Over the 38 analyses run with 16 threads on whole chromosomes and on
+samples of at least 100,000 haplotypes (the five statistics, phased and
+unphased), the scan of `tidygensel` was 5 to 270 times as fast as that of
+selscan (median 11), and the scan of gensel 8 to 590 times (median 24).
+gensel and `tidygensel` give identical results.
+
+**Whole runs from the VCF file.** These times include reading the input.
+selscan parses the VCF file on every run; `tidygensel` imports it into a
+`gen_tibble` once, and every analysis of the same data then starts from it
+(the run includes starting R and loading the `gen_tibble`).
+
+| statistic | data | threads | selscan v3.1.0 | tidygensel: import (once) + run |
+|---|---|---:|---:|---:|
+| iHS | human chr19 | 1 | 7.2 min | 7.0 s + 9.5 s |
+| iHS | human chr19 | 16 | 43 s | 7.0 s + 3.9 s |
+| nSL | human chr19 | 16 | 26 s | 7.0 s + 3.9 s |
+| iHH12 | human chr19 | 16 | 37 s | 7.0 s + 3.8 s |
+| iHS | human chr1 | 16 | 1.9 min | 23 s + 13 s |
+| nSL | human chr1 | 16 | 1.2 min | 23 s + 13 s |
+| iHH12 | human chr1 | 16 | 1.6 min | 23 s + 13 s |
+| XP-EHH | human chr1, CEU vs CHB | 16 | 18 s | 3.3 s + 3.5 s |
+| XP-nSL | human chr1, CEU vs CHB | 16 | 9.9 s | 3.3 s + 3.2 s |
+| iHS | simulated sweep | 16 | 7.4 min | 8.1 s + 2.9 s |
+| iHS | simulated, neutral | 16 | 9.3 min | 26 s + 18 s |
+| iHS | simulated, 500,000 haplotypes | 16 | 4.7 min | 22 s + 9.2 s |
+
+Over the same 38 analyses, a single analysis with `tidygensel`, import
+included, was 1.3 to 40 times as fast as a run of selscan (median 3.2), and
+each further analysis of the same data 2.7 to 150 times (median 9.4). The
+whole runs of gensel will be added once they are timed with its new
+parallel VCF reader.
+
+The benchmark scripts are in `paper/benchmark/`, and the full results will
+be in an article on the website.
 
 ## Vignettes
 
