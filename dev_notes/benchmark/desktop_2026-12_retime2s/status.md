@@ -23,3 +23,12 @@
 - Wed 09 Dec 21:22: done gs_scale_50k (0 min, free 549G)
 - Wed 09 Dec 21:22: start identical (load 0.77 0.88 0.63, free 550G)
 - Wed 09 Dec 21:22: done identical (0 min, free 550G)
+- Wed 09 Dec 21:22: pushed the headline re-timing: bench-workflows@9f75551
+- Wed 09 Dec 21:22: start ss_chr19_small (load 0.71 0.86 0.63, free 550G)
+- Wed 09 Dec 21:23: done ss_chr19_small (0 min, free 550G)
+- Wed 09 Dec 21:25: start ss_xp_chr1_small (load 0.49 1.01 0.75, free 550G)
+- Wed 09 Dec 21:25: done ss_xp_chr1_small (0 min, free 549G)
+- Wed 09 Dec 21:27: start ss_scale_10k (load 0.68 1.14 0.86, free 549G)
+- Wed 09 Dec 21:28: done ss_scale_10k (0 min, free 549G)
+- Wed 09 Dec 21:30: start ss_scale_50k (load 0.61 1.20 0.95, free 549G)
+- Wed 09 Dec 21:32: done ss_scale_50k (2 min, free 549G)
