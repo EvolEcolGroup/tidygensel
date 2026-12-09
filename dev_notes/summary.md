@@ -24,9 +24,10 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 - [ ] **P2** [desktop] Monitor and collect the `manica01` benchmark + $\bar{T}$ experiment results (`dev_notes/benchmark/desktop_2026-12/`, tmux `tidygensel_bench`): unblocks finalising the paper.
 - [ ] **P2** [claude] Apply all edits from `dev_notes/paper_review_2026-12.md` and plug in the `manica01` benchmark tables and figures (`paper/tidygensel_mbe.qmd`, `paper/R/fig_schematic.R`), after the desktop run finishes.
 - [ ] **P2** [decide] The remaining items of `dev_notes/decisions.md` marked **[needs you]** (selscan reference, function names, missing data, the `group` column, reporting selscan's VCF results) plus paper submission TODOs (co-authors, funding, Zenodo DOIs).
-- [ ] **P3** [cleanup] Delete merged/superseded branches (`benchmark`, `standalone`, `ccr-b9133e3a-zzy7vf`, `phased_tibble`, `perf/speed`, `perf/scan2`; gensel `perf/reader`; tidypopgen `perf/vcf-reader`) and prune `manica01:~/project_temp/claude/tidygensel/` once benchmark results are committed.
+- [ ] **P3** [cleanup] Check, then delete the unmerged branches `ccr-b9133e3a-zzy7vf` and `phased_tibble` (superseded), and prune `manica01:~/project_temp/claude/tidygensel/` once benchmark results are committed.
 
 **Done**
+- Delete the merged branches of tidygensel, gensel and tidypopgen's `perf/vcf-reader`: 2026-12-09.
 - Merge the speed review: tidygensel #16 (`e584e72`), gensel#5 (`1446bca`, core pinned to `e584e72`), tidypopgen#281 (`0fb0023` into `dev`): 2026-12-09.
 - Merge #12 (faster kernel) and pin gensel to it (gensel#4): 2026-12-09.
 - Follow selscan v3.1.0 (iHH12, XP, unphased nSL, `alt`), benchmark on v3.1.0 only, merged into `main`; gensel pinned: 2026-12-08.
