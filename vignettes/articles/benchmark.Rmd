@@ -466,9 +466,11 @@ work of integrating each curve, so the time should grow about linearly with
 the number of haplotypes. The `scale_*` datasets hold 10,000 to 500,000
 haplotypes over about 12,000 sites with MAF >= 0.05 (phased iHS). With
 500,000 haplotypes, phased iHS was faster with four threads than with eight
-(`r p500`): each chunk of a sweep starts its decay caps afresh, so more
-chunks mean more work, and with very large samples this can outweigh the
-gain from more threads.
+(`r p500`). Each chunk of a sweep has its own PBWT, of 16 bytes per
+haplotype: with 500,000 haplotypes, those of eight chunks running at once
+no longer fit in the 36 MB cache of the processor, whereas those of four
+do. How many threads are best therefore depends on the machine and the
+data (`?loci_ihs`, argument `n_cores`).
 
 ```{r scaling, fig.height = 3.5}
 scaling <- if (is.null(cells) || is.null(sites)) {
