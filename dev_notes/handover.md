@@ -35,23 +35,15 @@ article's session (`article-benchmark`) re-times all three on manica01
 (its second re-time, `TAG=retime2`), with 8 threads on the P-cores (cores
 0-7) in place of 16 threads, as Andrea asked on 2026-12-09.
 
-**Open, 2026-12-09: very large samples (Andrea to decide).** Past about
-300,000 haplotypes the kernel is faster with fewer than 8 threads on
-manica01 (section "Very large samples on manica01" of `speed_2026-12.md`).
-If Andrea wants a cap on the concurrent chunks: the rule is in
-`run_scan()` (`src/ehh_core.cpp`, where `n_indep` is chosen); time it with
-`dev_notes/speed_2026-12/large_samples/bench_kernel.cpp` (`build.sh`,
-`CORE_MAF=0.05`, job scripts in `large_samples/desktop/`) on manica01
-(8 P-cores: 300,000, 400,000 and 500,000 haplotypes must not be slower
-than the best of 4, 6 and 8 threads now, and 100,000 must stay at 1.39 s)
-and on the laptop (500,000 at 4 threads must stay near 4.6 s); then
-re-pin gensel and ask the article's session to re-time `scale_500k`.
-Otherwise add one sentence to the documentation of `n_cores`. Test data:
-`~/project_temp/claude/tidygensel/within/` on both machines (2.8 GB each;
-delete when this is decided), and the article's
-`bench/gt/scale_500k.bk` on manica01 (not ours: leave it). Other
-follow-ups: `gt_load()` reading the loci table; libdeflate in tidypopgen
-(half of `gen_tibble()`'s CPU on chr1 is zlib; Andrea to decide).
+**Very large samples, 2026-12-09: documented, not capped (Andrea).** Past
+about 300,000 haplotypes the kernel is faster with fewer than 8 threads on
+manica01 (section "Very large samples on manica01" of
+`speed_2026-12.md`). The best number depends on the machine and the data,
+so `n_cores` says so (#18, version 0.0.0.9006) and gensel's README too
+(gensel#7): both are open, documentation only, for Andrea to merge; no
+re-pin of gensel is needed. Other follow-ups: `gt_load()` reading the loci
+table; libdeflate in tidypopgen (half of `gen_tibble()`'s CPU on chr1 is
+zlib; Andrea to decide).
 
 **New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
 manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel

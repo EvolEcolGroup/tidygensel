@@ -19,7 +19,7 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 
 **Next steps**
 - [ ] **P1** [desktop] Re-time tidygensel (`75184b5`), gensel (`9f0ca14`) and tidypopgen (`dev` at `0fb0023`) on manica01, 8 threads on the P-cores in place of 16 (the benchmark article's session, started 2026-12-09): the article's and paper's timings.
-- [ ] **P2** [decide] More than about 300,000 haplotypes run faster with fewer than 8 threads on manica01 (500,000: 4 threads 16.5 s, 8 threads 24.3 s): cap the concurrent chunks in the kernel (needs timing on both machines, then re-timing `scale_500k`), or only a note in the documentation? Recommended: the note now, the cap if the paper quotes `scale_500k`.
+- [ ] **P2** [review] Merge #18 and gensel#7 (documentation only): past about 300,000 haplotypes fewer threads can be faster; Andrea chose a note over a cap in the kernel (2026-12-09), since the best number depends on the machine and the data.
 - [ ] **P1** [desktop] Full benchmark rerun on `main` with selscan v3.1.0 only (handover: reinstall, move the old checkpoints aside, `run_desktop.sh`, ~4-5 h for ws): the paper's timings and accuracy.
 - [ ] **P2** [review] Push `paper/math-and-clarity` (`7c3eab0`, the v3.1.0 comparison) when ready, after merging `main` into it.
 - [ ] **P2** [desktop] Monitor and collect the `manica01` benchmark + $\bar{T}$ experiment results (`dev_notes/benchmark/desktop_2026-12/`, tmux `tidygensel_bench`): unblocks finalising the paper.
