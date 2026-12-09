@@ -2,6 +2,14 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-09 (laptopX1gen14, manica01): very large samples documented (#18, gensel#7); the article's second re-time
+
+- **Done:** Merged #18 (`653ecd7`, version 0.0.0.9006, CI green) and gensel#7 (`0e06e7b`): `n_cores` and gensel's `--threads` say that past about 300,000 haplotypes fewer threads can be faster. Documentation only: gensel's pin stays at `75184b5`.
+- **Re-time (the article's session, `retime2`):** tidygensel `75184b5`, gensel `9f0ca14`, tidypopgen `0fb0023`, 1 and 8 threads on the P-cores; all 116 outputs identical to December's. Data: `bench-workflows@fb5bf67`, `dev_notes/benchmark/desktop_2026-12_retime2/`.
+- **Headline:** scans of a data set summed over its statistics, 8 threads: chr1 gensel 8.1 s, tidygensel 20.0 s, selscan 643 s; scale_500k 7.1, 9.2 and 582 s. scale_500k phased iHS at 1/4/8 threads: gensel 10.2/3.6/5.6 s, tidygensel 12.2/4.2/7.2 s (4 threads fastest, as the kernel timings predicted); unphased keeps scaling (tidygensel 11.3/3.5/2.0 s).
+- **Decisions (Andrea):** a note rather than a cap in the kernel, since the best number depends on the machine and the data; merge the two PRs once the re-time is in.
+- **Notes changed:** `summary.md`, `handover.md`, `speed_2026-12.md`.
+
 ## 2026-12-09 (manica01, laptopX1gen14): #17 merged, desktop timings of the kernel with very large samples
 
 - **Done:** Timed the kernel alone on manica01 (December's pin, main before and with #17; 20,000 to 500,000 haplotypes). #17: iHS at 500,000 haplotypes 17.0 to 10.35 s on 1 thread, 7.05 to 6.55 s on 8; at 100,000, 0.50 to 0.35 s on 8. Merged #17 (`75184b5`, CI green); gensel pinned to it (gensel#6, `9f0ca14`, merged by the article's session).

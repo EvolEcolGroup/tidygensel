@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-09 (laptopX1gen14; speed review, #17 merged). For the next session: read this and
+Updated 2026-12-09 (laptopX1gen14; speed review; #17 and #18 merged). For the next session: read this and
 `summary.md` first. History is in `progress.md`; the project, its parts and
 its conventions are in `project.md`, and the designs in the topic documents
 listed in `README.md`.
@@ -14,7 +14,7 @@ v3.1.0) was merged into `main` on 2026-12-08: delete it and its worktree
 commit ahead of origin, **not pushed** (Andrea's request); merge `main`
 into it before more paper work.
 
-Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-clarity`, `perf/scan2`, `perf/speed`, `fix/map-parsing` and `readme-bib` (their later commits are on #13 and #14), gensel's `perf/reader` and `tidygensel-05f3c89`, tidypopgen's `perf/vcf-reader`, and `perf/kernel-large-samples` (#17). Local only: `perf/within-locus` (`678ed90`, the dropped within-locus prototype) and the worktree `~/git/tidygensel_within` on laptopX1gen14: delete both.
+Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-clarity`, `perf/scan2`, `perf/speed`, `fix/map-parsing` and `readme-bib` (their later commits are on #13 and #14), gensel's `perf/reader` and `tidygensel-05f3c89`, tidypopgen's `perf/vcf-reader`, and `perf/kernel-large-samples` (#17)., `docs/n-cores-large-samples` (#18) and gensel's `docs/threads-large-samples`. The local prototype `perf/within-locus` and its worktree are deleted too.
 
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
@@ -26,24 +26,28 @@ Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-cl
 
 ## Next tasks
 
-**Speed review, 2026-12-09 (`speed_2026-12.md`): merged.** tidygensel
-#16 and #17 (`main` at `75184b5`, version 0.0.0.9005), gensel#5 and #6
-(`9f0ca14`; the tidygensel core pinned to `75184b5`, libdeflate 1.27 in
+**Speed review, 2026-12-09 (`speed_2026-12.md`): merged and re-timed.**
+tidygensel #16, #17 and #18 (`main` at `653ecd7`, version 0.0.0.9006),
+gensel#5, #6 and #7 (`0e06e7b`; the tidygensel core pinned to `75184b5`,
+which has the same compiled code as `main`; libdeflate 1.27 in
 `external/libdeflate`, so `git submodule update --init`) and
 tidypopgen#281 (`dev` at `0fb0023`, version 1.1.0.9026). The benchmark
-article's session (`article-benchmark`) re-times all three on manica01
-(its second re-time, `TAG=retime2`), with 8 threads on the P-cores (cores
-0-7) in place of 16 threads, as Andrea asked on 2026-12-09.
+article's session re-timed all three on manica01 (`retime2`: 1 and 8
+threads on the P-cores, cores 0-7, in place of 16 threads, as Andrea asked
+on 2026-12-09): all 116 outputs identical to December's; data in
+`bench-workflows@fb5bf67`, `dev_notes/benchmark/desktop_2026-12_retime2/`
+(`timings.tsv`, `identical.tsv`, `workflows/`). That session carries the
+numbers into the article and the paper.
 
 **Very large samples, 2026-12-09: documented, not capped (Andrea).** Past
 about 300,000 haplotypes the kernel is faster with fewer than 8 threads on
 manica01 (section "Very large samples on manica01" of
-`speed_2026-12.md`). The best number depends on the machine and the data,
-so `n_cores` says so (#18, version 0.0.0.9006) and gensel's README too
-(gensel#7): both are open, documentation only, for Andrea to merge; no
-re-pin of gensel is needed. Other follow-ups: `gt_load()` reading the loci
-table; libdeflate in tidypopgen (half of `gen_tibble()`'s CPU on chr1 is
-zlib; Andrea to decide).
+`speed_2026-12.md`; the re-time confirms it: scale_500k phased iHS takes
+4.2 s at 4 threads and 7.2 s at 8, while unphased keeps scaling). The best
+number depends on the machine and the data, so `n_cores` says so (#18) and
+gensel's README too (gensel#7). Other follow-ups: `gt_load()` reading the
+loci table; libdeflate in tidypopgen (half of `gen_tibble()`'s CPU on chr1
+is zlib; Andrea to decide).
 
 **New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
 manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel
