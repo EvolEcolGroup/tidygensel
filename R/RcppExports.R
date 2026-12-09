@@ -113,3 +113,7 @@ ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores) {
     .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores)
 }
 
+parse_genetic_map_cpp <- function(bytes, file) {
+    .Call(`_tidygensel_parse_genetic_map_cpp`, bytes, file)
+}
+

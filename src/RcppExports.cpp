@@ -96,6 +96,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// parse_genetic_map_cpp
+List parse_genetic_map_cpp(RawVector bytes, std::string file);
+RcppExport SEXP _tidygensel_parse_genetic_map_cpp(SEXP bytesSEXP, SEXP fileSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< RawVector >::type bytes(bytesSEXP);
+    Rcpp::traits::input_parameter< std::string >::type file(fileSEXP);
+    rcpp_result_gen = Rcpp::wrap(parse_genetic_map_cpp(bytes, file));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_results_cpp", (DL_FUNC) &_tidygensel_ehh_results_cpp, 9},
@@ -104,6 +116,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 6},
     {"_tidygensel_ehh_kernel_params_cpp", (DL_FUNC) &_tidygensel_ehh_kernel_params_cpp, 1},
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 6},
+    {"_tidygensel_parse_genetic_map_cpp", (DL_FUNC) &_tidygensel_parse_genetic_map_cpp, 2},
     {NULL, NULL, 0}
 };
 

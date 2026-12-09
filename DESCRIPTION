@@ -1,6 +1,6 @@
 Package: tidygensel
 Title: Tidy Scans for Positive Selection
-Version: 0.0.0.9001
+Version: 0.0.0.9002
 Authors@R: 
     person("Andrea", "Manica", email = "am315@cam.ac.uk",
            role = c("aut", "cre", "cph"),
@@ -47,4 +47,4 @@ LinkingTo:
 Remotes:
     EvolEcolGroup/tidypopgen@dev
 Config/testthat/edition: 3
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.2
