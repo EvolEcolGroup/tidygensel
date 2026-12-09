@@ -29,8 +29,11 @@ on the genetic map (the default \code{map = "genetic"} of \code{\link[=loci_ihs]
 \details{
 Each locus of \code{.x} gets the genetic position of the line of the map with
 the same chromosome and physical position; the names of the loci are not
-used (they often differ between files, e.g. \code{.} in VCF files). Every
-locus must be in the map; the map may have other loci, in any order.
+used (they often differ between files, e.g. \code{.} in VCF files). As in
+PLINK, a \code{chr} prefix of the chromosome names is ignored (in any case),
+so that chromosome \code{chr19} of a VCF file matches chromosome \code{19} of a
+map. Every locus must be in the map; the map may have other loci, in any
+order.
 
 The genetic positions are converted from text with the C library's
 \code{strtod()}, which returns the nearest double to each number, as selscan

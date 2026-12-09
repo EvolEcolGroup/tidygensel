@@ -85,7 +85,10 @@ scores (see \code{\link[=standardise_by_freq]{standardise_by_freq()}}).}
 from the core (\verb{_down} towards lower positions and \verb{_up} towards higher
 positions).}
 
-\item{n_cores}{number of threads.}
+\item{n_cores}{number of threads. With very large samples (more than
+about 300,000 haplotypes) the scan is limited by the memory of the
+machine rather than by its processor, and can be faster with fewer
+threads (e.g. 4 instead of 8): it is worth timing a few values.}
 }
 \value{
 A tibble with one row per locus (and group, if \code{.x} is grouped),
