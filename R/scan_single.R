@@ -205,21 +205,22 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   task_group <- integer(0)
   freqs <- list()
   for (k in seq_along(rows_list)) {
-    n_valid <- counts$n_valid[, k]
-    freq <- counts$n_alt[, k] / n_valid
-    n_missing <- 2 * length(rows_list[[k]]) - n_valid
-    freqs[[k]] <- freq
     # the loci used to build haplotypes (as selscan v3, and its manual: not
     # those with a minor allele frequency below maf, unless keep_low_freq)
-    # and the cores: ehh::locus_role(), in src/ehh_results.cpp
+    # and the cores: ehh::locus_role(), in src/ehh_results.cpp; with the
+    # frequency of the alternate allele and the number of retained loci
+    # with missing genotypes (computed in C++: vectors of one value per
+    # locus made R spend much time in garbage collection)
     role <- ehh_loci_cpp(stat, counts$n_alt, counts$n_valid,
       cols = k,
-      maf = maf, keep_low_freq = keep_low_freq
+      maf = maf, keep_low_freq = keep_low_freq,
+      n_alleles = 2 * length(rows_list[[k]])
     )
+    freqs[[k]] <- role$freq[[1]]
     retained <- role$retained
-    if (any(n_missing[retained] > 0)) {
+    if (role$n_missing_retained > 0) {
       grp <- names(rows_list)[k]
-      stop(sum(n_missing[retained] > 0), " of the loci used ",
+      stop(role$n_missing_retained, " of the loci used ",
         if (dplyr::is_grouped_df(.x)) paste0("in group ", grp, " "),
         "have missing genotypes; EHH-based statistics require complete ",
         "data (remove loci with missing data, e.g. with ",

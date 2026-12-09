@@ -269,17 +269,32 @@ NumericVector ehh_standardise_cpp(SEXP score, SEXP freq, double n_bins,
 //'   or two for XP statistics (pop_a and pop_b)
 //' @param maf,keep_low_freq the parameters of the scan (single population
 //'   statistics only)
-//' @returns a list of two logical vectors, retained and is_core
+//' @param n_alleles optional: the number of alleles (2 x the number of
+//'   individuals) of each population of `cols`, to also get the frequency of
+//'   the alternate allele in each population and the number of loci with
+//'   missing genotypes (computed here rather than in R, whose vectors of
+//'   one value per locus made the scans of large data sets spend much time
+//'   in garbage collection)
+//' @returns a list of two logical vectors, retained and is_core; with
+//'   n_alleles, also freq (a list of the frequency of the alternate allele
+//'   in each population of `cols`, n_alt / n_valid), n_missing_retained (the
+//'   number of retained loci with missing genotypes in any population of
+//'   `cols`) and n_missing (the number of loci where the populations of
+//'   `cols` together have missing genotypes); the counts are integers if
+//'   they fit
 //' @keywords internal
 //' @noRd
 // [[Rcpp::export]]
 List ehh_loci_cpp(std::string stat, NumericMatrix n_alt, NumericMatrix n_valid,
-                  IntegerVector cols, double maf, bool keep_low_freq) {
+                  IntegerVector cols, double maf, bool keep_low_freq,
+                  NumericVector n_alleles = NumericVector::create()) {
   const ehh::Statistic s = get_statistic(stat);
   const int np = ehh::n_populations(s);
   const R_xlen_t n = n_alt.nrow();
+  const bool with_freq = n_alleles.size() > 0;
   if (cols.size() != np || n_valid.nrow() != n ||
-      n_valid.ncol() != n_alt.ncol()) {
+      n_valid.ncol() != n_alt.ncol() ||
+      (with_freq && n_alleles.size() != np)) {
     stop("ehh_loci_cpp: inconsistent arguments");
   }
   std::vector<const double*> pa(np), pv(np);
@@ -301,5 +316,39 @@ List ehh_loci_cpp(std::string stat, NumericMatrix n_alt, NumericMatrix n_valid,
     retained[i] = r.retained;
     is_core[i] = r.core;
   }
-  return List::create(_["retained"] = retained, _["is_core"] = is_core);
+  if (!with_freq) {
+    return List::create(_["retained"] = retained, _["is_core"] = is_core);
+  }
+  // the frequencies (as R's n_alt / n_valid) and the loci with missing
+  // genotypes (fewer valid alleles than n_alleles), in one population
+  // (n_missing_retained, among the retained loci) or in the pooled
+  // populations (n_missing, among all loci)
+  List freq(np);
+  for (int g = 0; g < np; g++) {
+    NumericVector f(no_init(n));
+    double* fp = f.begin();
+    for (R_xlen_t i = 0; i < n; i++) fp[i] = pa[g][i] / pv[g][i];
+    freq[g] = f;
+  }
+  double n_all = 0;
+  for (int g = 0; g < np; g++) n_all += n_alleles[g];
+  R_xlen_t n_miss_ret = 0, n_miss = 0;
+  for (R_xlen_t i = 0; i < n; i++) {
+    bool miss_any = false;
+    double v_all = 0;
+    for (int g = 0; g < np; g++) {
+      miss_any = miss_any || (n_alleles[g] - pv[g][i] > 0);
+      v_all += pv[g][i];
+    }
+    if (miss_any && retained[i]) n_miss_ret++;
+    if (n_all - v_all > 0) n_miss++;
+  }
+  auto count = [](R_xlen_t k) -> SEXP {
+    return (k <= INT_MAX) ? wrap(static_cast<int>(k)) :
+      wrap(static_cast<double>(k));
+  };
+  return List::create(_["retained"] = retained, _["is_core"] = is_core,
+                      _["freq"] = freq,
+                      _["n_missing_retained"] = count(n_miss_ret),
+                      _["n_missing"] = count(n_miss));
 }

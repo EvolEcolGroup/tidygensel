@@ -73,18 +73,17 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   task_group <- integer(0)
   freqs <- list()
   for (k in seq_along(rows_list)) {
-    n_valid <- counts$n_valid[, k]
-    freq <- counts$n_alt[, k] / n_valid
-    n_missing <- 2 * length(rows_list[[k]]) - n_valid
-    freqs[[k]] <- freq
-    # loci used to build haplotypes, and cores (as in .scan_single())
+    # loci used to build haplotypes, and cores, with the frequencies and the
+    # number of retained loci with missing genotypes (as in .scan_single())
     role <- ehh_loci_cpp("ihh12", counts$n_alt, counts$n_valid,
       cols = k,
-      maf = maf, keep_low_freq = keep_low_freq
+      maf = maf, keep_low_freq = keep_low_freq,
+      n_alleles = 2 * length(rows_list[[k]])
     )
+    freqs[[k]] <- role$freq[[1]]
     retained <- role$retained
-    if (any(n_missing[retained] > 0)) {
-      stop(sum(n_missing[retained] > 0), " of the loci used have missing ",
+    if (role$n_missing_retained > 0) {
+      stop(role$n_missing_retained, " of the loci used have missing ",
         "genotypes; EHH-based statistics require complete data",
         call. = FALSE
       )

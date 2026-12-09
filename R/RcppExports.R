@@ -67,11 +67,23 @@ ehh_standardise_cpp <- function(score, freq, n_bins, min_n) {
 #'   or two for XP statistics (pop_a and pop_b)
 #' @param maf,keep_low_freq the parameters of the scan (single population
 #'   statistics only)
-#' @returns a list of two logical vectors, retained and is_core
+#' @param n_alleles optional: the number of alleles (2 x the number of
+#'   individuals) of each population of `cols`, to also get the frequency of
+#'   the alternate allele in each population and the number of loci with
+#'   missing genotypes (computed here rather than in R, whose vectors of
+#'   one value per locus made the scans of large data sets spend much time
+#'   in garbage collection)
+#' @returns a list of two logical vectors, retained and is_core; with
+#'   n_alleles, also freq (a list of the frequency of the alternate allele
+#'   in each population of `cols`, n_alt / n_valid), n_missing_retained (the
+#'   number of retained loci with missing genotypes in any population of
+#'   `cols`) and n_missing (the number of loci where the populations of
+#'   `cols` together have missing genotypes); the counts are integers if
+#'   they fit
 #' @keywords internal
 #' @noRd
-ehh_loci_cpp <- function(stat, n_alt, n_valid, cols, maf, keep_low_freq) {
-    .Call(`_tidygensel_ehh_loci_cpp`, stat, n_alt, n_valid, cols, maf, keep_low_freq)
+ehh_loci_cpp <- function(stat, n_alt, n_valid, cols, maf, keep_low_freq, n_alleles = as.numeric( c())) {
+    .Call(`_tidygensel_ehh_loci_cpp`, stat, n_alt, n_valid, cols, maf, keep_low_freq, n_alleles)
 }
 
 #' The kernel's parameters of a scan (internal)

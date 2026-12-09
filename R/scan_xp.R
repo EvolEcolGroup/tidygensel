@@ -165,30 +165,31 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
 
   counts <- .allele_counts(.x, n_cores, rows_list = rows_list, fbm = fbm,
                            loci = loci)
-  n_alt <- counts$n_alt
-  n_valid <- counts$n_valid
-  rm(counts)
-  freq <- list(n_alt[, 1] / n_valid[, 1], n_alt[, 2] / n_valid[, 2])
   # as in selscan v3.1.0, the loci that segregate in the pooled sample build
   # haplotypes and are the cores (monomorphic loci split no haplotypes, but
   # would count in XP-nSL's distance and change the gap scaling):
-  # ehh::locus_role(), in src/ehh_results.cpp
-  role <- ehh_loci_cpp(stat, n_alt, n_valid,
+  # ehh::locus_role(), in src/ehh_results.cpp; with the frequency of the
+  # alternate allele in each population and the number of loci with missing
+  # genotypes (computed in C++: vectors of one value per locus made R spend
+  # much time in garbage collection)
+  role <- ehh_loci_cpp(stat, counts$n_alt, counts$n_valid,
     cols = 1:2, maf = 0,
-    keep_low_freq = FALSE
+    keep_low_freq = FALSE,
+    n_alleles = 2 * lengths(rows_list)
   )
+  rm(counts)
+  freq <- role$freq
   retained <- role$retained
   is_core <- role$is_core
-  n_missing <- 2 * sum(lengths(rows_list)) - (n_valid[, 1] + n_valid[, 2])
-  if (any(n_missing > 0)) {
-    stop(sum(n_missing > 0), " loci have missing ",
+  if (role$n_missing > 0) {
+    stop(role$n_missing, " loci have missing ",
       "genotypes; EHH-based statistics require complete data (remove loci ",
       "with missing data, e.g. with ",
       "select_loci_if(loci_missingness(genotypes) == 0), or impute them)",
       call. = FALSE
     )
   }
-  rm(n_alt, n_valid, role, n_missing)
+  rm(role)
   rows <- c(rows_list[[1]], rows_list[[2]])
   pop <- rep(c(0L, 1L), lengths(rows_list))
   tasks <- .chromosome_tasks(loci, retained,

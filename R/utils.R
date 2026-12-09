@@ -90,7 +90,7 @@
     return(as.numeric(loci$position) / 1e6)
   }
   gpos <- as.numeric(loci$genetic_dist)
-  if (any(is.na(gpos))) {
+  if (anyNA(gpos)) {
     stop("`genetic_dist` contains NAs; use `map = \"physical\"` to use ",
       "physical distances instead",
       call. = FALSE
