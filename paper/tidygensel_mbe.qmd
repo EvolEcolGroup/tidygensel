@@ -983,8 +983,10 @@ before rounding to a double, and this double rounding read about 0.03% of
 the genetic positions of the map files one unit in the last place away
 from the value that gensel and selscan obtain with the C library's
 `strtod()` (for example, 1,622 of the 5,795,045 positions of chromosome 1,
-but none of chromosome 19). tidygensel therefore reads map files with
-`read_genetic_map()`, which converts them with `strtod()`. In the
+but none of chromosome 19). tidygensel therefore adds genetic maps with
+`gt_add_genetic_dist()`, which converts the positions with `strtod()`, and
+tidypopgen's `gen_tibble()` reads the genetic distances of PLINK and
+EIGENSTRAT files in the same way. In the
 benchmark, whose maps were read with R's conversion, these shifts changed
 the last digits of at most 80 scores in an analysis (of 1.3 million, for
 unphased XP-EHH on chromosome 1; relative difference below
