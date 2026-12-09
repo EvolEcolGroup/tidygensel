@@ -1,25 +1,83 @@
 # Tables and figures of the formal benchmark, built from the summary files
-# that the desktop run copies into dev_notes/benchmark/desktop_2026-12/
-# (paper/benchmark/, dev_notes/benchmark/run_desktop.sh). Missing results
-# are shown as "–", and selscan cells left out of the design as "not run",
-# so that the manuscript renders while the benchmark runs.
+# that the desktop runs copy into dev_notes/benchmark/ (paper/benchmark/):
+#
+# - desktop_2026-12/ (run_desktop.sh, December 2026, after the map rerun):
+#   the accuracy comparisons, and the runs that stand: selscan, rehh and
+#   hapbin with one thread (their binaries and inputs did not change);
+# - desktop_2026-12_retime2/ and desktop_2026-12_retime2s/ (run_retime.sh,
+#   9 December 2026): tidygensel and gensel at their final commits with 1
+#   and 8 threads (and 4 for scale_500k), selscan, rehh and hapbin with 8
+#   threads, the extension experiment of gensel and tidygensel, and the
+#   workflows; retime2 holds the whole chromosomes and the samples of at
+#   least 100,000 haplotypes, retime2s the windows and the smaller samples.
+#
+# Multi-threaded runs use the 8 performance cores of the desktop (Andrea,
+# 9 December 2026: no 16 threads, which mixed performance and efficiency
+# cores). Missing results are shown as "–", and selscan cells left out of
+# the design as "not run", so that the manuscript renders while a benchmark
+# runs.
 
 suppressPackageStartupMessages(library(ggplot2))
 
 bench_dir <- file.path("..", "dev_notes", "benchmark", "desktop_2026-12")
+retime_dirs <- file.path(
+  "..", "dev_notes", "benchmark",
+  c("desktop_2026-12_retime2", "desktop_2026-12_retime2s")
+)
+# the thread count of the multi-threaded runs
+bench_threads <- 8
 
 #' Read one summary file of the benchmark
 #'
-#' @param file name of the file in `bench_dir`.
+#' @param file name of the file.
+#' @param dir the directory that holds it (default: the December run).
 #' @return a data frame, or NULL if the file does not exist.
 #' @examples
 #' bench_read("timings.tsv")
-bench_read <- function(file) {
-  path <- file.path(bench_dir, file)
+bench_read <- function(file, dir = bench_dir) {
+  path <- file.path(dir, file)
   if (!file.exists(path)) {
     return(NULL)
   }
   utils::read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
+}
+
+#' Read a summary file from both re-timings, bound by rows
+#'
+#' @param file name of the file.
+#' @return a data frame, or NULL if neither re-timing has it.
+#' @examples
+#' bench_read_retime("timings.tsv")
+bench_read_retime <- function(file) {
+  x <- lapply(retime_dirs, function(d) bench_read(file, d))
+  x <- x[!vapply(x, is.null, logical(1))]
+  if (!length(x)) {
+    return(NULL)
+  }
+  do.call(rbind, x)
+}
+
+#' The timings of the paper
+#'
+#' tidygensel and gensel from the re-timings only; selscan, rehh and hapbin
+#' with one thread from the December run, and with 8 threads from the
+#' re-timings.
+#'
+#' @return a data frame with the columns of `timings.tsv`, or NULL.
+#' @examples
+#' bench_timings()
+bench_timings <- function() {
+  dec <- bench_read("timings.tsv")
+  new <- bench_read_retime("timings.tsv")
+  if (is.null(new)) {
+    return(NULL)
+  }
+  if (is.null(dec)) {
+    return(new)
+  }
+  stand <- dec$tool %in% c("selscan3", "rehh", "hapbin") & dec$threads == 1
+  cols <- intersect(names(dec), names(new))
+  rbind(dec[stand, cols], new[, cols])
 }
 
 #' One row per timed cell
@@ -31,10 +89,11 @@ bench_read <- function(file) {
 #'
 #' @param timings the timings table (`timings.tsv`).
 #' @return a data frame with one row per tool, dataset, statistic, phasing
-#'   and thread count: `total_s`, `scan_s` (seconds) and `memory_gb` (peak
+#'   and thread count: `total_s`, `scan_s`, `load_s` (seconds; for
+#'   tidygensel, the loading of the `gen_tibble`) and `memory_gb` (peak
 #'   allocated memory, GB).
 #' @examples
-#' bench_cells(bench_read("timings.tsv"))
+#' bench_cells(bench_timings())
 bench_cells <- function(timings) {
   if (is.null(timings)) {
     return(NULL)
@@ -50,7 +109,7 @@ bench_cells <- function(timings) {
     dplyr::group_by(tool, version, dataset, stat, phasing, threads) |>
     dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
     dplyr::summarise(
-      total_s = min(wall_s), scan_s = min(scan_s),
+      total_s = min(wall_s), scan_s = min(scan_s), load_s = min(load_s),
       memory_gb = min(anon_kb) / 1024^2, .groups = "drop"
     )
 }
@@ -78,8 +137,8 @@ bench_time <- function(s) {
 #' @param design_note text for a cell missing by design.
 #' @return a string.
 #' @examples
-#' cells <- bench_cells(bench_read("timings.tsv"))
-#' bench_cell(cells, "tidygensel", "chr19", "ihs", "phased", 16)
+#' cells <- bench_cells(bench_timings())
+#' bench_cell(cells, "tidygensel", "chr19", "ihs", "phased", 8)
 bench_cell <- function(cells, tool_id, dataset_id, stat_id, phasing_id,
                        threads_n, design_note = "–") {
   if (is.null(cells)) {
@@ -101,7 +160,8 @@ bench_cell <- function(cells, tool_id, dataset_id, stat_id, phasing_id,
 # selscan runs at one thread only on chr19 and the small datasets (Andrea,
 # 8 December 2026), and there only in the cells of the selscan 2.1
 # benchmark (paper_grid.tsv) and on the small windows: a missing
-# one-thread selscan cell is "not run" by design
+# one-thread selscan cell is "not run" by design. Its multi-threaded runs
+# were made with 16 threads in December and again with 8 on 9 December.
 
 #' A benchmark table: one row per analysis and thread count
 #'
@@ -111,11 +171,11 @@ bench_cell <- function(cells, tool_id, dataset_id, stat_id, phasing_id,
 #' @param threads thread counts.
 #' @return a data frame, for knitr::kable().
 #' @examples
-#' cells <- bench_cells(bench_read("timings.tsv"))
+#' cells <- bench_cells(bench_timings())
 #' bench_table(cells, data.frame(
 #'   label = "chr19", dataset = "chr19", stat = "ihs", phasing = "phased"
 #' ))
-bench_table <- function(cells, analyses, threads = c(1, 16)) {
+bench_table <- function(cells, analyses, threads = c(1, bench_threads)) {
   rows <- list()
   for (i in seq_len(nrow(analyses))) {
     a <- analyses[i, ]
@@ -146,8 +206,7 @@ bench_table <- function(cells, analyses, threads = c(1, 16)) {
 #' @param sites the sites table (`sites.tsv`).
 #' @return a ggplot, or a placeholder if there are no results yet.
 #' @examples
-#' fig_bench_scaling(bench_cells(bench_read("timings.tsv")),
-#'   bench_read("sites.tsv"))
+#' fig_bench_scaling(bench_cells(bench_timings()), bench_read("sites.tsv"))
 fig_bench_scaling <- function(cells, sites) {
   if (is.null(cells) || is.null(sites)) {
     return(placeholder_fig("Scaling with sample size", "results pending"))
@@ -155,7 +214,8 @@ fig_bench_scaling <- function(cells, sites) {
   d <- cells |>
     dplyr::filter(
       startsWith(dataset, "scale_"), stat == "ihs", phasing == "phased",
-      tool %in% c("tidygensel", "gensel", "selscan3")
+      tool %in% c("tidygensel", "gensel", "selscan3"),
+      threads %in% c(1, bench_threads)
     ) |>
     dplyr::left_join(dplyr::select(sites, dataset, n_hap), by = "dataset") |>
     dplyr::mutate(tool = dplyr::recode(tool, selscan3 = "selscan v3.1.0"))
@@ -188,12 +248,22 @@ fig_bench_scaling <- function(cells, sites) {
 
 #' Time per core against the mean extension
 #'
+#' gensel and tidygensel from the re-timing (retime2s), selscan from the
+#' December run.
+#'
 #' @return a ggplot, or a placeholder if there are no results yet.
 #' @examples
 #' fig_bench_extension()
 fig_bench_extension <- function() {
-  timings <- bench_read("extension_timings.tsv")
-  tbar <- bench_read("extension_tbar.tsv")
+  dec <- bench_read("extension_timings.tsv")
+  new <- bench_read_retime("extension_timings.tsv")
+  timings <- if (is.null(new)) {
+    dec
+  } else {
+    rbind(dec[dec$tool == "selscan3", names(new)], new)
+  }
+  tbar <- bench_read_retime("extension_tbar.tsv")
+  if (is.null(tbar)) tbar <- bench_read("extension_tbar.tsv")
   if (is.null(timings) || is.null(tbar)) {
     return(placeholder_fig("Cost against extension", "results pending"))
   }
@@ -233,16 +303,18 @@ fig_bench_extension <- function() {
 
 #' Numbers quoted in the text of the results
 #'
+#' Multi-threaded numbers are at `bench_threads` (8) threads.
+#'
 #' @param cells the output of [bench_cells()].
-#' @param timings the timings table (`timings.tsv`).
+#' @param timings the timings of the paper ([bench_timings()]).
 #' @return a named list of formatted numbers ("–" when missing).
 #' @examples
-#' bench_numbers(bench_cells(bench_read("timings.tsv")),
-#'   bench_read("timings.tsv"))
+#' bench_numbers(bench_cells(bench_timings()), bench_timings())
 bench_numbers <- function(cells, timings) {
   if (is.null(cells)) {
     return(list())
   }
+  th <- bench_threads
   get <- function(tool_id, dataset_id, stat_id, phasing_id, th,
                   what = "scan_s") {
     keep <- cells$tool == tool_id & cells$dataset == dataset_id &
@@ -261,16 +333,14 @@ bench_numbers <- function(cells, timings) {
       formatC(signif(x, 2), format = "d", big.mark = ",")
     ))
   }
-  # time of selscan divided by that of a tool, over the cells both ran:
-  # scan times (reading the input left out), or whole runs (total_s; for
-  # tidygensel, with `import = TRUE`, plus the one-off import of the VCF
-  # file into a gen_tibble)
+  # the one-off import of each VCF file into a gen_tibble (tidygensel)
   k <- c("dataset", "stat", "phasing", "threads")
   is_import <- timings$tool == "tidygensel" & timings$stat == "build" &
     timings$status == "ok"
   import_s <- tapply(
     timings$wall_s[is_import], timings$dataset[is_import], min
   )
+  import_cpu <- timings$cpu_pct[is_import] / 100
   # the speed summaries cover the analyses that are a real challenge: whole
   # chromosomes and samples of at least 100,000 haplotypes (the windows,
   # made so that rehh and hapbin can run, and the smaller samples of the
@@ -279,6 +349,10 @@ bench_numbers <- function(cells, timings) {
     "chr1", "chr6", "chr10", "chr19", "xp_chr1",
     "sim_sweep", "sim_neutral", "scale_100k", "scale_500k"
   )
+  # time of selscan divided by that of a tool, over the cells both ran:
+  # scan times (reading the input left out), or whole runs (total_s; for
+  # tidygensel, with `import = TRUE`, plus the one-off import of the VCF
+  # file into a gen_tibble)
   ratios <- function(tool_id, th, what = "scan_s", import = FALSE) {
     in_set <- cells$dataset %in% headline & cells$threads == th
     ss <- cells[cells$tool == "selscan3" & in_set, c(k, what)]
@@ -293,18 +367,30 @@ bench_numbers <- function(cells, timings) {
       m$dataset
     )
   }
-  speedups <- function(tool_id, th) ratios(tool_id, th)
-  tg16 <- speedups("tidygensel", 16)
-  gs16 <- speedups("gensel", 16)
-  tg16_run <- ratios("tidygensel", 16, "total_s")
-  tg16_once <- ratios("tidygensel", 16, "total_s", import = TRUE)
-  gs16_run <- ratios("gensel", 16, "total_s")
-  real_chr <- c("chr19", "chr10", "chr6", "chr1")
-  gs16_real <- gs16_run[names(gs16_run) %in% real_chr]
+  tg_x <- ratios("tidygensel", th)
+  gs_x <- ratios("gensel", th)
+  tg_run <- ratios("tidygensel", th, "total_s")
+  tg_once <- ratios("tidygensel", th, "total_s", import = TRUE)
+  gs_run <- ratios("gensel", th, "total_s")
+  # the scans of tidygensel in the speed summaries
+  is_tg <- cells$tool == "tidygensel" & cells$dataset %in% headline &
+    cells$threads == th
+  tg_scans <- cells$scan_s[is_tg]
   # the time a tool spends outside its scan (mostly reading the VCF file)
-  read_s <- function(tool_id, dataset_id) {
-    get(tool_id, dataset_id, "ihs", "phased", 16, "total_s") -
-      get(tool_id, dataset_id, "ihs", "phased", 16)
+  read_s <- function(tool_id, dataset_id, th) {
+    get(tool_id, dataset_id, "ihs", "phased", th, "total_s") -
+      get(tool_id, dataset_id, "ihs", "phased", th)
+  }
+  # every analysis of a dataset, added up (tidygensel or gensel)
+  sum_of <- function(tool_id, dataset_id, th, what = "scan_s") {
+    keep <- cells$tool == tool_id & cells$dataset == dataset_id &
+      cells$threads == th
+    if (any(keep)) sum(cells[[what]][keep]) else NA_real_
+  }
+  n_of <- function(tool_id, dataset_id, th) {
+    keep <- cells$tool == tool_id & cells$dataset == dataset_id &
+      cells$threads == th
+    sum(keep)
   }
   # total time of rehh and hapbin over that of tidygensel, one thread
   small_ratio <- function(tool_id, dataset_id, stat_id) {
@@ -317,9 +403,6 @@ bench_numbers <- function(cells, timings) {
     small_ratio("rehh", "xp_chr1_small", "xpehh"),
     small_ratio("hapbin", "xp_chr1_small", "xpehh")
   )
-  is_build <- timings$tool == "tidygensel" & timings$stat == "build" &
-    timings$status == "ok" & timings$dataset == "chr19"
-  build <- timings$wall_s[is_build]
   is_c19 <- timings$dataset == "chr19" & timings$stat == "ihs" &
     timings$phasing == "phased"
   # largest allocated memory of a tool on a dataset, in GB
@@ -328,61 +411,122 @@ bench_numbers <- function(cells, timings) {
     if (length(x)) sprintf("%.1f", max(x)) else "–"
   }
   c19 <- function(tool_id, th) get(tool_id, "chr19", "ihs", "phased", th)
+  p500 <- function(tool_id, phasing_id, th) {
+    bench_time(get(tool_id, "scale_500k", "ihs", phasing_id, th))
+  }
+  # the outputs of the re-timings, compared with those of December
+  ident <- bench_read_retime("identical.tsv")
   list(
     c19_loci = format(max(timings$n_scored[is_c19], na.rm = TRUE),
       big.mark = ","
     ),
     c19_tg1 = bench_time(c19("tidygensel", 1)),
-    c19_tg16 = bench_time(c19("tidygensel", 16)),
+    c19_tg = bench_time(c19("tidygensel", th)),
     c19_ss1 = bench_time(c19("selscan3", 1)),
-    c19_ss16 = bench_time(c19("selscan3", 16)),
+    c19_ss = bench_time(c19("selscan3", th)),
     c19_x1 = times(c19("selscan3", 1) / c19("tidygensel", 1)),
-    c19_x16 = times(c19("selscan3", 16) / c19("tidygensel", 16)),
-    c19_gs16 = bench_time(c19("gensel", 16)),
-    c19_gs_total = bench_time(
-      get("gensel", "chr19", "ihs", "phased", 16, "total_s")
+    c19_x = times(c19("selscan3", th) / c19("tidygensel", th)),
+    n_x = length(tg_x),
+    tg_min = times(min(tg_x)), tg_max = times(max(tg_x)),
+    tg_med = times(stats::median(tg_x)),
+    gs_min = times(min(gs_x)), gs_max = times(max(gs_x)),
+    gs_med = times(stats::median(gs_x)),
+    tg_scan_med = bench_time(stats::median(tg_scans)),
+    sw_ss = bench_time(get("selscan3", "sim_sweep", "ihs", "phased", th)),
+    sw_tg = bench_time(get("tidygensel", "sim_sweep", "ihs", "phased", th)),
+    nn_tg = bench_time(get("tidygensel", "sim_neutral", "ihs", "phased", th)),
+    nn_ss = bench_time(get("selscan3", "sim_neutral", "ihs", "phased", th)),
+    c1_tg = bench_time(get("tidygensel", "chr1", "ihs", "phased", th)),
+    c1_ss = bench_time(get("selscan3", "chr1", "ihs", "phased", th)),
+    # 500,000 haplotypes with 4 and 8 threads
+    p500_tg4 = p500("tidygensel", "phased", 4),
+    p500_tg = p500("tidygensel", "phased", th),
+    p500_gs4 = p500("gensel", "phased", 4),
+    p500_gs = p500("gensel", "phased", th),
+    u500_tg4 = p500("tidygensel", "unphased", 4),
+    u500_tg = p500("tidygensel", "unphased", th),
+    # reading the VCF file (selscan and gensel, on every run)
+    c1_ss_read = bench_time(read_s("selscan3", "chr1", th)),
+    c1_gs_read = bench_time(read_s("gensel", "chr1", th)),
+    c1_gs_read1 = bench_time(read_s("gensel", "chr1", 1)),
+    # tidygensel: the import once, then loading and scanning per analysis
+    c19_build = bench_time(import_s[["chr19"]]),
+    c1_build = bench_time(import_s[["chr1"]]),
+    import_cores_min = sprintf("%.0f", min(import_cpu)),
+    import_cores_max = sprintf("%.0f", max(import_cpu)),
+    c1_load = bench_time(
+      get("tidygensel", "chr1", "ihs", "phased", th, "load_s")
     ),
-    c19_build = bench_time(if (length(build)) min(build) else NA),
-    n16 = length(tg16),
-    tg16_min = times(min(tg16)), tg16_max = times(max(tg16)),
-    tg16_med = times(stats::median(tg16)),
-    gs16_min = times(min(gs16)), gs16_max = times(max(gs16)),
-    gs16_med = times(stats::median(gs16)),
-    sw_ss16 = bench_time(get("selscan3", "sim_sweep", "ihs", "phased", 16)),
-    sw_tg16 = bench_time(get("tidygensel", "sim_sweep", "ihs", "phased", 16)),
+    c1_n = n_of("tidygensel", "chr1", th),
+    c1_tg_scans1 = bench_time(sum_of("tidygensel", "chr1", 1)),
+    c1_tg_scans = bench_time(sum_of("tidygensel", "chr1", th)),
+    c19_tg_total = bench_time(
+      get("tidygensel", "chr19", "ihs", "phased", th, "total_s")
+    ),
+    c19_gs_total = bench_time(
+      get("gensel", "chr19", "ihs", "phased", th, "total_s")
+    ),
+    c19_ss_total = bench_time(
+      get("selscan3", "chr19", "ihs", "phased", th, "total_s")
+    ),
+    # whole runs over those of selscan
+    run_min = times1(min(tg_run)), run_max = times1(max(tg_run)),
+    run_med = times1(stats::median(tg_run)),
+    once_min = times1(min(tg_once)), once_max = times1(max(tg_once)),
+    once_med = times1(stats::median(tg_once)),
+    gsrun_min = times1(min(gs_run)), gsrun_max = times1(max(gs_run)),
+    gsrun_med = times1(stats::median(gs_run)),
     small_min = times(min(small_slow)), small_max = times(max(small_slow)),
     mem_tg = mem("tidygensel", "chr1"), mem_ss = mem("selscan3", "chr1"),
     mem_gs = mem("gensel", "chr1"),
     nn_mem_tg = mem("tidygensel", "sim_neutral"),
     nn_mem_ss = mem("selscan3", "sim_neutral"),
     nn_mem_gs = mem("gensel", "sim_neutral"),
-    nn_tg16 = bench_time(get("tidygensel", "sim_neutral", "ihs", "phased", 16)),
-    nn_ss16 = bench_time(get("selscan3", "sim_neutral", "ihs", "phased", 16)),
-    c1_tg16 = bench_time(get("tidygensel", "chr1", "ihs", "phased", 16)),
-    c1_ss16 = bench_time(get("selscan3", "chr1", "ihs", "phased", 16)),
-    # whole runs, with 16 threads
-    run16_min = times1(min(tg16_run)), run16_max = times1(max(tg16_run)),
-    run16_med = times1(stats::median(tg16_run)),
-    once16_min = times1(min(tg16_once)), once16_max = times1(max(tg16_once)),
-    once16_med = times1(stats::median(tg16_once)),
-    once16_slower = sum(tg16_once < 1),
-    once16_slower_windows = all(
-      grepl("_small$", names(tg16_once)[tg16_once < 1])
-    ),
-    gsrun16_min = times1(min(gs16_run)), gsrun16_max = times1(max(gs16_run)),
-    gsrun16_med = times1(stats::median(gs16_run)),
-    n_real16 = length(gs16_real),
-    gs_real_slower = sum(gs16_real < 1),
-    c19_ss16_total = bench_time(
-      get("selscan3", "chr19", "ihs", "phased", 16, "total_s")
-    ),
-    c19_tg16_total = bench_time(
-      get("tidygensel", "chr19", "ihs", "phased", 16, "total_s")
-    ),
-    c19_ss_read = bench_time(read_s("selscan3", "chr19")),
-    c19_gs_read = bench_time(read_s("gensel", "chr19")),
-    c1_ss_read = bench_time(read_s("selscan3", "chr1")),
-    c1_gs_read = bench_time(read_s("gensel", "chr1")),
-    c1_build = bench_time(import_s[["chr1"]])
+    ident_n = if (is.null(ident)) "–" else nrow(ident),
+    ident_ok = !is.null(ident) && all(startsWith(ident$verdict, "identical"))
   )
+}
+
+#' The workflows from the VCF file (retime2)
+#'
+#' @return a data frame with one row per workflow and tool (times in
+#'   seconds, `peak_gb` in GB), or NULL if there are no results yet.
+#' @examples
+#' bench_workflows()
+bench_workflows <- function() {
+  path <- file.path(retime_dirs[1], "workflows", "tables", "workflows.csv")
+  if (!file.exists(path)) {
+    return(NULL)
+  }
+  utils::read.csv(path, stringsAsFactors = FALSE)
+}
+
+#' The table of the workflows
+#'
+#' @param wf the output of [bench_workflows()].
+#' @return a data frame, for knitr::kable().
+#' @examples
+#' bench_workflow_table(bench_workflows())
+bench_workflow_table <- function(wf) {
+  if (is.null(wf)) {
+    return(data.frame(Workflow = "results pending"))
+  }
+  wf |>
+    dplyr::mutate(
+      Workflow = dplyr::recode(workflow,
+        pop_chr19 = "iHS and nSL, each of 26 populations",
+        xp_chr19 = "XP-EHH, each pair of 5 continental groups"
+      ),
+      Program = dplyr::recode(tool, selscan3 = "selscan v3.1.0"),
+      Runs = runs,
+      Preparation = dplyr::if_else(prep_s == 0, "none", bench_time(prep_s)),
+      Analyses = bench_time(analysis_s),
+      Total = bench_time(total_s),
+      `Speed-up` = sprintf("%.0f", speedup_total),
+      `Memory (GB)` = sprintf("%.2f", peak_gb)
+    ) |>
+    dplyr::select(
+      Workflow, Program, Runs, Preparation, Analyses, Total, `Speed-up`,
+      `Memory (GB)`
+    )
 }
