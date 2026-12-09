@@ -1,14 +1,22 @@
 #!/bin/bash
 # Re-time gensel and tidygensel on manica01 after their faster kernel
 # (tidygensel #12) and gensel's parallel VCF reader, and time the workflows
-# of paper/benchmark/10_workflows.sh. selscan is not re-timed: its December
-# 2026 runs on the same machine and the same inputs stand.
+# of paper/benchmark/10_workflows.sh.
+#
+# Threads (Andrea, 2026-12-09): 1 thread on P-core 2 and 8 threads on the
+# P-cores 0-7, for every program; no E-cores (16 threads on cores 0-15 mixed
+# P- and E-cores, varied from run to run and, from 200,000 haplotypes up,
+# ran slower than 8). selscan is re-timed at 8 threads (the same cells as
+# its December 16-thread runs, GRID_selscan3=max); its December 1-thread runs,
+# on the same machine and inputs, stand. scale_500k is also timed at 4
+# threads (cores 0-3) for gensel and tidygensel: past ~300,000 haplotypes
+# the kernel is fastest there.
 #
 # Based on run_desktop.sh (the December run):
 # - waits until manica01 is idle (5-min load < IDLE_LOAD, 3 checks 5 min
 #   apart) unless SKIP_IDLE_WAIT=1;
-# - pins 1-thread runs to P-core 2 and 16-thread runs to cores 0-15, with
-#   OMP_PROC_BIND=close OMP_PLACES=cores (as in December);
+# - pins 1-thread runs to P-core 2 and 8-thread runs to cores 0-7, with
+#   OMP_PROC_BIND=close OMP_PLACES=cores;
 # - runs phases with checkpoints in $DONE so that a rerun resumes;
 # - writes everything apart from the December results: RES_DIR, LOG_DIR and
 #   GT_DIR are new directories under $WORK, the gensel binary is
@@ -55,10 +63,14 @@ SETUP_ONLY=${SETUP_ONLY:-0}
 # least 100,000 haplotypes, small to large
 HEADLINE=${HEADLINE:-"chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral"}
 RUN_WORKFLOWS=${RUN_WORKFLOWS:-1}
-THREADS=${THREADS:-"1 16"}
-# more repeats at 16 threads (cores 0-15: P- and E-cores), whose times vary
-# more than those on one core (retime2 on; the first re-time had 3 and 2)
-REPS_T16=${REPS_T16:-5}
+THREADS=${THREADS:-"1 8"}
+# more repeats of gensel and tidygensel at 8 threads, whose times vary more
+# than those on one core (the first re-time had 3 and 2); selscan keeps
+# REPS_selscan3 (2)
+REPS_T8=${REPS_T8:-5}
+# the datasets also timed at 4 threads (gensel and tidygensel)
+EXTRA_T4=${EXTRA_T4:-scale_500k}
+RUN_SELSCAN=${RUN_SELSCAN:-1}
 unset OMP_NUM_THREADS OMP_THREAD_LIMIT
 # ------------------------------------------------------------------------------
 export PATH="$CONDA_BIN:$PATH"
@@ -72,10 +84,11 @@ export GENSEL="$WORK/bin/gensel-$GENSEL_REF"
 export GENSEL_REF
 export GENSEL_CORE_DIR="" # the tidygensel submodule pinned by gensel
 export PYTHON="$CONDA_BIN/python"
-export THREADS PROFILE=full REPS_T16
+export THREADS PROFILE=full REPS_T8
 export IO_THREADS=4
 export PIN_CPUS_1="2"
-export PIN_CPUS_16="0-15"
+export PIN_CPUS_8="0-7"
+export PIN_CPUS_4="0-3"
 export PIN_OMP_BIND="close"
 BENCH="$REPO/paper/benchmark"
 STATUS="$WORK/status_$TAG.md"
@@ -155,11 +168,11 @@ versions() {
     echo "tidygensel: $TG_REF ($(Rscript -e "cat(as.character(packageVersion('tidygensel', lib.loc = '$RLIB')))" 2>/dev/null))"
     echo "tidypopgen: $TP_REF ($(Rscript -e "cat(as.character(packageVersion('tidypopgen', lib.loc = '$RLIB')))" 2>/dev/null))"
     echo "gensel: $GENSEL_REF ($("$GENSEL" --version 2>/dev/null))"
-    echo "selscan: not re-timed (December 2026 runs, results/timings.tsv)"
+    echo "selscan: $("$WORK/bin/selscan-3.1.0" --help 2>&1 | grep -m1 -i 'selscan v' || echo 3.1.0) at 8 threads (1 thread: December 2026 runs, results/timings.tsv)"
     echo "cpu: $(lscpu | grep 'Model name' | head -1)"
     echo "gcc: $(g++ --version | head -1)"
     echo "R: $(Rscript --version 2>&1 | head -1)"
-    echo "threads: $THREADS (1: core $PIN_CPUS_1; 16: cores $PIN_CPUS_16)"
+    echo "threads: $THREADS (1: core $PIN_CPUS_1; 8: cores $PIN_CPUS_8; 4, for $EXTRA_T4: cores $PIN_CPUS_4)"
   } > "$RES_DIR/machine_info.txt"
 }
 
@@ -220,8 +233,10 @@ fi
 
 # ---- 1. the headline datasets: tidygensel (import, then scans), then gensel --
 for ds in $HEADLINE; do
-  phase "tg_$ds" env DATASETS="$ds" Rscript "$BENCH/06_run_tidygensel.R" all "$ds"
-  phase "gs_$ds" env DATASETS="$ds" bash "$BENCH/05d_run_gensel.sh" "$ds"
+  th=$THREADS
+  case " $EXTRA_T4 " in *" $ds "*) th="1 4 8" ;; esac
+  phase "tg_$ds" env DATASETS="$ds" THREADS="$th" Rscript "$BENCH/06_run_tidygensel.R" all "$ds"
+  phase "gs_$ds" env DATASETS="$ds" THREADS="$th" bash "$BENCH/05d_run_gensel.sh" "$ds"
   # the gen_tibbles of the re-timing are only needed for the scans above
   [ -e "$DONE/tg_$ds" ] && rm -f "$GT_DIR/$ds".bk "$GT_DIR/$ds".rds "$GT_DIR/$ds".gt
 done
@@ -230,7 +245,17 @@ phase identical Rscript "$REPO/dev_notes/benchmark/compare_retime.R" \
 pushed=$(sync_results headline)
 say "pushed the headline re-timing: ${pushed:-none}"
 
-# ---- 2. the workflows -------------------------------------------------------
+# ---- 2. selscan at 8 threads, the cells of its December 16-thread runs ------
+if [ "$RUN_SELSCAN" = 1 ]; then
+  for ds in $HEADLINE; do
+    phase "ss_$ds" env DATASETS="$ds" GRID_selscan3=max REPS_T8= \
+      bash "$BENCH/05_run_selscan.sh" "$ds"
+  done
+  pushed=$(sync_results selscan)
+  say "pushed the selscan re-timing: ${pushed:-none}"
+fi
+
+# ---- 3. the workflows -------------------------------------------------------
 if [ "$RUN_WORKFLOWS" = 1 ]; then
   phase workflows bash "$BENCH/10_workflows.sh" all
   phase workflow_tables Rscript "$BENCH/10c_workflow_tables.R"

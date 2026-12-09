@@ -28,11 +28,18 @@ compare_tool <- function(tool, pattern, same) {
   }
   old <- file.path(old_dir, tool, new)
   verdict <- vapply(seq_along(new), function(i) {
+    # the results do not depend on the number of threads: a cell at a thread
+    # count the old run did not time is compared with its 1-thread output
+    vs <- ""
+    if (!file.exists(old[i])) {
+      old[i] <- sub("\\.t[0-9]+\\.", ".t1.", old[i])
+      vs <- " (vs t1)"
+    }
     if (!file.exists(old[i])) {
       return("no old output")
     }
     ok <- same(old[i], file.path(new_dir, tool, new[i]))
-    if (ok) "identical" else "DIFFERENT"
+    if (ok) paste0("identical", vs) else "DIFFERENT"
   }, character(1))
   data.frame(tool = tool, output = new, verdict = verdict)
 }
@@ -51,7 +58,8 @@ report <- rbind(
 utils::write.table(report, args[3], sep = "\t", quote = FALSE,
   row.names = FALSE)
 print(table(report$tool, report$verdict))
-if (any(report$verdict != "identical")) {
-  stop(sum(report$verdict != "identical"), " outputs differ or have no ",
-    "counterpart (see ", args[3], ")", call. = FALSE)
+if (!all(startsWith(report$verdict, "identical"))) {
+  n_bad <- sum(!startsWith(report$verdict, "identical"))
+  stop(n_bad, " outputs differ or have no counterpart (see ", args[3], ")",
+    call. = FALSE)
 }
