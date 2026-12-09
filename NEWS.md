@@ -1,5 +1,5 @@
 # tidygensel (development version)
 
-* new `read_genetic_map()` reads a genetic map file (PLINK `.map` format, as
-  read by selscan) with correctly rounded genetic positions, so that scans
-  use exactly the positions selscan and gensel use
+* new `gt_add_genetic_dist()` fills the genetic distances of a `gen_tibble`
+  from a genetic map file (PLINK `.map` format, as read by selscan), read
+  exactly as selscan and gensel read them

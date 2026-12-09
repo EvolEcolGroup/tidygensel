@@ -62,24 +62,28 @@ build_phased_gt <- function(vcf, backingfile, map_file = NULL,
   x
 }
 
-# Fill `genetic_dist` from a selscan map file.
+# Fill `genetic_dist` from a selscan map file, with tidygensel's
+# gt_add_genetic_dist(), which converts the genetic positions with strtod(),
+# as selscan and gensel do. R's own conversion (data.table::fread(),
+# read.table(), used here until tidygensel 0.0.0.9002) is not always
+# correctly rounded, and read about 0.03% of the positions of the
+# benchmark's maps one unit in the last place away; this changed the last
+# digits of a few scores (e.g. 80 of the 1.3 million unphased XP-EHH scores
+# of xp_chr1) relative to gensel. Loci are matched by chromosome (ignoring
+# a "chr" prefix: the maps of chr6 and chr19 name them 6 and 19) and
+# position.
 add_genetic_map <- function(x, map_file) {
   if (is.null(map_file)) {
     return(x)
   }
-  loci <- tidypopgen::show_loci(x)
-  gmap <- read_selscan_map(map_file)
-  if (nrow(gmap) != nrow(loci)) {
-    stop("the map file has ", nrow(gmap), " rows but the gen_tibble has ",
-      nrow(loci), " loci", call. = FALSE)
+  if (!"gt_add_genetic_dist" %in% getNamespaceExports("tidygensel")) {
+    stop(
+      "a tidygensel with gt_add_genetic_dist() is needed to read the map ",
+      "files exactly",
+      call. = FALSE
+    )
   }
-  if (!all(as.numeric(gmap$pos) == as.numeric(loci$position))) {
-    stop("the positions of the map file and of the gen_tibble differ",
-      call. = FALSE)
-  }
-  loci$genetic_dist <- as.numeric(gmap$cM)
-  tidypopgen::show_loci(x) <- loci
-  x
+  tidygensel::gt_add_genetic_dist(x, map_file)
 }
 
 # Attach a population column (a data frame with columns id and population).
@@ -95,28 +99,6 @@ add_populations <- function(x, populations) {
   }
   x$population <- as.character(populations$population[i])
   x
-}
-
-# Read a selscan map file with tidygensel's read_genetic_map(), which
-# converts the genetic positions with strtod(), as selscan and gensel do.
-# R's own conversion (data.table::fread(), read.table(), used here until
-# tidygensel 0.0.0.9002) is not always correctly rounded, and read about
-# 0.03% of the positions of the benchmark's maps one unit in the last place
-# away; this changed the last digits of a few scores (e.g. 80 of the 1.3
-# million unphased XP-EHH scores of xp_chr1) relative to gensel.
-read_selscan_map <- function(path) {
-  if (utils::packageVersion("tidygensel") < "0.0.0.9002") {
-    stop(
-      "tidygensel 0.0.0.9002 or later is needed to read the map files ",
-      "exactly (read_genetic_map())",
-      call. = FALSE
-    )
-  }
-  map <- tidygensel::read_genetic_map(path)
-  data.frame(
-    chr = map$chromosome, id = map$name, cM = map$genetic_dist,
-    pos = map$position, stringsAsFactors = FALSE
-  )
 }
 
 # ---------------------------------------------------------------------------
