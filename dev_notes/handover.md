@@ -22,27 +22,21 @@ into it before more paper work.
 | `ccr-b9133e3a-zzy7vf` | a cloud review branch | `main` | yes | no: delete |
 | `standalone` | the pure C++ core for gensel | `main` | yes | yes (into `main`): delete |
 | `perf/speed` | PR #12: faster kernel and allele counts (merged into `main` at `05f3c89`, version 0.0.0.9003) | `main` | yes | yes: delete |
-| `perf/scan2` | PR #16 (open, CI green): SSE2 counts, per-locus preparation in C++, kernel outputs in C++ memory (fewer R garbage collections), version 0.0.0.9004; worktree `~/git/tidygensel_scanspeed` (laptopX1gen14). Also carries these notes | `main` | yes | no: review and merge |
+| `perf/scan2` | PR #16: SSE2 counts, per-locus preparation in C++, kernel outputs in C++ memory (fewer R garbage collections), version 0.0.0.9004; merged into `main` at `e584e72` | `main` | yes | yes: delete |
 | `article-benchmark` | the benchmark article (another session); its handover has the article's next steps | `main` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
 ## Next tasks
 
-**Speed review, 2026-12-09 (`speed_2026-12.md`).** Three PRs wait for
-Andrea, all with identical outputs and desktop timings:
-- tidygensel #16 (`perf/scan2`): merge into `main` (CI green). gensel's
-  pin need not change: #16 leaves `ehh_core.*` and `ehh_results.*` as they
-  are.
-- gensel#5 (`perf/reader`): libdeflate 1.27 as a submodule
-  (`external/libdeflate`), SIMD decoding, less serial work. gensel has no
-  CI: `ctest` 11/11 and identical outputs on chr19, xp_chr1 were checked
-  on both machines.
-- tidypopgen#281 (`perf/vcf-reader`, into `dev`; CI green): the VCF reader, 2.3x at
-  1 thread.
-After the merges, tell the benchmark article's session (it held gensel's
-whole runs until re-timed) the merged commits, so that it reinstalls and
-re-times tidygensel, gensel and tidypopgen on manica01.
-
+**Speed review, 2026-12-09 (`speed_2026-12.md`): merged.** tidygensel #16
+(`e584e72`), gensel#5 (`1446bca`; the tidygensel core pinned to `e584e72`,
+libdeflate 1.27 in `external/libdeflate`, so `git submodule update --init`)
+and tidypopgen#281 (`dev` at `0fb0023`, version 1.1.0.9026). The benchmark
+article's session (`article-benchmark`, its re-time runner from PR #15)
+re-times all three on manica01, with Andrea's go-ahead; the expected
+desktop numbers are in `speed_2026-12.md`. Follow-ups are listed there
+(within-locus parallelism for 250k individuals; `gt_load()` reading the
+loci table; libdeflate in tidypopgen, Andrea to decide).
 
 **New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
 manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel

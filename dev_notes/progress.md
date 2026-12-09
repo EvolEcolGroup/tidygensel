@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-09 (laptopX1gen14): speed review merged
+
+- **Done:** Merged tidygensel #16 (`e584e72`), tidypopgen#281 (squash into `dev`, `0fb0023`) and gensel#5 (`1446bca`), all CI green (gensel has no CI: `ctest` 11/11 after pinning its core to `e584e72`, which changes no code it builds). Corrected #281's comment on libdeflate (its trial used 1.23 without padding).
+- **Decisions:** merge all three and update the benchmarks (Andrea); the benchmark article's session re-times them on manica01.
+- **Notes changed:** `summary.md`, `handover.md`, `speed_2026-12.md`.
+
 ## 2026-12-09 (laptopX1gen14, manica01): speed review of tidygensel, gensel and the VCF readers
 
 - **Done:** Merged #12 (CI green) and pinned gensel to it (gensel#4). Profiled whole runs at full scale (chr19, 3202 x 1.4M; xp_chr1; scale_500k) and sped up three code bases, all outputs identical:
