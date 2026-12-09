@@ -3,7 +3,7 @@
 # whole run (starting R, loading the package and the data) is timed.
 #
 # Usage:
-#   Rscript 10b_workflow_tidygensel.R build <vcf> <map> <groups.tsv> <backing>
+#   Rscript 10b_workflow_tidygensel.R build <vcf> <map> <groups.tsv> <backing> [n_cores]
 #   Rscript 10b_workflow_tidygensel.R pop <file.gt> <stat> <threads>
 #   Rscript 10b_workflow_tidygensel.R xp <file.gt> <stat> <threads> "<groups>"
 #
@@ -40,14 +40,16 @@ source(file.path(bench_dir, "lib", "scan_call.R"))
 elapsed <- function() proc.time()[["elapsed"]]
 
 # ------------------------------------------------------------------- import
-wf_build <- function(cfg, vcf, map_file, groups_file, backingfile) {
+wf_build <- function(cfg, vcf, map_file, groups_file, backingfile,
+                     n_cores = NULL) {
   load_tidygensel(cfg)
   groups <- utils::read.delim(groups_file, header = FALSE,
     col.names = c("id", "population", "continent"), stringsAsFactors = FALSE)
   t0 <- elapsed()
   x <- build_phased_gt(vcf,
     backingfile = backingfile, map_file = map_file,
-    populations = groups[, c("id", "population")], quiet = TRUE
+    populations = groups[, c("id", "population")], quiet = TRUE,
+    n_cores = n_cores
   )
   # the continental group of each individual (build_phased_gt() checked that
   # every individual has a row in the table)
@@ -108,7 +110,8 @@ if (!length(args)) {
   stop("usage: 10b_workflow_tidygensel.R build|pop|xp ...", call. = FALSE)
 }
 switch(args[1],
-  build = wf_build(cfg, args[2], args[3], args[4], args[5]),
+  build = wf_build(cfg, args[2], args[3], args[4], args[5],
+    n_cores = if (length(args) >= 6) as.integer(args[6]) else NULL),
   pop = wf_pop(cfg, args[2], args[3], as.integer(args[4])),
   xp = wf_xp(cfg, args[2], args[3], as.integer(args[4]),
     strsplit(trimws(args[5]), "[ ,]+")[[1]]),

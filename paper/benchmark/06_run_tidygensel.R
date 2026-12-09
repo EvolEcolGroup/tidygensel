@@ -76,7 +76,7 @@ population_table <- function(cfg, ds) {
 }
 
 # ------------------------------------------------------------------- workers
-worker_build <- function(cfg, name) {
+worker_build <- function(cfg, name, n_cores = NULL) {
   ds <- dataset_row(cfg, name)
   load_tidygensel(cfg)
   pops <- population_table(cfg, ds)
@@ -99,7 +99,7 @@ worker_build <- function(cfg, name) {
   } else {
     build_phased_gt(vcf,
       backingfile = gt_path(cfg, name), map_file = map_path(cfg, name),
-      populations = pops, quiet = TRUE
+      populations = pops, quiet = TRUE, n_cores = n_cores
     )
   }
   tidypopgen::gt_save(x, quiet = TRUE)
@@ -126,15 +126,38 @@ worker_scan <- function(cfg, name, stat, phasing, n_cores, trunc, out_rds) {
 }
 
 # ------------------------------------------------------------------- drivers
+# BUILD_THREADS unset: one import per dataset, not pinned, with tidypopgen's
+# default cores (recorded as 1 thread). BUILD_THREADS="1 8": the import is
+# timed at each thread count, pinned like the scans (tag .t<threads>) and
+# given as many cores (n_cores), repeated reps_of(tidygensel, threads) times;
+# each repeat starts from no gen_tibble, and the last one is kept.
 driver_build <- function(cfg, ds) {
   version <- pkg_version("tidygensel", cfg$TG_LIB)
+  build_threads <- trimws(Sys.getenv("BUILD_THREADS"))
   for (name in ds$name) {
-    timefile <- file.path(cfg$LOG_DIR, paste0("tidygensel.build.", name, ".time"))
-    message("tidygensel build ", name)
-    res <- run_worker(cfg, this_script, paste0("build.", name), timefile,
-      c("build", name))
-    record_worker(cfg, "timing", "tidygensel", version, name, "build", "NA",
-      1, 1, "NA", res, timefile, paste0(gt_path(cfg, name), ".gt"))
+    if (!nzchar(build_threads)) {
+      timefile <- file.path(cfg$LOG_DIR,
+        paste0("tidygensel.build.", name, ".time"))
+      message("tidygensel build ", name)
+      res <- run_worker(cfg, this_script, paste0("build.", name), timefile,
+        c("build", name))
+      record_worker(cfg, "timing", "tidygensel", version, name, "build", "NA",
+        1, 1, "NA", res, timefile, paste0(gt_path(cfg, name), ".gt"))
+      next
+    }
+    for (th in as.integer(strsplit(build_threads, "[ ,]+")[[1]])) {
+      for (rep in seq_len(reps_of(cfg, "tidygensel", th))) {
+        unlink(paste0(gt_path(cfg, name), c(".bk", ".rds", ".gt")))
+        tag <- paste0("build.", name, ".t", th)
+        timefile <- file.path(cfg$LOG_DIR,
+          sprintf("tidygensel.%s.r%d.time", tag, rep))
+        message("tidygensel ", tag, " rep ", rep)
+        res <- run_worker(cfg, this_script, tag, timefile,
+          c("build", name, th))
+        record_worker(cfg, "timing", "tidygensel", version, name, "build",
+          "NA", th, rep, "NA", res, timefile, paste0(gt_path(cfg, name), ".gt"))
+      }
+    }
   }
 }
 
@@ -242,7 +265,8 @@ cfg <- read_config()
 if (args[1] == "--worker") {
   mode <- args[2]
   if (mode == "build") {
-    worker_build(cfg, args[3])
+    worker_build(cfg, args[3],
+      n_cores = if (length(args) >= 4) as.integer(args[4]) else NULL)
   } else if (mode == "scan") {
     worker_scan(cfg, args[3], args[4], args[5], as.integer(args[6]), args[7],
       args[8])

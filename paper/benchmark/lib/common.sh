@@ -109,6 +109,8 @@ reps_of() {
 #   small  the full factorial on the datasets of SMALL_DATASETS only (the
 #          all-tools comparison)
 # e.g. "paper+max+small" (selscan v3.0.1) or "small" (rehh, hapbin).
+# GRID_THREADS (unset by default), e.g. "1": keep only the cells at these
+# thread counts (selscan's single-threaded cells, with THREADS="1 8").
 grid_cells() {
   local tool=$1 mode_var="GRID_$1"
   local mode=${!mode_var:-full}
@@ -162,6 +164,9 @@ grid_cells() {
       index(names, " " $1 " ") && index(stats, " " $2 " ") &&
         index(phasings, " " $3 " ") && !seen[$0]++' |
     while IFS=$'\t' read -r name stat phasing th; do
+      if [ -n "${GRID_THREADS:-}" ]; then
+        case " $GRID_THREADS " in *" $th "*) ;; *) continue ;; esac
+      fi
       if tool_supports "$tool" "$stat" "$phasing"; then
         printf '%s\t%s\t%s\t%s\n' "$name" "$stat" "$phasing" "$th"
       fi

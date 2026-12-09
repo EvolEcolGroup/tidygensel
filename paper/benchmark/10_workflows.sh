@@ -297,7 +297,6 @@ tidygensel_one() { # tidygensel_one <rep> <label> <stat> <tag> <worker args...>
   shift 4
   local timefile code=0 res load=NA inner=NA n=NA wth=$th
   timefile="$LOG_DIR/workflow.tidygensel.$tag.r$rep.time"
-  [ "$stat" = build ] && wth=NA
   msg "tidygensel $tag rep $rep"
   run_timed "$tag" "$timefile" -- "$rscript" "$BENCH_DIR/10b_workflow_tidygensel.R" "$@" || code=$?
   [ "${DRY_RUN:-0}" = 1 ] && return 0
@@ -318,10 +317,10 @@ tidygensel_workflow() { # tidygensel_workflow <wf> <rep>
   local wf=$1 rep=$2 stat gt="$WF_DIR/gt/$WF_DATASET"
   mkdir -p "$WF_DIR/gt"
   rm -f "$gt.bk" "$gt.rds" "$gt.gt"
-  # the import, as 06_run_tidygensel.R build (not pinned: tidypopgen sets
-  # its own number of threads)
-  tidygensel_one "$rep" "${wf}_$WF_DATASET" build "${wf}_$WF_DATASET.build" \
-    build "$vcf" "$(map_of "$WF_DATASET")" "$groups_file" "$gt"
+  # the import, as 06_run_tidygensel.R build: pinned at the workflow's
+  # threads (tag .t<threads>), with as many cores for tidypopgen's reader
+  tidygensel_one "$rep" "${wf}_$WF_DATASET" build "${wf}_$WF_DATASET.build.t$th" \
+    build "$vcf" "$(map_of "$WF_DATASET")" "$groups_file" "$gt" "$th"
   if [ "$wf" = pop ]; then
     for stat in $WF_POP_STATS; do
       tidygensel_one "$rep" "pop_$WF_DATASET" "$stat" \
