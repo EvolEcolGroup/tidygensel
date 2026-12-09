@@ -1543,8 +1543,12 @@ tidygensel as a git submodule, pinned to the commit whose code it compiles.
 [**TODO:** archive the versions used in the paper (e.g. Zenodo) and give
 their DOIs; pin gensel's submodule to the archived tidygensel release.]{.todo}
 The scripts of the benchmark are in the `paper/benchmark`
-directory of the repository, and this manuscript, including the code that
-draws @fig-schematic, in `paper/`. The selscan example data are distributed
+directory of the repository, with the runner of the final timings in
+`dev_notes/benchmark/run_retime.sh`; the summary files of the runs
+(timings, memory, and the comparisons of the outputs), from which the
+tables and figures of this paper are drawn, are in `dev_notes/benchmark/`.
+This manuscript, including the code that draws @fig-schematic, is in
+`paper/`. The selscan example data are distributed
 with selscan (<https://github.com/szpiech/selscan>, GPL-3); the scripts that
 prepare them and the selscan outputs used for validation are in
 `data-raw/selscan/` and `tests/testthat/` of the repository. The tests that
