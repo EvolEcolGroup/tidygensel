@@ -1,0 +1,12 @@
+gen_tibble 11.17358 s 2503 x 5795045 1.1.0.9026 
+disk_default wall=11.70 cpu=55.19+9.12 rss_kb=878996
+gen_tibble 10.05296 s 2503 x 5795045 1.1.0.9026 
+ram_default wall=10.63 cpu=55.06+8.12 rss_kb=878944
+gen_tibble 11.06685 s 2503 x 5795045 1.1.0.9026 
+disk_8 wall=11.71 cpu=40.56+7.75 rss_kb=877592
+gen_tibble 11.02244 s 2503 x 5795045 1.1.0.9026 
+ram_8 wall=11.59 cpu=41.33+7.14 rss_kb=878164
+gen_tibble 10.31591 s 2503 x 5795045 1.1.0.9026 
+disk_default wall=10.88 cpu=53.74+8.81 rss_kb=879480
+gen_tibble 9.668111 s 2503 x 5795045 1.1.0.9026 
+ram_default wall=10.23 cpu=54.64+8.07 rss_kb=878792

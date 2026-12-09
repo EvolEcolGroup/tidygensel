@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-09 (laptopX1gen14; speed review). For the next session: read this and
+Updated 2026-12-09 (laptopX1gen14; speed review, #17 merged). For the next session: read this and
 `summary.md` first. History is in `progress.md`; the project, its parts and
 its conventions are in `project.md`, and the designs in the topic documents
 listed in `README.md`.
@@ -14,7 +14,7 @@ v3.1.0) was merged into `main` on 2026-12-08: delete it and its worktree
 commit ahead of origin, **not pushed** (Andrea's request); merge `main`
 into it before more paper work.
 
-Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-clarity`, `perf/scan2`, `perf/speed`, `fix/map-parsing` and `readme-bib` (their later commits are on #13 and #14), gensel's `perf/reader` and `tidygensel-05f3c89`, tidypopgen's `perf/vcf-reader`.
+Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-clarity`, `perf/scan2`, `perf/speed`, `fix/map-parsing` and `readme-bib` (their later commits are on #13 and #14), gensel's `perf/reader` and `tidygensel-05f3c89`, tidypopgen's `perf/vcf-reader`, and `perf/kernel-large-samples` (#17). Local only: `perf/within-locus` (`678ed90`, the dropped within-locus prototype) and the worktree `~/git/tidygensel_within` on laptopX1gen14: delete both.
 
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
@@ -26,15 +26,32 @@ Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-cl
 
 ## Next tasks
 
-**Speed review, 2026-12-09 (`speed_2026-12.md`): merged.** tidygensel #16
-(`e584e72`), gensel#5 (`1446bca`; the tidygensel core pinned to `e584e72`,
-libdeflate 1.27 in `external/libdeflate`, so `git submodule update --init`)
-and tidypopgen#281 (`dev` at `0fb0023`, version 1.1.0.9026). The benchmark
-article's session (`article-benchmark`, its re-time runner from PR #15)
-re-times all three on manica01, with Andrea's go-ahead; the expected
-desktop numbers are in `speed_2026-12.md`. Follow-ups are listed there
-(within-locus parallelism for 250k individuals; `gt_load()` reading the
-loci table; libdeflate in tidypopgen, Andrea to decide).
+**Speed review, 2026-12-09 (`speed_2026-12.md`): merged.** tidygensel
+#16 and #17 (`main` at `75184b5`, version 0.0.0.9005), gensel#5 and #6
+(`9f0ca14`; the tidygensel core pinned to `75184b5`, libdeflate 1.27 in
+`external/libdeflate`, so `git submodule update --init`) and
+tidypopgen#281 (`dev` at `0fb0023`, version 1.1.0.9026). The benchmark
+article's session (`article-benchmark`) re-times all three on manica01
+(its second re-time, `TAG=retime2`), with 8 threads on the P-cores (cores
+0-7) in place of 16 threads, as Andrea asked on 2026-12-09.
+
+**Open, 2026-12-09: very large samples (Andrea to decide).** Past about
+300,000 haplotypes the kernel is faster with fewer than 8 threads on
+manica01 (section "Very large samples on manica01" of `speed_2026-12.md`).
+If Andrea wants a cap on the concurrent chunks: the rule is in
+`run_scan()` (`src/ehh_core.cpp`, where `n_indep` is chosen); time it with
+`dev_notes/speed_2026-12/large_samples/bench_kernel.cpp` (`build.sh`,
+`CORE_MAF=0.05`, job scripts in `large_samples/desktop/`) on manica01
+(8 P-cores: 300,000, 400,000 and 500,000 haplotypes must not be slower
+than the best of 4, 6 and 8 threads now, and 100,000 must stay at 1.39 s)
+and on the laptop (500,000 at 4 threads must stay near 4.6 s); then
+re-pin gensel and ask the article's session to re-time `scale_500k`.
+Otherwise add one sentence to the documentation of `n_cores`. Test data:
+`~/project_temp/claude/tidygensel/within/` on both machines (2.8 GB each;
+delete when this is decided), and the article's
+`bench/gt/scale_500k.bk` on manica01 (not ours: leave it). Other
+follow-ups: `gt_load()` reading the loci table; libdeflate in tidypopgen
+(half of `gen_tibble()`'s CPU on chr1 is zlib; Andrea to decide).
 
 **New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
 manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel

@@ -9,7 +9,7 @@ paragraph, status and next steps are copied into the issue
 
 tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scale benchmark and the paper.
 
-**Status (2026-12-09).** `main` follows selscan v3.1.0, and the speed review is merged with identical outputs: tidygensel #12 and #16, gensel#5 (pinned to `e584e72`) and tidypopgen#281 into `dev` (gensel on chr19 at 8 threads: 4.49 to 1.91 s). The benchmark article's session (`article-benchmark`) now re-times tidygensel, gensel and tidypopgen on manica01 with them, and the paper review is in `dev_notes/paper_review_2026-12.md`. Handover: `dev_notes/handover.md`.
+**Status (2026-12-09).** `main` (`75184b5`) follows selscan v3.1.0 and holds the speed review with identical outputs: #12, #16 and #17 (kernel for very large samples: iHS on 500,000 haplotypes at 8 threads 7.3 to 6.55 s, on 100,000 1.28 to 0.35 s against December's pin, manica01); gensel is pinned to it (`9f0ca14`), tidypopgen#281 is in `dev`. The benchmark article's session (`article-benchmark`) re-times all three on manica01, on 8 P-cores instead of 16 cores. Handover: `dev_notes/handover.md`.
 
 **Earlier (2026-12-07).** PR #2 (`benchmark`) was ported to `tidypopgen::gen_tibble(phased = TRUE)`, validated end-to-end (`make test-pipeline`, 28/28 accuracy checks OK) and merged into `main`; all the tools are built on `manica01`, where the unattended benchmark runs (`dev_notes/benchmark/run_desktop.sh`).
 
@@ -18,7 +18,8 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 **Speed review (2026-12-09).** #12 is merged and gensel pinned to it. Three PRs with identical outputs, merged the same day: tidygensel #16 (fewer R garbage collections; `loci_ihs()` on chr19 at 8 threads 1.29 to 0.97 s), gensel#5 (VCF reader with libdeflate 1.27 bundled; chr19 at 8 threads 4.49 to 1.91 s) and tidypopgen#281 (`perf/vcf-reader`) (`gen_tibble()` 2.3x at 1 thread). Details in `dev_notes/speed_2026-12.md`.
 
 **Next steps**
-- [ ] **P1** [desktop] Re-time tidygensel (`e584e72`), gensel (`1446bca`) and tidypopgen (`dev` at `0fb0023`) on manica01 with the merged speed PRs (the benchmark article's session, Andrea's go-ahead given 2026-12-09): the article's and paper's timings.
+- [ ] **P1** [desktop] Re-time tidygensel (`75184b5`), gensel (`9f0ca14`) and tidypopgen (`dev` at `0fb0023`) on manica01, 8 threads on the P-cores in place of 16 (the benchmark article's session, started 2026-12-09): the article's and paper's timings.
+- [ ] **P2** [decide] More than about 300,000 haplotypes run faster with fewer than 8 threads on manica01 (500,000: 4 threads 16.5 s, 8 threads 24.3 s): cap the concurrent chunks in the kernel (needs timing on both machines, then re-timing `scale_500k`), or only a note in the documentation? Recommended: the note now, the cap if the paper quotes `scale_500k`.
 - [ ] **P1** [desktop] Full benchmark rerun on `main` with selscan v3.1.0 only (handover: reinstall, move the old checkpoints aside, `run_desktop.sh`, ~4-5 h for ws): the paper's timings and accuracy.
 - [ ] **P2** [review] Push `paper/math-and-clarity` (`7c3eab0`, the v3.1.0 comparison) when ready, after merging `main` into it.
 - [ ] **P2** [desktop] Monitor and collect the `manica01` benchmark + $\bar{T}$ experiment results (`dev_notes/benchmark/desktop_2026-12/`, tmux `tidygensel_bench`): unblocks finalising the paper.
@@ -27,6 +28,7 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 - [ ] **P3** [cleanup] Check, then delete the unmerged branches `ccr-b9133e3a-zzy7vf` and `phased_tibble` (superseded), and prune `manica01:~/project_temp/claude/tidygensel/` once benchmark results are committed.
 
 **Done**
+- Merge #17 (`75184b5`) and pin gensel to it (gensel#6, `9f0ca14`); desktop timings in `dev_notes/speed_2026-12.md`: 2026-12-09.
 - Delete the merged branches of tidygensel, gensel and tidypopgen's `perf/vcf-reader`: 2026-12-09.
 - Merge the speed review: tidygensel #16 (`e584e72`), gensel#5 (`1446bca`, core pinned to `e584e72`), tidypopgen#281 (`0fb0023` into `dev`): 2026-12-09.
 - Merge #12 (faster kernel) and pin gensel to it (gensel#4): 2026-12-09.

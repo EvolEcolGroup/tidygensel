@@ -42,6 +42,12 @@ int main(int argc, char** argv) {
   t.cols.resize(n); for (size_t j = 0; j < n; j++) t.cols[j] = j;
   t.pos = pos; t.gpos.resize(n); for (size_t j = 0; j < n; j++) t.gpos[j] = pos[j] * 1e-6;
   t.is_core.assign(n, 1);
+  if (getenv("CORE_MAF")) { double maf = atof(getenv("CORE_MAF")); long nc = 0;
+    #pragma omp parallel for reduction(+:nc)
+    for (size_t j = 0; j < n; j++) { const unsigned char* c = base + nrow * j; size_t a = 0;
+      for (size_t i = 0; i < n_use; i++) a += h1[c[i]] + h2[c[i]];
+      double f = a / (2.0 * n_use); t.is_core[j] = (f >= maf && f <= 1 - maf); nc += t.is_core[j]; }
+    fprintf(stderr, "cores=%ld\n", nc); }
   int nv = ehh::values_per_direction(p);
   std::vector<double> out(n * 2 * nv, NAN); std::vector<int> status(n * 2, 0);
   t.out = out.data(); t.status = status.data();

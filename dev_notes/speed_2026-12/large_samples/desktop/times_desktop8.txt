@@ -1,0 +1,10 @@
+# manica01 Wed  9 Dec 10:53:18 GMT 2026 load 1.49 3.32 4.37
+sim500k 2 scan=5.876
+sim500k 4 scan=3.677
+sim500k 6 scan=4.901
+sim500k 8 scan=6.721
+sim500k 2 scan=5.912
+sim500k 4 scan=3.680
+sim500k 6 scan=4.927
+sim500k 8 scan=6.773
+DONE Wed  9 Dec 10:54:32 GMT 2026

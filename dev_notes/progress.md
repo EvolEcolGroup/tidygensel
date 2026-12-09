@@ -2,6 +2,14 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-09 (manica01, laptopX1gen14): #17 merged, desktop timings of the kernel with very large samples
+
+- **Done:** Timed the kernel alone on manica01 (December's pin, main before and with #17; 20,000 to 500,000 haplotypes). #17: iHS at 500,000 haplotypes 17.0 to 10.35 s on 1 thread, 7.05 to 6.55 s on 8; at 100,000, 0.50 to 0.35 s on 8. Merged #17 (`75184b5`, CI green); gensel pinned to it (gensel#6, `9f0ca14`, merged by the article's session).
+- **Found:** #16 was 10-15% slower on one thread on manica01 (recovered by #17); 16 threads with the E-cores are slower than 8 P-cores from 200,000 haplotypes; at 8 threads the chunks fall off a cache cliff between 300,000 and 400,000 haplotypes, where 4-6 threads are faster. `gen_tibble()` on chr1 is not slower after tidypopgen#281 (half its CPU is zlib).
+- **Decisions (Andrea):** merge #17 if it helps speed; small one-thread losses are fine if several threads gain, never the reverse; time on up to 8 P-cores, and run the whole article benchmark on 8 cores rather than 16.
+- **Open:** a cap on concurrent chunks for more than about 300,000 haplotypes, or a note in the documentation (Andrea).
+- **Notes changed:** `speed_2026-12.md` (section "Very large samples on manica01"), `speed_2026-12/large_samples/desktop/`.
+
 ## 2026-12-09 (laptopX1gen14): kernel for very large samples (#17)
 
 - **Done:** Profiled the kernel alone on 500,000 simulated haplotypes; SSE2 edge selection and alleles packed into bits for the PBWT update: iHS 20.2 to 12.6 s on 1 thread, 7.2 to 4.6 s on 4, identical outputs, tests 1953/0. Parallelism within a locus prototyped and dropped (slower than the chunks).
