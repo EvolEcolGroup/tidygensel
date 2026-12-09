@@ -92,9 +92,9 @@ backup_outputs() {
   mkdir -p "$OLD_OUT"
   for f in "$OUT"/*.ihs.*.rds "$OUT"/*.ihh12.*.rds "$OUT"/*.xpehh.*.rds; do
     case $(basename "$f") in scratch.*) continue ;; esac
-    cp -n "$f" "$OLD_OUT/" || return 1
+    cp --update=none "$f" "$OLD_OUT/" || return 1
   done
-  cp -n "$WORK/filtered/sites.tsv" "$R_DIR/sites.tsv.before"
+  cp --update=none "$WORK/filtered/sites.tsv" "$R_DIR/sites.tsv.before"
   ls "$OLD_OUT" | wc -l
 }
 
@@ -141,6 +141,11 @@ prepare_sim() {
 # positions are those of read_genetic_map()
 build_gt() {
   local ds=$1 profile=$2
+  # gt_save() does not overwrite: it would write <ds>_v2.* beside an
+  # existing gen_tibble, and the scans load <ds>.gt
+  rm -f "$WORK/gt/$ds".gt "$WORK/gt/$ds".bk "$WORK/gt/$ds".rds \
+    "$WORK/gt/${ds}"_v[0-9]*.gt "$WORK/gt/${ds}"_v[0-9]*.bk \
+    "$WORK/gt/${ds}"_v[0-9]*.rds
   PROFILE=$profile DATASETS="$ds" taskset -c "$CPUS" \
     Rscript "$BENCH/06_run_tidygensel.R" --worker build "$ds" || return 1
   Rscript -e "
