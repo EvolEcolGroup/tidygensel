@@ -29,6 +29,40 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// ehh_results_groups_cpp
+List ehh_results_groups_cpp(List res, List task_loci, IntegerVector task_group, double n_loci, std::string stat, bool phased, List freqs, double n_bins, double min_n, bool detailed, int n_cores);
+RcppExport SEXP _tidygensel_ehh_results_groups_cpp(SEXP resSEXP, SEXP task_lociSEXP, SEXP task_groupSEXP, SEXP n_lociSEXP, SEXP statSEXP, SEXP phasedSEXP, SEXP freqsSEXP, SEXP n_binsSEXP, SEXP min_nSEXP, SEXP detailedSEXP, SEXP n_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type res(resSEXP);
+    Rcpp::traits::input_parameter< List >::type task_loci(task_lociSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type task_group(task_groupSEXP);
+    Rcpp::traits::input_parameter< double >::type n_loci(n_lociSEXP);
+    Rcpp::traits::input_parameter< std::string >::type stat(statSEXP);
+    Rcpp::traits::input_parameter< bool >::type phased(phasedSEXP);
+    Rcpp::traits::input_parameter< List >::type freqs(freqsSEXP);
+    Rcpp::traits::input_parameter< double >::type n_bins(n_binsSEXP);
+    Rcpp::traits::input_parameter< double >::type min_n(min_nSEXP);
+    Rcpp::traits::input_parameter< bool >::type detailed(detailedSEXP);
+    Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_results_groups_cpp(res, task_loci, task_group, n_loci, stat, phased, freqs, n_bins, min_n, detailed, n_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ehh_rep_times_cpp
+SEXP ehh_rep_times_cpp(SEXP x, int times, int n_cores);
+RcppExport SEXP _tidygensel_ehh_rep_times_cpp(SEXP xSEXP, SEXP timesSEXP, SEXP n_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< int >::type times(timesSEXP);
+    Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_rep_times_cpp(x, times, n_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // ehh_status_labels_cpp
 CharacterVector ehh_status_labels_cpp();
 RcppExport SEXP _tidygensel_ehh_status_labels_cpp() {
@@ -143,6 +177,8 @@ END_RCPP
 
 static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_results_cpp", (DL_FUNC) &_tidygensel_ehh_results_cpp, 9},
+    {"_tidygensel_ehh_results_groups_cpp", (DL_FUNC) &_tidygensel_ehh_results_groups_cpp, 11},
+    {"_tidygensel_ehh_rep_times_cpp", (DL_FUNC) &_tidygensel_ehh_rep_times_cpp, 3},
     {"_tidygensel_ehh_status_labels_cpp", (DL_FUNC) &_tidygensel_ehh_status_labels_cpp, 0},
     {"_tidygensel_ehh_standardise_cpp", (DL_FUNC) &_tidygensel_ehh_standardise_cpp, 4},
     {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 6},

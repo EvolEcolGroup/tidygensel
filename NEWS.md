@@ -1,5 +1,13 @@
 # tidygensel (development version)
 
+* faster scans of grouped `gen_tibble`s (identical results): the results of
+  all the groups are written into the output in one step, in parallel,
+  rather than built for each group and then bound in R. With the 26
+  populations of a human chromosome 19 (3,202 individuals, 1.4 million
+  loci, 36 million rows of results), `loci_ihs()` on 4 threads takes 6.7 s
+  rather than 8.5 s, and unphased `loci_ihs(detailed = TRUE)` 6.3 s rather
+  than 10.8 s (on a laptop)
+
 * faster scans of very large samples (identical results): with 500,000
   haplotypes the kernel is 1.6x faster on 1 or 4 threads, and about 5%
   faster with a few thousand. The edges of each EHH curve are picked four

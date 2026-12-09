@@ -8,8 +8,12 @@
 
 #include <Rcpp.h>
 #include <climits>
+#include <cstring>
 #include <string>
 #include <vector>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include "ehh_results.h"
 #include "ehh_task_output.h"
@@ -34,6 +38,107 @@ int get_n_bins(double n_bins) {
     stop("`n_bins` should be at most %d", INT_MAX);
   }
   return static_cast<int>(n_bins);
+}
+
+// The kernel's outputs of a task, and the loci of the task: pointers into R
+// objects or C++ memory, read before any parallel code (no R API is called
+// on them afterwards).
+struct TaskView {
+  const double* values = nullptr; // m x (2 * n_integrals), column-major
+  const int* status = nullptr;    // m x 2, column-major
+  const int* loci = nullptr;      // the (1-based) indices of the m loci
+  R_xlen_t m = 0;
+};
+
+// Reads the outputs of a task (an R list with the matrices values and
+// status, or an external pointer to an EhhTaskOutput: ehh_scan_cpp(external
+// = TRUE)) and its loci; `task` is its 1-based number, for the messages.
+TaskView task_view(SEXP rt, SEXP loci, int ni, R_xlen_t task) {
+  TaskView v;
+  R_xlen_t nr_v, nc_v, nr_s, nc_s;
+  if (TYPEOF(rt) == EXTPTRSXP) {
+    XPtr<EhhTaskOutput> o(rt);
+    if (o.get() == nullptr) stop("ehh_results_cpp: invalid task outputs");
+    v.values = o->values.data();
+    v.status = o->status.data();
+    nr_v = nr_s = static_cast<R_xlen_t>(o->n);
+    nc_v = o->ncol;
+    nc_s = 2;
+  } else {
+    List r(rt);
+    SEXP vals = r["values"];
+    SEXP kst = r["status"];
+    if (TYPEOF(vals) != REALSXP || TYPEOF(kst) != INTSXP ||
+        !Rf_isMatrix(vals) || !Rf_isMatrix(kst)) {
+      stop("ehh_results_cpp: invalid task outputs");
+    }
+    v.values = REAL(vals);
+    v.status = INTEGER(kst);
+    nr_v = Rf_nrows(vals);
+    nc_v = Rf_ncols(vals);
+    nr_s = Rf_nrows(kst);
+    nc_s = Rf_ncols(kst);
+  }
+  if (TYPEOF(loci) != INTSXP) stop("ehh_results_cpp: invalid task loci");
+  v.loci = INTEGER(loci);
+  v.m = XLENGTH(loci);
+  if (nr_v != v.m || nc_v != 2 * ni || nr_s != v.m || nc_s != 2) {
+    stop("ehh_results_cpp: the results of task %d do not match its loci",
+         static_cast<int>(task));
+  }
+  return v;
+}
+
+// Errors found while filling the results (reported after any parallel code)
+enum FillError { FILL_OK = 0, FILL_STATUS = 1, FILL_INDEX = 2 };
+
+// The values, detailed values and status codes (1-based, as the codes of
+// the factor) of the n loci of one group, from the outputs of its tasks:
+// vp, dp and sp point to the n rows of the group in each column. Pure C++
+// (no R API), so that groups can be filled in parallel.
+int fill_group(ehh::Statistic s, bool phased, int ni, int nv, int nd,
+               const TaskView* tasks, size_t n_tasks, R_xlen_t n,
+               double* const* vp, double* const* dp, int* sp) {
+  std::vector<double> v(nv), d(2 * ni), down(ni), up(ni);
+  int err = FILL_OK;
+  // every locus is first a locus that is not a core (not in any task)
+  int st = ehh::locus_result(s, phased, nullptr, nullptr, ehh::ST_NOT_CORE,
+                             ehh::ST_NOT_CORE, NA_REAL, v.data(), d.data());
+  if (st < 0 || st >= ehh::n_locus_status) err = FILL_STATUS;
+  // fill each output column contiguously rather than striding across columns
+  for (int c = 0; c < nv; c++) std::fill(vp[c], vp[c] + n, v[c]);
+  for (int c = 0; c < nd; c++) std::fill(dp[c], dp[c] + n, d[c]);
+  std::fill(sp, sp + n, st + 1);
+  // then the loci of each task
+  for (size_t t = 0; t < n_tasks; t++) {
+    const TaskView& tk = tasks[t];
+    const R_xlen_t m = tk.m;
+    for (R_xlen_t j = 0; j < m; j++) {
+      const int l = tk.loci[j];
+      if (l == NA_INTEGER || l < 1 || l > n) {
+        err = FILL_INDEX;
+        continue;
+      }
+      const R_xlen_t i = l - 1;
+      for (int k = 0; k < ni; k++) {
+        down[k] = tk.values[k * m + j];
+        up[k] = tk.values[(ni + k) * m + j];
+      }
+      const int code = ehh::locus_result(s, phased, down.data(), up.data(),
+                                         tk.status[j], tk.status[m + j],
+                                         NA_REAL, v.data(), d.data());
+      if (code < 0 || code >= ehh::n_locus_status) err = FILL_STATUS;
+      sp[i] = code + 1;
+      for (int c = 0; c < nv; c++) vp[c][i] = v[c];
+      for (int c = 0; c < nd; c++) dp[c][i] = d[c];
+    }
+  }
+  return err;
+}
+
+void stop_fill_error(int err) {
+  if (err == FILL_STATUS) stop("ehh_results_cpp: unknown status code");
+  if (err == FILL_INDEX) stop("ehh_results_cpp: locus index out of bounds");
 }
 
 } // namespace
@@ -99,75 +204,14 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
   IntegerVector status(no_init(n));
   int* sp = status.begin();
 
-  std::vector<double> v(nv), d(2 * ni), down(ni), up(ni);
   // (the status column is a factor: the codes of its levels, 1-based, are
   // the codes of ehh::LocusStatus plus 1)
-  auto factor_code = [](int code) {
-    if (code < 0 || code >= ehh::n_locus_status) {
-      stop("ehh_results_cpp: unknown status code %d", code);
-    }
-    return code + 1;
-  };
-  // every locus is first a locus that is not a core (not in any task)
-  int st = factor_code(ehh::locus_result(s, phased, nullptr, nullptr,
-                                         ehh::ST_NOT_CORE, ehh::ST_NOT_CORE,
-                                         NA_REAL, v.data(), d.data()));
-  // fill each output column contiguously rather than striding across columns
-  for (int c = 0; c < nv; c++) std::fill(vp[c], vp[c] + n, v[c]);
-  for (int c = 0; c < nd; c++) std::fill(dp[c], dp[c] + n, d[c]);
-  std::fill(sp, sp + n, st);
-  // then the loci of each task
+  std::vector<TaskView> views(res.size());
   for (R_xlen_t t = 0; t < res.size(); t++) {
-    // the kernel's outputs of the task: R matrices, or kept in C++ memory
-    // (ehh_scan_cpp(external = TRUE))
-    SEXP rt = res[t];
-    NumericMatrix vals;
-    IntegerMatrix kst;
-    const double* pv;
-    const int* ps;
-    R_xlen_t nr_v, nc_v, nr_s, nc_s;
-    if (TYPEOF(rt) == EXTPTRSXP) {
-      XPtr<EhhTaskOutput> o(rt);
-      if (o.get() == nullptr) stop("ehh_results_cpp: invalid task outputs");
-      pv = o->values.data();
-      ps = o->status.data();
-      nr_v = nr_s = static_cast<R_xlen_t>(o->n);
-      nc_v = o->ncol;
-      nc_s = 2;
-    } else {
-      List r(rt);
-      vals = as<NumericMatrix>(r["values"]);
-      kst = as<IntegerMatrix>(r["status"]);
-      pv = vals.begin();
-      ps = kst.begin();
-      nr_v = vals.nrow();
-      nc_v = vals.ncol();
-      nr_s = kst.nrow();
-      nc_s = kst.ncol();
-    }
-    IntegerVector li = task_loci[t];
-    const R_xlen_t m = li.size();
-    if (nr_v != m || nc_v != 2 * ni || nr_s != m || nc_s != 2) {
-      stop("ehh_results_cpp: the results of task %d do not match its loci",
-           static_cast<int>(t + 1));
-    }
-    for (R_xlen_t j = 0; j < m; j++) {
-      const int l = li[j];
-      if (l == NA_INTEGER || l < 1 || l > n) {
-        stop("ehh_results_cpp: locus index out of bounds");
-      }
-      const R_xlen_t i = l - 1;
-      for (int k = 0; k < ni; k++) {
-        down[k] = pv[k * m + j];
-        up[k] = pv[(ni + k) * m + j];
-      }
-      sp[i] = factor_code(ehh::locus_result(s, phased, down.data(),
-                                            up.data(), ps[j], ps[m + j],
-                                            NA_REAL, v.data(), d.data()));
-      for (int c = 0; c < nv; c++) vp[c][i] = v[c];
-      for (int c = 0; c < nd; c++) dp[c][i] = d[c];
-    }
+    views[t] = task_view(res[t], task_loci[t], ni, t + 1);
   }
+  stop_fill_error(fill_group(s, phased, ni, nv, nd, views.data(),
+                             views.size(), n, vp.data(), dp.data(), sp));
 
   // the standardised score (the score is the last value column)
   NumericVector std_score(no_init(n));
@@ -206,6 +250,193 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
     names[k] = dnames[c];
   }
   out.names() = names;
+  return out;
+}
+
+//' Results of the loci of a scan of several groups (internal)
+//'
+//' As ehh_results_cpp() for each group, with the columns of the groups one
+//' after the other (the rows of group g are (g - 1) * n_loci + 1 to g *
+//' n_loci): the long columns are allocated once and each group fills its
+//' rows, the groups in parallel. Building one table per group and binding
+//' them in R copied every column twice, in serial code, which took as long
+//' as the scan itself with many groups (26 populations of chromosome 19).
+//'
+//' @param res,task_loci the results and the loci of every task, as in
+//'   ehh_results_cpp()
+//' @param task_group the (1-based) group of each task
+//' @param n_loci the number of loci (rows) of each group
+//' @param freqs list of the frequencies of each group (the single frequency
+//'   column of the statistic)
+//' @param stat,phased,n_bins,min_n,detailed as in ehh_results_cpp()
+//' @param n_cores number of threads
+//' @returns a named list of columns of n_loci * n_groups rows, as
+//'   ehh_results_cpp()
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+List ehh_results_groups_cpp(List res, List task_loci, IntegerVector task_group,
+                            double n_loci, std::string stat, bool phased,
+                            List freqs, double n_bins, double min_n,
+                            bool detailed, int n_cores) {
+  const ehh::Statistic s = get_statistic(stat);
+  const int ni = ehh::n_integrals(s, phased);
+  const int nv = ehh::n_value_columns(s, phased);
+  const int nd = detailed ? 2 * ni : 0;
+  const std::vector<std::string> fnames = ehh::freq_columns(s);
+  const std::vector<std::string> vnames = ehh::value_columns(s, phased);
+  const std::vector<std::string> dnames = ehh::detailed_columns(s, phased);
+  const R_xlen_t ng = freqs.size();
+  if (!(n_loci >= 0 && n_loci <= R_XLEN_T_MAX)) stop("invalid n_loci");
+  const R_xlen_t n = static_cast<R_xlen_t>(n_loci);
+  if (fnames.size() != 1 || res.size() != task_loci.size() ||
+      res.size() != task_group.size() ||
+      static_cast<int>(vnames.size()) != nv || ng < 1) {
+    stop("ehh_results_groups_cpp: inconsistent arguments");
+  }
+  if (static_cast<double>(n) * static_cast<double>(ng) >
+      static_cast<double>(R_XLEN_T_MAX)) {
+    stop("ehh_results_groups_cpp: too many rows");
+  }
+  const R_xlen_t n_all = n * ng;
+
+  // the tasks of each group, and the frequencies of the groups
+  std::vector<std::vector<TaskView> > views(ng);
+  for (R_xlen_t t = 0; t < res.size(); t++) {
+    const int g = task_group[t];
+    if (g == NA_INTEGER || g < 1 || g > ng) {
+      stop("ehh_results_groups_cpp: group out of bounds");
+    }
+    views[g - 1].push_back(task_view(res[t], task_loci[t], ni, t + 1));
+  }
+  std::vector<const double*> fp(ng);
+  for (R_xlen_t g = 0; g < ng; g++) {
+    SEXP f = freqs[g];
+    if (TYPEOF(f) != REALSXP || XLENGTH(f) != n) {
+      stop("ehh_results_groups_cpp: freq has the wrong length");
+    }
+    fp[g] = REAL(f);
+  }
+  const bool binned = ehh::standardised_in_bins(s);
+  const int nb = binned ? get_n_bins(n_bins) : 1;
+
+  // the output columns
+  NumericVector freq(no_init(n_all)), std_score(no_init(n_all));
+  std::vector<NumericVector> vcol, dcol;
+  std::vector<double*> vp0(nv), dp0(nd);
+  for (int c = 0; c < nv; c++) {
+    vcol.push_back(NumericVector(no_init(n_all)));
+    vp0[c] = vcol[c].begin();
+  }
+  for (int c = 0; c < nd; c++) {
+    dcol.push_back(NumericVector(no_init(n_all)));
+    dp0[c] = dcol[c].begin();
+  }
+  IntegerVector status(no_init(n_all));
+  int* sp0 = status.begin();
+  double* freq0 = freq.begin();
+  double* std0 = std_score.begin();
+
+  // each group fills its rows (no R API in the loop)
+  if (n_cores < 1) n_cores = 1;
+  int err = FILL_OK;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) num_threads(n_cores) if (n_cores > 1 && ng > 1)
+#endif
+  for (R_xlen_t g = 0; g < ng; g++) {
+    const R_xlen_t off = g * n;
+    std::vector<double*> vp(nv), dp(nd);
+    for (int c = 0; c < nv; c++) vp[c] = vp0[c] + off;
+    for (int c = 0; c < nd; c++) dp[c] = dp0[c] + off;
+    int e = fill_group(s, phased, ni, nv, nd, views[g].data(),
+                       views[g].size(), n, vp.data(), dp.data(), sp0 + off);
+    if (n > 0) {
+      std::memcpy(freq0 + off, fp[g], static_cast<size_t>(n) * sizeof(double));
+    }
+    // the standardised score (the score is the last value column)
+    ehh::standardise_by_freq(vp[nv - 1], binned ? fp[g] : nullptr, n, nb,
+                             min_n, NA_REAL, std0 + off);
+    if (e != FILL_OK) {
+#ifdef _OPENMP
+#pragma omp critical(ehh_results_groups_error)
+#endif
+      err = e;
+    }
+  }
+  stop_fill_error(err);
+
+  // the columns, in order
+  List out(1 + nv + 2 + nd);
+  CharacterVector names(out.size());
+  R_xlen_t k = 0;
+  out[k] = freq;
+  names[k++] = fnames[0];
+  for (int c = 0; c < nv; c++, k++) {
+    out[k] = vcol[c];
+    names[k] = vnames[c];
+  }
+  out[k] = std_score;
+  names[k++] = ehh::std_column(s);
+  status.attr("levels") = ehh_status_labels_cpp();
+  status.attr("class") = "factor";
+  out[k] = status;
+  names[k++] = "status";
+  for (int c = 0; c < nd; c++, k++) {
+    out[k] = dcol[c];
+    names[k] = dnames[c];
+  }
+  out.names() = names;
+  return out;
+}
+
+//' Repeat a vector several times (internal)
+//'
+//' As rep(x, times = times), keeping the attributes of factors: the copies
+//' of integer, double and logical vectors are made in parallel.
+//'
+//' @param x an integer (or factor), double, logical or character vector
+//' @param times the number of copies
+//' @param n_cores number of threads
+//' @returns x repeated `times` times
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+SEXP ehh_rep_times_cpp(SEXP x, int times, int n_cores) {
+  const R_xlen_t n = XLENGTH(x);
+  if (times == NA_INTEGER || times < 0 ||
+      static_cast<double>(n) * times > static_cast<double>(R_XLEN_T_MAX)) {
+    stop("ehh_rep_times_cpp: invalid times");
+  }
+  const int type = TYPEOF(x);
+  if (type != INTSXP && type != REALSXP && type != LGLSXP && type != STRSXP) {
+    stop("ehh_rep_times_cpp: unsupported type");
+  }
+  Shield<SEXP> out(Rf_allocVector(type, n * times));
+  if (type == STRSXP) {
+    for (int t = 0; t < times; t++) {
+      const R_xlen_t off = static_cast<R_xlen_t>(t) * n;
+      for (R_xlen_t i = 0; i < n; i++) {
+        SET_STRING_ELT(out, off + i, STRING_ELT(x, i));
+      }
+    }
+  } else if (n > 0) {
+    const size_t size = type == REALSXP ? sizeof(double) : sizeof(int);
+    const char* src = static_cast<const char*>(DATAPTR_RO(x));
+    char* dst = static_cast<char*>(DATAPTR(out));
+    if (n_cores < 1) n_cores = 1;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(n_cores) if (n_cores > 1 && times > 1)
+#endif
+    for (int t = 0; t < times; t++) {
+      std::memcpy(dst + static_cast<size_t>(t) * n * size, src, n * size);
+    }
+  }
+  // (factors: levels and class; names are not kept, as vctrs::vec_rep())
+  SEXP levels = Rf_getAttrib(x, R_LevelsSymbol);
+  if (!Rf_isNull(levels)) {
+    Rf_setAttrib(out, R_LevelsSymbol, levels);
+    Rf_setAttrib(out, R_ClassSymbol, Rf_getAttrib(x, R_ClassSymbol));
+  }
   return out;
 }
 

@@ -235,7 +235,7 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
     task_group <- c(task_group, rep(k, length(grp_tasks)))
   }
   # (objects that are no longer needed are removed as soon as possible, to
-  # limit the peak memory with many groups: see .collect_groups())
+  # limit the peak memory with many groups)
   rm(sets)
 
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
@@ -246,23 +246,12 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
   task_loci <- lapply(tasks, `[[`, "loci_index")
   rm(tasks)
 
-  # the output of each group (scores, statuses and standardisation:
-  # .scan_output()), which then frees (in this frame, with <<-) the results
-  # of its tasks and its frequencies
-  group_output <- function(k) {
-    idx <- which(task_group == k)
-    freq <- freqs[[k]]
-    freqs[k] <<- list(NULL)
-    out <- .scan_output(loci, res[idx], task_loci[idx],
-      stat = stat,
-      phased = phased, freqs = list(freq), n_bins = n_bins,
-      detailed = detailed
-    )
-    res[idx] <<- list(NULL)
-    out
-  }
-  .collect_groups(group_output, names(rows_list), dplyr::is_grouped_df(.x),
-    loci
+  # the output of the groups (scores, statuses and standardisation), built
+  # in one step for all the groups (.collect_groups())
+  .collect_groups(loci, res, task_loci, task_group, freqs,
+    groups = names(rows_list), grouped = dplyr::is_grouped_df(.x),
+    stat = stat, phased = phased, n_bins = n_bins, detailed = detailed,
+    n_cores = n_cores
   )
 }
 

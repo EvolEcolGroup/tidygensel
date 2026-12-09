@@ -95,23 +95,11 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
     n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
   )
   # (as in .scan_single(), only the loci of the tasks are needed from now
-  # on, and group_output() frees the results of the tasks of each group, and
-  # its frequencies, once its output is computed)
+  # on; scores, statuses and standardisation, genome-wide, of all groups)
   task_loci <- lapply(tasks, `[[`, "loci_index")
   rm(tasks)
-  group_output <- function(k) {
-    idx <- which(task_group == k)
-    freq <- freqs[[k]]
-    freqs[k] <<- list(NULL)
-    # scores, statuses and standardisation (genome-wide)
-    out <- .scan_output(loci, res[idx], task_loci[idx],
-      stat = "ihh12",
-      phased = TRUE, freqs = list(freq)
-    )
-    res[idx] <<- list(NULL)
-    out
-  }
-  .collect_groups(group_output, names(rows_list), dplyr::is_grouped_df(.x),
-    loci
+  .collect_groups(loci, res, task_loci, task_group, freqs,
+    groups = names(rows_list), grouped = dplyr::is_grouped_df(.x),
+    stat = "ihh12", phased = TRUE, n_cores = n_cores
   )
 }
