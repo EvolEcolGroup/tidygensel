@@ -113,6 +113,37 @@ ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores) {
     .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores)
 }
 
+#' Count alternate and valid alleles per locus and group (internal)
+#'
+#' Direct OpenMP pass over the memory-mapped FBM.code256 bytes, replacing
+#' `tidypopgen::loci_alt_freq(as_counts = TRUE)` inside tidygensel scans.
+#'
+#' @param BM the FBM.code256 (an environment)
+#' @param rows_list list of 1-based FBM row integer vectors, one per group
+#' @param cols 1-based FBM column integer vector (one per locus)
+#' @param n_cores number of threads
+#' @returns a list with numeric matrices `n_alt` and `n_valid` (loci x groups)
+#' @keywords internal
+#' @noRd
+ehh_allele_counts_cpp <- function(BM, rows_list, cols, n_cores) {
+    .Call(`_tidygensel_ehh_allele_counts_cpp`, BM, rows_list, cols, n_cores)
+}
+
+#' Find contiguous chromosomes whose genetic_dist is constant (internal)
+#'
+#' Assumes chromosomes are contiguous and `gpos` is non-decreasing within each
+#' chromosome (already verified by `.check_loci_order()`).
+#'
+#' @param chrom character, factor, or integer vector of chromosomes
+#' @param gpos numeric vector of genetic positions (no NAs)
+#' @returns character vector of chromosome names that have >1 locus and equal
+#'   first and last genetic position
+#' @keywords internal
+#' @noRd
+ehh_flat_chroms_cpp <- function(chrom, gpos) {
+    .Call(`_tidygensel_ehh_flat_chroms_cpp`, chrom, gpos)
+}
+
 parse_genetic_map_cpp <- function(bytes, file) {
     .Call(`_tidygensel_parse_genetic_map_cpp`, bytes, file)
 }

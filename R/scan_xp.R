@@ -163,22 +163,10 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   .check_loci_order(.x, genetic_dist = stat == "xpehh" && map == "genetic")
   gpos <- if (stat == "xpehh") .map_positions(loci, map) else loci$position
 
-  if (length(rows_all) > 2) {
-    # only count the alleles of the two populations (the counts of all the
-    # groups take 16 bytes per locus and group), in the gen_tibble of their
-    # individuals grouped as pop_a then pop_b
-    idx <- dplyr::group_rows(.x)[ab]
-    two <- dplyr::ungroup(.x)[c(idx[[1]], idx[[2]]), ]
-    two <- dplyr::group_by(two, .tidygensel_pop = rep(1:2, lengths(idx)))
-    counts <- .allele_counts(two, n_cores)
-    rm(two)
-    count_cols <- 1:2
-  } else {
-    counts <- .allele_counts(.x, n_cores)
-    count_cols <- ab
-  }
-  n_alt <- counts$n_alt[, count_cols, drop = FALSE]
-  n_valid <- counts$n_valid[, count_cols, drop = FALSE]
+  counts <- .allele_counts(.x, n_cores, rows_list = rows_list, fbm = fbm,
+                           loci = loci)
+  n_alt <- counts$n_alt
+  n_valid <- counts$n_valid
   rm(counts)
   freq <- list(n_alt[, 1] / n_valid[, 1], n_alt[, 2] / n_valid[, 2])
   # as in selscan v3.1.0, the loci that segregate in the pooled sample build

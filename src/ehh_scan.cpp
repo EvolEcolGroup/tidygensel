@@ -13,8 +13,13 @@
 #include <Rcpp.h>
 #include <bigstatsr/BMAcc.h>
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include "ehh_core.h"
 #include "ehh_results.h"
@@ -189,4 +194,233 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
          "require complete data", bad);
   }
   return res;
+}
+
+//' Count alternate and valid alleles per locus and group (internal)
+//'
+//' Direct OpenMP pass over the memory-mapped FBM.code256 bytes, replacing
+//' `tidypopgen::loci_alt_freq(as_counts = TRUE)` inside tidygensel scans.
+//'
+//' @param BM the FBM.code256 (an environment)
+//' @param rows_list list of 1-based FBM row integer vectors, one per group
+//' @param cols 1-based FBM column integer vector (one per locus)
+//' @param n_cores number of threads
+//' @returns a list with numeric matrices `n_alt` and `n_valid` (loci x groups)
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+List ehh_allele_counts_cpp(Environment BM, List rows_list, IntegerVector cols,
+                           int n_cores) {
+  XPtr<FBM> xpBM = BM["address"];
+  const unsigned char* base = static_cast<const unsigned char*>(xpBM->matrix());
+  const size_t nrow_fbm = xpBM->nrow();
+  const size_t ncol_fbm = xpBM->ncol();
+  NumericVector code = BM["code256"];
+  if (code.size() != 256) stop("ehh_allele_counts_cpp: invalid code256");
+
+  // Check whether all non-missing entries of code256 are integer dosages in
+  // 0..2 (true for all standard phased and unphased gen_tibbles).
+  bool int_dosage = true;
+  uint16_t lut_int[256];
+  double lut_dbl[256];
+  unsigned char lut_ok[256];
+  for (int b = 0; b < 256; b++) {
+    double v = code[b];
+    if (NumericVector::is_na(v) || std::isnan(v)) {
+      lut_int[b] = 0;
+      lut_dbl[b] = 0.0;
+      lut_ok[b] = 0;
+    } else {
+      lut_dbl[b] = v;
+      lut_ok[b] = 1;
+      if (v >= 0.0 && v <= 2.0 && v == std::floor(v)) {
+        // low byte: alternate dosage (0..2); high byte: valid alleles (2)
+        lut_int[b] = static_cast<uint16_t>(static_cast<int>(v) | (2 << 8));
+      } else {
+        int_dosage = false;
+        lut_int[b] = 0;
+      }
+    }
+  }
+
+  const R_xlen_t n_loci = cols.size();
+  const int n_groups = rows_list.size();
+  std::vector<size_t> col_idx(static_cast<size_t>(n_loci));
+  for (R_xlen_t j = 0; j < n_loci; j++) {
+    int c = cols[j];
+    if (c == NA_INTEGER || c < 1 || static_cast<size_t>(c) > ncol_fbm) {
+      stop("ehh_allele_counts_cpp: column index out of bounds");
+    }
+    col_idx[static_cast<size_t>(j)] = static_cast<size_t>(c - 1);
+  }
+
+  struct GroupRows {
+    std::vector<size_t> idx;
+    size_t row0 = 0;
+    size_t n = 0;
+    bool contig = true;
+  };
+  std::vector<GroupRows> groups(n_groups);
+  for (int g = 0; g < n_groups; g++) {
+    IntegerVector rv = rows_list[g];
+    GroupRows& gr = groups[g];
+    gr.n = static_cast<size_t>(rv.size());
+    gr.idx.resize(gr.n);
+    for (size_t i = 0; i < gr.n; i++) {
+      int r = rv[static_cast<R_xlen_t>(i)];
+      if (r == NA_INTEGER || r < 1 || static_cast<size_t>(r) > nrow_fbm) {
+        stop("ehh_allele_counts_cpp: row index out of bounds");
+      }
+      gr.idx[i] = static_cast<size_t>(r - 1);
+    }
+    gr.row0 = (gr.n > 0) ? gr.idx[0] : 0;
+    gr.contig = true;
+    for (size_t i = 1; i < gr.n; i++) {
+      if (gr.idx[i] != gr.row0 + i) {
+        gr.contig = false;
+        break;
+      }
+    }
+  }
+
+  NumericMatrix n_alt(n_loci, n_groups);
+  NumericMatrix n_valid(n_loci, n_groups);
+  double* alt_p = n_alt.begin();
+  double* val_p = n_valid.begin();
+  if (n_loci == 0 || n_groups == 0) {
+    return List::create(_["n_alt"] = n_alt, _["n_valid"] = n_valid);
+  }
+
+  if (n_cores < 1) n_cores = 1;
+  const size_t nl = static_cast<size_t>(n_loci);
+  const size_t* col_p = col_idx.data();
+  const GroupRows* grp_p = groups.data();
+
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(n_cores) if (n_cores > 1 && nl >= 512)
+#endif
+  for (size_t j = 0; j < nl; j++) {
+    const unsigned char* col = base + nrow_fbm * col_p[j];
+    for (int g = 0; g < n_groups; g++) {
+      const GroupRows& gr = grp_p[g];
+      const size_t ni = gr.n;
+      double a_sum = 0.0, v_sum = 0.0;
+      if (int_dosage) {
+        uint64_t ia = 0, iv = 0;
+        size_t i = 0;
+        if (gr.contig) {
+          const unsigned char* c = col + gr.row0;
+          while (i < ni) {
+            const size_t end = std::min(ni, i + static_cast<size_t>(127));
+            uint32_t acc = 0;
+            for (; i < end; i++) acc += lut_int[c[i]];
+            ia += (acc & 0xFFu);
+            iv += (acc >> 8);
+          }
+        } else {
+          const size_t* rp = gr.idx.data();
+          while (i < ni) {
+            const size_t end = std::min(ni, i + static_cast<size_t>(127));
+            uint32_t acc = 0;
+            for (; i < end; i++) acc += lut_int[col[rp[i]]];
+            ia += (acc & 0xFFu);
+            iv += (acc >> 8);
+          }
+        }
+        a_sum = static_cast<double>(ia);
+        v_sum = static_cast<double>(iv);
+      } else {
+        if (gr.contig) {
+          const unsigned char* c = col + gr.row0;
+          for (size_t i = 0; i < ni; i++) {
+            unsigned char b = c[i];
+            a_sum += lut_dbl[b];
+            v_sum += 2.0 * lut_ok[b];
+          }
+        } else {
+          const size_t* rp = gr.idx.data();
+          for (size_t i = 0; i < ni; i++) {
+            unsigned char b = col[rp[i]];
+            a_sum += lut_dbl[b];
+            v_sum += 2.0 * lut_ok[b];
+          }
+        }
+      }
+      const size_t off = static_cast<size_t>(g) * nl + j;
+      alt_p[off] = a_sum;
+      val_p[off] = v_sum;
+    }
+  }
+
+  return List::create(_["n_alt"] = n_alt, _["n_valid"] = n_valid);
+}
+
+//' Find contiguous chromosomes whose genetic_dist is constant (internal)
+//'
+//' Assumes chromosomes are contiguous and `gpos` is non-decreasing within each
+//' chromosome (already verified by `.check_loci_order()`).
+//'
+//' @param chrom character, factor, or integer vector of chromosomes
+//' @param gpos numeric vector of genetic positions (no NAs)
+//' @returns character vector of chromosome names that have >1 locus and equal
+//'   first and last genetic position
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+CharacterVector ehh_flat_chroms_cpp(SEXP chrom, NumericVector gpos) {
+  const R_xlen_t n = gpos.size();
+  if (n <= 1) return CharacterVector(0);
+  const double* gp = gpos.begin();
+  std::vector<R_xlen_t> flat_starts;
+  if (TYPEOF(chrom) == STRSXP) {
+    R_xlen_t start = 0;
+    SEXP cur = STRING_ELT(chrom, 0);
+    for (R_xlen_t i = 1; i < n; i++) {
+      SEXP s = STRING_ELT(chrom, i);
+      if (s != cur) {
+        if (i - 1 > start && gp[i - 1] == gp[start]) flat_starts.push_back(start);
+        start = i;
+        cur = s;
+      }
+    }
+    if (n - 1 > start && gp[n - 1] == gp[start]) flat_starts.push_back(start);
+    CharacterVector out(flat_starts.size());
+    for (size_t k = 0; k < flat_starts.size(); k++) {
+      SET_STRING_ELT(out, k, STRING_ELT(chrom, flat_starts[k]));
+    }
+    return out;
+  } else if (TYPEOF(chrom) == INTSXP) {
+    const int* cp = INTEGER(chrom);
+    R_xlen_t start = 0;
+    int cur = cp[0];
+    for (R_xlen_t i = 1; i < n; i++) {
+      if (cp[i] != cur) {
+        if (i - 1 > start && gp[i - 1] == gp[start]) flat_starts.push_back(start);
+        start = i;
+        cur = cp[i];
+      }
+    }
+    if (n - 1 > start && gp[n - 1] == gp[start]) flat_starts.push_back(start);
+    if (flat_starts.empty()) return CharacterVector(0);
+    SEXP lvls = Rf_getAttrib(chrom, R_LevelsSymbol);
+    CharacterVector out(flat_starts.size());
+    if (!Rf_isNull(lvls) && TYPEOF(lvls) == STRSXP) {
+      for (size_t k = 0; k < flat_starts.size(); k++) {
+        int code = cp[flat_starts[k]];
+        SET_STRING_ELT(out, k,
+          (code == NA_INTEGER) ? NA_STRING : STRING_ELT(lvls, code - 1));
+      }
+    } else {
+      for (size_t k = 0; k < flat_starts.size(); k++) {
+        int code = cp[flat_starts[k]];
+        if (code == NA_INTEGER) {
+          SET_STRING_ELT(out, k, NA_STRING);
+        } else {
+          out[k] = std::to_string(code);
+        }
+      }
+    }
+    return out;
+  }
+  stop("ehh_flat_chroms_cpp: unsupported chromosome vector type");
 }

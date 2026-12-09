@@ -127,7 +127,7 @@ int combine_status(int st_down, int st_up, bool values_ok) {
 /******************************************************************************/
 
 int n_integrals(Statistic s, bool phased) {
-  return values_per_direction(scan_params(s, phased, ScanOptions()));
+  return is_xp(s) ? 2 : (s == Statistic::IHH12 ? 1 : (phased ? 2 : 4));
 }
 
 int n_value_columns(Statistic s, bool phased) {
