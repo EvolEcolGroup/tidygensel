@@ -61,7 +61,8 @@ SKIP_IDLE_WAIT=${SKIP_IDLE_WAIT:-0}
 SETUP_ONLY=${SETUP_ONLY:-0}
 # the datasets of the speed summaries: whole chromosomes and samples of at
 # least 100,000 haplotypes, small to large
-HEADLINE=${HEADLINE:-"chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral"}
+# (set but empty: no headline datasets, e.g. for retime3)
+HEADLINE=${HEADLINE-"chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral"}
 RUN_WORKFLOWS=${RUN_WORKFLOWS:-1}
 THREADS=${THREADS:-"1 8"}
 # more repeats of gensel and tidygensel at 8 threads, whose times vary more
@@ -69,7 +70,7 @@ THREADS=${THREADS:-"1 8"}
 # REPS_selscan3 (2)
 REPS_T8=${REPS_T8:-5}
 # the datasets also timed at 4 threads (gensel and tidygensel)
-EXTRA_T4=${EXTRA_T4:-scale_500k}
+EXTRA_T4=${EXTRA_T4-scale_500k}
 RUN_SELSCAN=${RUN_SELSCAN:-1}
 # rehh and hapbin at 8 threads on the windows of the all-tools comparison
 # (SMALL_DATASETS of config.sh); their December 1-thread runs stand
