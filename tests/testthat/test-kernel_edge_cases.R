@@ -603,3 +603,41 @@ test_that("a missing genotype is reported by every kind of sweep", {
     }
   }
 })
+
+test_that("the PBWT update gives the same results from packed alleles", {
+  # With very many haplotypes (ScanParams::pack_min, 32,768 by default) the
+  # update of phased data reads the alleles from one bit each instead of
+  # one byte. pack_min = 0 takes that path with any number of haplotypes:
+  # every phased statistic then gives the same values and statuses as with
+  # the bytes (pack_min above the number of haplotypes), on one thread and
+  # in chunks. 150 haplotypes: more than two 64-bit words, the last partial
+  n_loci <- 120
+  H <- sim_haplotypes(150, n_loci, seed = 201)
+  loci <- sim_loci(n_loci, seed = 202)
+  x <- edge_gt(H, loci)
+  fbm <- .get_fbm(x)
+  tasks <- list(list(
+    rows = 1:75, pop = rep(0:1, length.out = 75), cols = seq_len(n_loci),
+    pos = as.numeric(loci$position), gpos = loci$genetic_dist,
+    is_core = rep(TRUE, n_loci)
+  ))
+  configs <- list(
+    list(stat = 0L, xp = FALSE), list(stat = 1L, xp = FALSE),
+    list(stat = 2L, xp = FALSE), list(stat = 0L, xp = TRUE)
+  )
+  for (config in configs) {
+    for (n_cores in c(1L, 4L)) {
+      run <- function(pack_min) {
+        params <- c(config, list(
+          phased = TRUE, cutoff = 0.05, max_extend = 1e6, gap_scale = 20000,
+          max_gap = 2e5, trunc_ok = TRUE, alt = FALSE, maf = 0.05,
+          min_chunk = 10L, pack_min = pack_min
+        ))
+        ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm), params,
+          n_cores = n_cores
+        )
+      }
+      expect_identical(run(0L), run(1000L))
+    }
+  }
+})

@@ -182,6 +182,10 @@ ehh::ScanParams kernel_params(List params) {
     p.maf = o.maf;
     p.min_chunk = o.min_chunk;
   }
+  // (optional, for the tests: see ehh::ScanParams)
+  if (params.containsElementNamed("pack_min")) {
+    p.pack_min = std::max(0, as<int>(params["pack_min"]));
+  }
   return p;
 }
 

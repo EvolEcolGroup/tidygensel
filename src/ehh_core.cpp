@@ -361,7 +361,28 @@ bool build_block_curve(const int* EHH_RESTRICT d, int m, int q, int cap,
   int n = 0;
   // Branch-free selection of edges with offset t = q + 1 - d[k] <= cap
   // (equivalently d[k] >= q + 1 - cap).
-  for (int k = 1; k < m; k++) {
+  int k = 1;
+#if defined(__SSE2__)
+  // Most edges are beyond the cap (with very many haplotypes, nearly all):
+  // four are tested at a time, and only the groups with an edge to keep go
+  // through the selection (d_min >= 1, as cap <= q).
+  {
+    const __m128i v_thresh = _mm_set1_epi32(d_min - 1);
+    for (; k + 3 < m; k += 4) {
+      __m128i vd = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d + k));
+      int mask = _mm_movemask_ps(
+        _mm_castsi128_ps(_mm_cmpgt_epi32(vd, v_thresh)));
+      if (mask) {
+        for (int j = 0; j < 4; j++) {
+          ek[n + 1] = k + j;
+          et[n + 1] = q1 - d[k + j];
+          n += (mask >> j) & 1;
+        }
+      }
+    }
+  }
+#endif
+  for (; k < m; k++) {
     int dk = d[k];
     ek[n + 1] = k;
     et[n + 1] = q1 - dk;
@@ -965,7 +986,11 @@ struct Pbwt {
   // al_cnt[0..K-1] already computed during decoding
   void update(int k, const std::vector<unsigned char>& x, const int al_cnt[3]) {
     if (K == 2) {
-      update_2(k, x.data(), al_cnt);
+      if (M >= pack_min) {
+        update_2_packed(k, x.data(), al_cnt);
+      } else {
+        update_2(k, x.data(), al_cnt);
+      }
     } else {
       update_3(k, x.data(), al_cnt);
     }
@@ -1000,6 +1025,80 @@ struct Pbwt {
       p0 = std::max(p0, dv);
       p1 = std::max(p1, dv);
       if (x[h]) {
+        *at1++ = h;
+        *dt1++ = p1;
+        p1 = 0;
+      } else {
+        *at0++ = h;
+        *dt0++ = p0;
+        p0 = 0;
+      }
+    }
+    a.swap(a_tmp);
+    d.swap(d_tmp);
+  }
+
+  // update_2() for very many haplotypes. The update reads the allele of
+  // each haplotype in the sorted order, i.e. at random: once the alleles
+  // (one byte each) no longer fit in the first level cache beside the
+  // order and the divergences that stream through it, most of these reads
+  // miss it. The alleles are therefore first packed into one bit each.
+  // The result is the same as that of update_2().
+  int pack_min = 1 << 15;      // ScanParams::pack_min
+  std::vector<uint64_t> xbits; // scratch space of update_2_packed()
+
+  void update_2_packed(int k, const unsigned char* EHH_RESTRICT x,
+                       const int al_cnt[3]) {
+    const int m = M;
+    cnt[0] = al_cnt[0];
+    cnt[1] = al_cnt[1];
+    cnt[2] = 0;
+    if (cnt[0] == m || cnt[1] == m) {
+      if (m > 0) d[0] = k + 1;
+      return;
+    }
+    const size_t n_words = (static_cast<size_t>(m) + 63) / 64;
+    if (xbits.size() < n_words) xbits.resize(n_words);
+    uint64_t* EHH_RESTRICT xb = xbits.data();
+    {
+      int i = 0;
+      size_t w = 0;
+#if defined(__SSE2__)
+      for (; i + 64 <= m; i += 64, w++) {
+        uint64_t bits = 0;
+        for (int j = 0; j < 4; j++) {
+          __m128i v = _mm_loadu_si128(
+            reinterpret_cast<const __m128i*>(x + i + 16 * j));
+          // the alleles are 0 or 1: bit 0 of each byte, moved to its top
+          uint64_t mk = static_cast<uint64_t>(
+            _mm_movemask_epi8(_mm_slli_epi16(v, 7)));
+          bits |= mk << (16 * j);
+        }
+        xb[w] = bits;
+      }
+#endif
+      for (; i < m; i += 64, w++) {
+        uint64_t bits = 0;
+        const int end = std::min(m, i + 64);
+        for (int j = i; j < end; j++) {
+          bits |= static_cast<uint64_t>(x[j] & 1) << (j - i);
+        }
+        xb[w] = bits;
+      }
+    }
+    int* EHH_RESTRICT at0 = a_tmp.data();
+    int* EHH_RESTRICT dt0 = d_tmp.data();
+    int* EHH_RESTRICT at1 = at0 + cnt[0];
+    int* EHH_RESTRICT dt1 = dt0 + cnt[0];
+    const int* EHH_RESTRICT ap = a.data();
+    const int* EHH_RESTRICT dp = d.data();
+    int p0 = k + 1, p1 = k + 1;
+    for (int i = 0; i < m; i++) {
+      int h = ap[i];
+      int dv = dp[i];
+      p0 = std::max(p0, dv);
+      p1 = std::max(p1, dv);
+      if ((xb[static_cast<unsigned>(h) >> 6] >> (h & 63)) & 1) {
         *at1++ = h;
         *dt1++ = p1;
         p1 = 0;
@@ -2178,6 +2277,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
             auto run_chunk = [&](int r_begin, int r_end) {
               int r_warm = warm_start(r_begin);
               Pbwt pb_chunk(M, K, r_warm);
+              pb_chunk.pack_min = p.pack_min;
               int e = 0;
               if (r_warm < r_begin && M > 0) {
                 const RowAccess ra(tp->rows);
@@ -2209,6 +2309,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
               {
                 try {
                   Pbwt pb_chunk(M, K, r_warm);
+                  pb_chunk.pack_min = p.pack_min;
                   int e = 0;
                   if (r_warm < r_begin && M > 0) {
                     const RowAccess ra(tp->rows);
@@ -2242,6 +2343,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
             // Fallback when max_extend is unbounded or larger than the
             // chromosome: exact serial PBWT pre-pass.
             Pbwt pb(M, K);
+            pb.pack_min = p.pack_min;
             const RowAccess ra(tp->rows);
             std::vector<unsigned char> x(M);
             int al_cnt[3];
@@ -2272,6 +2374,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
                 // enclosing task, it would be firstprivate by default)
                 try {
                   Pbwt pb_chunk(M, K, std::move(*st));
+                  pb_chunk.pack_min = p.pack_min;
                   st.reset();
                   int e = 0;
                   run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin,
