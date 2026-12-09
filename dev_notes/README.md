@@ -13,4 +13,5 @@ package (`.Rbuildignore`), nor of its website.
 | `implementation.md` | How the PBWT, the pair counting, selscan's rules, XP, unphased data and iHH12 are implemented, and how genotypes are read from the backing file. |
 | `standalone_review_2026-11.md` | The review, optimisation and fixes of the `standalone` branch on 3 and 4 November 2026 (formerly `dev/handover.md`). |
 | `paper_review_2026-12.md` | Review of `paper/tidygensel_mbe.qmd` and `paper/R/fig_schematic.R` (maths, complexity, code consistency, Figure 1, and MBE edits) to apply once benchmarks finish. |
+| `speed_2026-12.md` | The speed review of 9 December 2026: tidygensel's scan path (#12, #16), gensel's VCF reader (gensel#5, libdeflate 1.27 bundled) and tidypopgen's VCF reader, with the desktop timings and the scripts behind them (`speed_2026-12/`). |
 | `memcheck_2026-12.md` | ASan, UBSan and valgrind runs of tidygensel and gensel (all clean), and the cause of their last-digit differences: R's double-rounded number parsing, fixed by `gt_add_genetic_dist()` here and in tidypopgen's `gen_tibble()` (tidypopgen#280). |

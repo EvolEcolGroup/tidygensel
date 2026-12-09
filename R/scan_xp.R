@@ -163,38 +163,31 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   .check_loci_order(.x, genetic_dist = stat == "xpehh" && map == "genetic")
   gpos <- if (stat == "xpehh") .map_positions(loci, map) else loci$position
 
-  counts <- .allele_counts(.x, n_cores, rows_list = rows_list, fbm = fbm,
-                           loci = loci)
-  n_alt <- counts$n_alt
-  n_valid <- counts$n_valid
-  rm(counts)
-  freq <- list(n_alt[, 1] / n_valid[, 1], n_alt[, 2] / n_valid[, 2])
   # as in selscan v3.1.0, the loci that segregate in the pooled sample build
   # haplotypes and are the cores (monomorphic loci split no haplotypes, but
   # would count in XP-nSL's distance and change the gap scaling):
-  # ehh::locus_role(), in src/ehh_results.cpp
-  role <- ehh_loci_cpp(stat, n_alt, n_valid,
-    cols = 1:2, maf = 0,
-    keep_low_freq = FALSE
-  )
-  retained <- role$retained
-  is_core <- role$is_core
-  n_missing <- 2 * sum(lengths(rows_list)) - (n_valid[, 1] + n_valid[, 2])
-  if (any(n_missing > 0)) {
-    stop(sum(n_missing > 0), " loci have missing ",
+  # ehh::locus_role(), in src/ehh_results.cpp; with the frequency of the
+  # alternate allele in each population and the number of loci with missing
+  # genotypes, from one pass over the genotypes (in C++: R vectors of one
+  # value per locus made the scans of large data sets spend much time in
+  # garbage collection)
+  set <- ehh_scan_loci_cpp(fbm, rows_list, loci$big_index, loci$chromosome,
+    stat,
+    maf = 0, keep_low_freq = FALSE, n_cores = n_cores
+  )[[1]]
+  freq <- set$freq
+  if (set$n_missing > 0) {
+    stop(set$n_missing, " loci have missing ",
       "genotypes; EHH-based statistics require complete data (remove loci ",
       "with missing data, e.g. with ",
       "select_loci_if(loci_missingness(genotypes) == 0), or impute them)",
       call. = FALSE
     )
   }
-  rm(n_alt, n_valid, role, n_missing)
   rows <- c(rows_list[[1]], rows_list[[2]])
   pop <- rep(c(0L, 1L), lengths(rows_list))
-  tasks <- .chromosome_tasks(loci, retained,
-    is_core = is_core, gpos = gpos,
-    rows = rows, pop = pop
-  )
+  tasks <- .chromosome_tasks(loci, set, rows = rows, pop = pop)
+  rm(set)
   # (XP statistics have no maf: ehh::scan_params())
   params <- list(
     stat = stat, phased = phased,
@@ -204,7 +197,7 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   )
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
-    n_cores = n_cores
+    n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
   )
   task_loci <- lapply(tasks, `[[`, "loci_index")
   rm(tasks)

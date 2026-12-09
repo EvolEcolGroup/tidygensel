@@ -90,7 +90,7 @@
     return(as.numeric(loci$position) / 1e6)
   }
   gpos <- as.numeric(loci$genetic_dist)
-  if (any(is.na(gpos))) {
+  if (anyNA(gpos)) {
     stop("`genetic_dist` contains NAs; use `map = \"physical\"` to use ",
       "physical distances instead",
       call. = FALSE
@@ -190,51 +190,39 @@
   )
 }
 
-# split the retained loci by chromosome into tasks for the C++ code
-.chromosome_tasks <- function(loci, retained, is_core, gpos, rows, pop = NULL) {
-  idx <- which(retained)
-  n_idx <- length(idx)
-  if (n_idx == 0L) {
+# the tasks for the C++ code (one per chromosome) of a set of the loci of a
+# scan (an element of the value of ehh_scan_loci_cpp(): the indices of the
+# retained loci of each chromosome, in `loci`, and whether each is a core),
+# with the FBM rows of the individuals (and, for XP statistics, their
+# populations). The FBM columns and the positions of the loci of each task
+# are taken by ehh_scan_cpp() from the vectors of all the loci
+# (.scan_loci()), rather than copied for each task (vectors of one value
+# per locus made the scans of large data sets spend much time in garbage
+# collection)
+.chromosome_tasks <- function(loci, set, rows, pop = NULL) {
+  out <- set$tasks
+  if (length(out) == 0L) {
     return(list())
   }
-  # chromosomes are contiguous (checked by .check_loci_order()), so the
-  # retained indices stay grouped in contiguous runs per chromosome
-  ch <- loci$chromosome[idx]
-  chg <- if (n_idx > 1L) which(ch[-1L] != ch[-n_idx]) else integer(0)
-  starts <- c(1L, chg + 1L)
-  ends <- c(chg, n_idx)
   rows_int <- as.integer(rows)
   pop_int <- if (is.null(pop)) integer(0) else as.integer(pop)
-  big_idx <- loci$big_index
-  pos_all <- loci$position
-  out <- vector("list", length(starts))
-  names(out) <- as.character(ch[starts])
-  for (k in seq_along(starts)) {
-    i <- idx[starts[k]:ends[k]]
+  names(out) <- as.character(loci$chromosome[set$first])
+  for (k in seq_along(out)) {
     out[[k]] <- list(
-      loci_index = i,
+      loci_index = out[[k]]$loci_index,
       rows = rows_int,
       pop = pop_int,
-      cols = as.integer(big_idx[i]),
-      pos = as.numeric(pos_all[i]),
-      gpos = as.numeric(gpos[i]),
-      is_core = as.logical(is_core[i])
+      is_core = out[[k]]$is_core
     )
   }
   out
 }
 
-# counts of alternate and valid (non-missing) alleles at each locus for each
-# group, directly from the FBM (matrices with one row per locus and one column
-# per group, in the order of `rows_list`)
-.allele_counts <- function(.x, n_cores, rows_list = NULL, fbm = NULL,
-                           loci = NULL) {
-  if (is.null(fbm)) fbm <- .get_fbm(.x)
-  if (is.null(loci)) loci <- tidypopgen::show_loci(.x)
-  if (is.null(rows_list)) rows_list <- .group_rows(.x)
-  ehh_allele_counts_cpp(
-    fbm, rows_list, as.integer(loci$big_index), as.integer(n_cores)
-  )
+# the FBM columns and the positions (physical, and those used for the
+# distances: `gpos`) of all the loci, from which ehh_scan_cpp() takes those
+# of the loci of each task (see .chromosome_tasks())
+.scan_loci <- function(loci, gpos) {
+  list(cols = loci$big_index, pos = loci$position, gpos = gpos)
 }
 
 # Bind the output tibbles of the groups of a scan into one tibble with a
