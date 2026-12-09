@@ -26,6 +26,9 @@
 #   TG_REF=<tidygensel commit> GENSEL_REF=<gensel commit> \
 #     TP_REF=<tidypopgen commit> \
 #     bash ~/git/tidygensel_retime/dev_notes/benchmark/run_retime.sh
+# SETUP_ONLY=1 installs the packages, builds gensel, records the versions and
+# stops (nothing timed, nothing pushed): to smoke-test the scripts with the
+# builds of the run before it starts. A later run without it skips the set-up.
 # TP_REF is fetched in TP_REPO (a checkout of tidypopgen on manica01) and
 # GENSEL_REF in the gensel clone of 01b_build_tools.sh, which also fetches
 # gensel's submodules (tidygensel core, libdeflate).
@@ -46,6 +49,7 @@ ISSUE=${ISSUE:-dramanica/claude_jobs/issues/6}
 IDLE_LOAD=${IDLE_LOAD:-1.0}
 NO_START_AFTER=${NO_START_AFTER:-2099-01-01 00:00}
 SKIP_IDLE_WAIT=${SKIP_IDLE_WAIT:-0}
+SETUP_ONLY=${SETUP_ONLY:-0}
 # the datasets of the speed summaries: whole chromosomes and samples of at
 # least 100,000 haplotypes, small to large
 HEADLINE=${HEADLINE:-"chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral"}
@@ -198,6 +202,11 @@ say "run started on $(hostname): scripts $(git -C "$REPO" rev-parse --short HEAD
 phase install_packages install_packages
 phase build_gensel bash "$BENCH/01b_build_tools.sh" gensel
 versions
+if [ "$SETUP_ONLY" = 1 ]; then
+  trap - EXIT
+  say "set-up only: packages in $RLIB, gensel at $GENSEL; nothing timed"
+  exit 0
+fi
 
 if [ "$SKIP_IDLE_WAIT" != 1 ]; then
   say "waiting for machine idle (5-min load < $IDLE_LOAD)"
