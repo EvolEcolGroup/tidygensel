@@ -104,7 +104,9 @@ ehh_kernel_params_cpp <- function(params) {
 #' @param BM the FBM.code256 (an environment)
 #' @param tasks a list of tasks, each a list with elements rows (1-based FBM
 #'   rows), pop (0/1 population of each row, for XP statistics), cols
-#'   (1-based FBM columns), pos, gpos and is_core
+#'   (1-based FBM columns), pos, gpos and is_core; or, with `loci`,
+#'   loci_index (1-based indices of the loci of the task in `loci`)
+#'   instead of cols, pos and gpos
 #' @param lut_phased integer matrix 256 x 2 of haplotype alleles per byte
 #' @param lut_unphased integer vector of 256 dosages per byte
 #' @param params a list of parameters: stat, phased, cutoff, max_extend,
@@ -117,12 +119,18 @@ ehh_kernel_params_cpp <- function(params) {
 #'   the kernel's own checks (test-kernel_contract.R). See
 #'   ehh_kernel_params_cpp()
 #' @param n_cores number of threads
+#' @param loci NULL, or a list of the vectors cols, pos and gpos of all the
+#'   loci (integer or double), from which the values of the loci of each
+#'   task (loci_index) are taken: the scans pass the columns of the loci
+#'   table (.scan_loci()), rather than copies of them for each task (R
+#'   vectors of one value per locus that made the scans of large data sets
+#'   spend much time in garbage collection)
 #' @returns a list (one element per task) of lists with elements values
 #'   (matrix) and status (matrix, downstream and upstream)
 #' @keywords internal
 #' @noRd
-ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores) {
-    .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores)
+ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci = NULL) {
+    .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores, loci)
 }
 
 #' Count alternate and valid alleles per locus and group (internal)
@@ -154,6 +162,28 @@ ehh_allele_counts_cpp <- function(BM, rows_list, cols, n_cores) {
 #' @noRd
 ehh_flat_chroms_cpp <- function(chrom, gpos) {
     .Call(`_tidygensel_ehh_flat_chroms_cpp`, chrom, gpos)
+}
+
+#' Tasks of the retained loci, one per chromosome (internal)
+#'
+#' The C++ part of .chromosome_tasks(): the indices of the retained loci,
+#' split into the runs of loci of the same chromosome (chromosomes are
+#' contiguous, as checked by .check_loci_order()), with whether each is a
+#' core, without the R vectors of one value per locus that the same work
+#' in R allocated (which made the scans of large data sets spend much time
+#' in garbage collection).
+#'
+#' @param chrom character, factor or integer vector of the chromosome of
+#'   each locus
+#' @param retained,is_core logical vectors, one value per locus
+#' @returns a list with one element per chromosome with retained loci, each
+#'   a list of loci_index (1-based indices of its retained loci) and
+#'   is_core (whether each is a core), and the 1-based index of the first
+#'   retained locus of each chromosome (first, an integer vector)
+#' @keywords internal
+#' @noRd
+ehh_task_loci_cpp <- function(chrom, retained, is_core) {
+    .Call(`_tidygensel_ehh_task_loci_cpp`, chrom, retained, is_core)
 }
 
 parse_genetic_map_cpp <- function(bytes, file) {

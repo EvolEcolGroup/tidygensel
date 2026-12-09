@@ -13,8 +13,10 @@
 #include <Rcpp.h>
 #include <bigstatsr/BMAcc.h>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 #ifdef _OPENMP
@@ -101,6 +103,39 @@ inline void count_contig(const unsigned char* c, size_t n, const ValueSet& vs,
   }
 }
 
+// An integer or double vector of one value per locus (the columns of the
+// loci table), read without the copy that a conversion to the other type
+// would allocate in R
+struct NumVec {
+  const int* pi = nullptr;
+  const double* pd = nullptr;
+  R_xlen_t n = 0;
+  NumVec() {}
+  NumVec(SEXP x, const char* name) {
+    if (TYPEOF(x) == INTSXP) {
+      pi = INTEGER(x);
+    } else if (TYPEOF(x) == REALSXP) {
+      pd = REAL(x);
+    } else {
+      stop("`loci$%s` should be an integer or double vector", name);
+    }
+    n = XLENGTH(x);
+  }
+  // as as.numeric(): NA_integer_ becomes NA_real_
+  double as_double(R_xlen_t i) const {
+    if (pi) return (pi[i] == NA_INTEGER) ? NA_REAL : static_cast<double>(pi[i]);
+    return pd[i];
+  }
+  // as as.integer() (truncation; NA if not finite or out of range)
+  int as_int(R_xlen_t i) const {
+    if (pi) return pi[i];
+    const double v = pd[i];
+    if (!(v > -2147483649.0 && v < 2147483648.0)) return NA_INTEGER;
+    const int k = static_cast<int>(v);
+    return (k == NA_INTEGER) ? NA_INTEGER : k;
+  }
+};
+
 // The kernel's parameters from the list of parameters of ehh_scan_cpp():
 // with stat the name of a statistic (ehh::statistic_name(), as the scans
 // do), those of ehh::scan_params(), which applies the fixed settings of the
@@ -172,7 +207,9 @@ List ehh_kernel_params_cpp(List params) {
 //' @param BM the FBM.code256 (an environment)
 //' @param tasks a list of tasks, each a list with elements rows (1-based FBM
 //'   rows), pop (0/1 population of each row, for XP statistics), cols
-//'   (1-based FBM columns), pos, gpos and is_core
+//'   (1-based FBM columns), pos, gpos and is_core; or, with `loci`,
+//'   loci_index (1-based indices of the loci of the task in `loci`)
+//'   instead of cols, pos and gpos
 //' @param lut_phased integer matrix 256 x 2 of haplotype alleles per byte
 //' @param lut_unphased integer vector of 256 dosages per byte
 //' @param params a list of parameters: stat, phased, cutoff, max_extend,
@@ -185,13 +222,20 @@ List ehh_kernel_params_cpp(List params) {
 //'   the kernel's own checks (test-kernel_contract.R). See
 //'   ehh_kernel_params_cpp()
 //' @param n_cores number of threads
+//' @param loci NULL, or a list of the vectors cols, pos and gpos of all the
+//'   loci (integer or double), from which the values of the loci of each
+//'   task (loci_index) are taken: the scans pass the columns of the loci
+//'   table (.scan_loci()), rather than copies of them for each task (R
+//'   vectors of one value per locus that made the scans of large data sets
+//'   spend much time in garbage collection)
 //' @returns a list (one element per task) of lists with elements values
 //'   (matrix) and status (matrix, downstream and upstream)
 //' @keywords internal
 //' @noRd
 // [[Rcpp::export]]
 List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
-                  IntegerVector lut_unphased, List params, int n_cores) {
+                  IntegerVector lut_unphased, List params, int n_cores,
+                  SEXP loci = R_NilValue) {
   XPtr<FBM> xpBM = BM["address"];
   ehh::GenotypeMatrix gm;
   gm.base = static_cast<const unsigned char*>(xpBM->matrix());
@@ -215,14 +259,22 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
   int n_val = ehh::values_per_direction(p);
   std::vector<ehh::ScanTask> tk(n_tasks);
   List res(n_tasks);
+  // the columns and positions of all the loci (with `loci`)
+  const bool by_index = !Rf_isNull(loci);
+  NumVec loci_cols, loci_pos, loci_gpos;
+  if (by_index) {
+    List lv(loci);
+    loci_cols = NumVec(lv["cols"], "cols");
+    loci_pos = NumVec(lv["pos"], "pos");
+    loci_gpos = NumVec(lv["gpos"], "gpos");
+    if (loci_pos.n != loci_cols.n || loci_gpos.n != loci_cols.n) {
+      stop("`loci` should have vectors of the same length");
+    }
+  }
   for (int i = 0; i < n_tasks; i++) {
     List ti = tasks[i];
     IntegerVector rows = ti["rows"];
-    IntegerVector cols = ti["cols"];
-    NumericVector pos = ti["pos"];
-    NumericVector gpos = ti["gpos"];
     LogicalVector is_core = ti["is_core"];
-    int n = cols.size();
     ehh::ScanTask& t = tk[i];
     t.rows.resize(rows.size());
     for (int j = 0; j < rows.size(); j++) {
@@ -234,15 +286,41 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
       IntegerVector pop = ti["pop"];
       t.pop.assign(pop.begin(), pop.end());
     }
-    t.cols.resize(n);
-    for (int j = 0; j < n; j++) {
-      if (cols[j] == NA_INTEGER || cols[j] < 1) {
-        stop("column index out of bounds");
+    int n;
+    if (by_index) {
+      // the values of the loci of the task (as as.integer() and
+      // as.numeric() of their subsets did in R)
+      IntegerVector li = ti["loci_index"];
+      n = li.size();
+      t.cols.resize(n);
+      t.pos.resize(n);
+      t.gpos.resize(n);
+      for (int j = 0; j < n; j++) {
+        if (li[j] == NA_INTEGER || li[j] < 1 || li[j] > loci_cols.n) {
+          stop("locus index out of bounds");
+        }
+        const R_xlen_t l = li[j] - 1;
+        int c = loci_cols.as_int(l);
+        if (c == NA_INTEGER || c < 1) stop("column index out of bounds");
+        t.cols[j] = static_cast<size_t>(c) - 1;
+        t.pos[j] = loci_pos.as_double(l);
+        t.gpos[j] = loci_gpos.as_double(l);
       }
-      t.cols[j] = static_cast<size_t>(cols[j]) - 1;
+    } else {
+      IntegerVector cols = ti["cols"];
+      NumericVector pos = ti["pos"];
+      NumericVector gpos = ti["gpos"];
+      n = cols.size();
+      t.cols.resize(n);
+      for (int j = 0; j < n; j++) {
+        if (cols[j] == NA_INTEGER || cols[j] < 1) {
+          stop("column index out of bounds");
+        }
+        t.cols[j] = static_cast<size_t>(cols[j]) - 1;
+      }
+      t.pos.assign(pos.begin(), pos.end());
+      t.gpos.assign(gpos.begin(), gpos.end());
     }
-    t.pos.assign(pos.begin(), pos.end());
-    t.gpos.assign(gpos.begin(), gpos.end());
     t.is_core.assign(is_core.begin(), is_core.end());
     NumericMatrix vals(n, 2 * n_val);
     std::fill(vals.begin(), vals.end(), NA_REAL);
@@ -514,4 +592,80 @@ CharacterVector ehh_flat_chroms_cpp(SEXP chrom, NumericVector gpos) {
     return out;
   }
   stop("ehh_flat_chroms_cpp: unsupported chromosome vector type");
+}
+
+//' Tasks of the retained loci, one per chromosome (internal)
+//'
+//' The C++ part of .chromosome_tasks(): the indices of the retained loci,
+//' split into the runs of loci of the same chromosome (chromosomes are
+//' contiguous, as checked by .check_loci_order()), with whether each is a
+//' core, without the R vectors of one value per locus that the same work
+//' in R allocated (which made the scans of large data sets spend much time
+//' in garbage collection).
+//'
+//' @param chrom character, factor or integer vector of the chromosome of
+//'   each locus
+//' @param retained,is_core logical vectors, one value per locus
+//' @returns a list with one element per chromosome with retained loci, each
+//'   a list of loci_index (1-based indices of its retained loci) and
+//'   is_core (whether each is a core), and the 1-based index of the first
+//'   retained locus of each chromosome (first, an integer vector)
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+List ehh_task_loci_cpp(SEXP chrom, LogicalVector retained,
+                       LogicalVector is_core) {
+  const R_xlen_t n = retained.size();
+  if (Rf_xlength(chrom) != n || is_core.size() != n) {
+    stop("ehh_task_loci_cpp: inconsistent arguments");
+  }
+  if (n > INT_MAX) stop("ehh_task_loci_cpp: too many loci");
+  // whether loci i and j are on the same chromosome, as R's != compared the
+  // subsets of a character, factor or integer vector (a comparison with NA
+  // is NA, which is not a change of chromosome)
+  const int type = TYPEOF(chrom);
+  if (type != STRSXP && type != INTSXP) {
+    stop("ehh_task_loci_cpp: unsupported chromosome vector type");
+  }
+  auto same = [&](R_xlen_t i, R_xlen_t j) -> bool {
+    if (type == STRSXP) {
+      SEXP a = STRING_ELT(chrom, i), b = STRING_ELT(chrom, j);
+      return a == NA_STRING || b == NA_STRING || a == b ||
+        std::strcmp(CHAR(a), CHAR(b)) == 0;
+    }
+    const int a = INTEGER(chrom)[i], b = INTEGER(chrom)[j];
+    return a == NA_INTEGER || b == NA_INTEGER || a == b;
+  };
+  const int* rp = LOGICAL(retained);
+  const int* cp = LOGICAL(is_core);
+  // the runs of retained loci on the same chromosome
+  std::vector<R_xlen_t> first, len;
+  R_xlen_t prev = -1;
+  for (R_xlen_t i = 0; i < n; i++) {
+    if (rp[i] != TRUE) continue;
+    if (prev < 0 || !same(prev, i)) {
+      first.push_back(i);
+      len.push_back(0);
+    }
+    len.back()++;
+    prev = i;
+  }
+  const R_xlen_t n_runs = static_cast<R_xlen_t>(first.size());
+  List out(n_runs);
+  IntegerVector first_locus(n_runs);
+  R_xlen_t i = 0;
+  for (R_xlen_t k = 0; k < n_runs; k++) {
+    IntegerVector li(len[k]);
+    LogicalVector ic(len[k]);
+    R_xlen_t m = 0;
+    for (i = first[k]; m < len[k]; i++) {
+      if (rp[i] != TRUE) continue;
+      li[m] = static_cast<int>(i) + 1;
+      ic[m] = cp[i];
+      m++;
+    }
+    first_locus[k] = static_cast<int>(first[k]) + 1;
+    out[k] = List::create(_["loci_index"] = li, _["is_core"] = ic);
+  }
+  return List::create(_["tasks"] = out, _["first"] = first_locus);
 }

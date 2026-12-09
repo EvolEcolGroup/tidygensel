@@ -228,7 +228,7 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
         call. = FALSE
       )
     }
-    grp_tasks <- .chromosome_tasks(loci, retained, role$is_core, gpos,
+    grp_tasks <- .chromosome_tasks(loci, retained, role$is_core,
       rows = rows_list[[k]]
     )
     tasks <- c(tasks, grp_tasks)
@@ -240,7 +240,7 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
 
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
-    n_cores = n_cores
+    n_cores = n_cores, loci = .scan_loci(loci, gpos)
   )
   # (only the loci of the tasks are needed from now on)
   task_loci <- lapply(tasks, `[[`, "loci_index")

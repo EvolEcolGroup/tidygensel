@@ -82,8 +82,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // ehh_scan_cpp
-List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased, IntegerVector lut_unphased, List params, int n_cores);
-RcppExport SEXP _tidygensel_ehh_scan_cpp(SEXP BMSEXP, SEXP tasksSEXP, SEXP lut_phasedSEXP, SEXP lut_unphasedSEXP, SEXP paramsSEXP, SEXP n_coresSEXP) {
+List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased, IntegerVector lut_unphased, List params, int n_cores, SEXP loci);
+RcppExport SEXP _tidygensel_ehh_scan_cpp(SEXP BMSEXP, SEXP tasksSEXP, SEXP lut_phasedSEXP, SEXP lut_unphasedSEXP, SEXP paramsSEXP, SEXP n_coresSEXP, SEXP lociSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -93,7 +93,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< IntegerVector >::type lut_unphased(lut_unphasedSEXP);
     Rcpp::traits::input_parameter< List >::type params(paramsSEXP);
     Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(ehh_scan_cpp(BM, tasks, lut_phased, lut_unphased, params, n_cores));
+    Rcpp::traits::input_parameter< SEXP >::type loci(lociSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_scan_cpp(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -123,6 +124,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// ehh_task_loci_cpp
+List ehh_task_loci_cpp(SEXP chrom, LogicalVector retained, LogicalVector is_core);
+RcppExport SEXP _tidygensel_ehh_task_loci_cpp(SEXP chromSEXP, SEXP retainedSEXP, SEXP is_coreSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type chrom(chromSEXP);
+    Rcpp::traits::input_parameter< LogicalVector >::type retained(retainedSEXP);
+    Rcpp::traits::input_parameter< LogicalVector >::type is_core(is_coreSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_task_loci_cpp(chrom, retained, is_core));
+    return rcpp_result_gen;
+END_RCPP
+}
 // parse_genetic_map_cpp
 List parse_genetic_map_cpp(RawVector bytes, std::string file);
 RcppExport SEXP _tidygensel_parse_genetic_map_cpp(SEXP bytesSEXP, SEXP fileSEXP) {
@@ -142,9 +156,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_standardise_cpp", (DL_FUNC) &_tidygensel_ehh_standardise_cpp, 4},
     {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 7},
     {"_tidygensel_ehh_kernel_params_cpp", (DL_FUNC) &_tidygensel_ehh_kernel_params_cpp, 1},
-    {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 6},
+    {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 7},
     {"_tidygensel_ehh_allele_counts_cpp", (DL_FUNC) &_tidygensel_ehh_allele_counts_cpp, 4},
     {"_tidygensel_ehh_flat_chroms_cpp", (DL_FUNC) &_tidygensel_ehh_flat_chroms_cpp, 2},
+    {"_tidygensel_ehh_task_loci_cpp", (DL_FUNC) &_tidygensel_ehh_task_loci_cpp, 3},
     {"_tidygensel_parse_genetic_map_cpp", (DL_FUNC) &_tidygensel_parse_genetic_map_cpp, 2},
     {NULL, NULL, 0}
 };

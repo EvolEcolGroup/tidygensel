@@ -193,7 +193,7 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   rows <- c(rows_list[[1]], rows_list[[2]])
   pop <- rep(c(0L, 1L), lengths(rows_list))
   tasks <- .chromosome_tasks(loci, retained,
-    is_core = is_core, gpos = gpos,
+    is_core = is_core,
     rows = rows, pop = pop
   )
   # (XP statistics have no maf: ehh::scan_params())
@@ -205,7 +205,7 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
   )
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
-    n_cores = n_cores
+    n_cores = n_cores, loci = .scan_loci(loci, gpos)
   )
   task_loci <- lapply(tasks, `[[`, "loci_index")
   rm(tasks)
