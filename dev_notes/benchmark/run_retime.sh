@@ -1,0 +1,210 @@
+#!/bin/bash
+# Re-time gensel and tidygensel on manica01 after their faster kernel
+# (tidygensel #12) and gensel's parallel VCF reader, and time the workflows
+# of paper/benchmark/10_workflows.sh. selscan is not re-timed: its December
+# 2026 runs on the same machine and the same inputs stand.
+#
+# Based on run_desktop.sh (the December run):
+# - waits until manica01 is idle (5-min load < IDLE_LOAD, 3 checks 5 min
+#   apart) unless SKIP_IDLE_WAIT=1;
+# - pins 1-thread runs to P-core 2 and 16-thread runs to cores 0-15, with
+#   OMP_PROC_BIND=close OMP_PLACES=cores (as in December);
+# - runs phases with checkpoints in $DONE so that a rerun resumes;
+# - writes everything apart from the December results: RES_DIR, LOG_DIR and
+#   GT_DIR are new directories under $WORK, the gensel binary is
+#   bin/gensel-<ref>, tidygensel is installed into its own library;
+# - checks that the new outputs are identical to the December ones (after
+#   the map rerun) with compare_retime.R;
+# - copies the results into dev_notes/benchmark/desktop_2026-12_retime/ of
+#   $REPO (a checkout of the branch to push to), commits and pushes them, and
+#   posts its status on dramanica/claude_jobs#6.
+#
+# Launch on manica01 (inside tmux, or via systemd-run --user), from a
+# checkout of the branch that holds this script and 10_workflows.sh:
+#   TG_REF=<tidygensel commit> GENSEL_REF=<gensel commit> \
+#     bash ~/git/tidygensel_retime/dev_notes/benchmark/run_retime.sh
+set -uo pipefail
+# ---- CONFIG ------------------------------------------------------------------
+JOB=${JOB:-tidygensel_retime}
+REPO=${REPO:-$HOME/git/tidygensel_retime}
+WORK=${WORK:-$HOME/project_temp/claude/tidygensel/bench}
+CONDA_BIN=${CONDA_BIN:-$HOME/project_temp/claude/tidygensel/conda_env/bin}
+TG_REF=${TG_REF:?set TG_REF to the tidygensel commit to time}
+GENSEL_REF=${GENSEL_REF:?set GENSEL_REF to the gensel commit to time}
+RLIB=${RLIB:-$HOME/project_temp/claude/tidygensel/rlib_retime}
+TAG=${TAG:-retime}
+RESULTS_IN_REPO=${RESULTS_IN_REPO:-dev_notes/benchmark/desktop_2026-12_retime}
+ISSUE=${ISSUE:-dramanica/claude_jobs/issues/6}
+IDLE_LOAD=${IDLE_LOAD:-1.0}
+NO_START_AFTER=${NO_START_AFTER:-2099-01-01 00:00}
+SKIP_IDLE_WAIT=${SKIP_IDLE_WAIT:-0}
+# the datasets of the speed summaries: whole chromosomes and samples of at
+# least 100,000 haplotypes, small to large
+HEADLINE=${HEADLINE:-"chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral"}
+RUN_WORKFLOWS=${RUN_WORKFLOWS:-1}
+THREADS=${THREADS:-"1 16"}
+unset OMP_NUM_THREADS OMP_THREAD_LIMIT
+# ------------------------------------------------------------------------------
+export PATH="$CONDA_BIN:$PATH"
+export TMPDIR="$HOME/project_temp/claude/tidygensel/rtmp"
+export BENCH_WORK="$WORK"
+export RES_DIR="$WORK/results_$TAG"
+export LOG_DIR="$WORK/logs_$TAG"
+export GT_DIR="$WORK/gt_$TAG"
+export TG_LIB="$RLIB"
+export GENSEL="$WORK/bin/gensel-$GENSEL_REF"
+export GENSEL_REF
+export GENSEL_CORE_DIR="" # the tidygensel submodule pinned by gensel
+export PYTHON="$CONDA_BIN/python"
+export THREADS PROFILE=full
+export IO_THREADS=4
+export PIN_CPUS_1="2"
+export PIN_CPUS_16="0-15"
+export PIN_OMP_BIND="close"
+BENCH="$REPO/paper/benchmark"
+STATUS="$WORK/status_$TAG.md"
+DONE="$WORK/done_$TAG"
+LOGS="$LOG_DIR/desktop"
+mkdir -p "$DONE" "$LOGS" "$TMPDIR" "$RES_DIR" "$GT_DIR"
+
+say() { echo "- $(date '+%a %d %b %H:%M'): $*" | tee -a "$STATUS"; }
+load() { cut -d' ' -f1-3 /proc/loadavg; }
+free_gb() { df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9'; }
+lt() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a < b) }'; }
+too_late() { [ "$(date +%s)" -ge "$(date -d "$NO_START_AFTER" +%s)" ]; }
+wait_idle() {
+  local ok=0
+  while [ $ok -lt 3 ]; do
+    too_late && return 1
+    if lt "$(cut -d' ' -f2 /proc/loadavg)" "$IDLE_LOAD"; then ok=$((ok + 1)); else ok=0; fi
+    [ $ok -lt 3 ] && sleep 300
+  done
+  return 0
+}
+settle() {
+  local n=0
+  while ! lt "$(cut -d' ' -f1 /proc/loadavg)" 1.0; do
+    sleep 60
+    n=$((n + 1))
+    if [ $n -ge 30 ]; then
+      say "load still $(load) after 30 min: waiting for idle"
+      wait_idle || return 1
+      n=0
+    fi
+  done
+}
+phase() {
+  local name=$1
+  shift
+  [ -e "$DONE/$name" ] && return 0
+  if too_late; then say "not started: $name (after $NO_START_AFTER)"; return 1; fi
+  settle || { say "not started: $name (machine busy)"; return 1; }
+  say "start $name (load $(load), free $(free_gb)G)"
+  local t0=$SECONDS
+  if (cd "$BENCH" && "$@") >> "$LOGS/phase_$name.log" 2>&1; then
+    touch "$DONE/$name"
+    say "done $name ($(((SECONDS - t0) / 60)) min, free $(free_gb)G)"
+  else
+    say "FAILED $name ($(((SECONDS - t0) / 60)) min), see $LOGS/phase_$name.log"
+    return 1
+  fi
+}
+
+# tidygensel at TG_REF, installed (-O2) into its own library
+install_tidygensel() {
+  local src="$WORK/src/tidygensel-$TG_REF"
+  git -C "$REPO" fetch -q origin || return 1
+  rm -rf "$src" "$RLIB"
+  mkdir -p "$src" "$RLIB"
+  git -C "$REPO" archive "$TG_REF" | tar -x -C "$src" || return 1
+  MAKEFLAGS=-j8 R CMD INSTALL --library="$RLIB" "$src" || return 1
+  # the shared object must be optimised (never -O0)
+  readelf --debug-dump=info "$src/src/"*.o 2> /dev/null | grep -m1 DW_AT_producer || true
+}
+
+versions() {
+  {
+    echo "date: $(date -Is)"
+    echo "host: $(hostname)"
+    echo "benchmark scripts: $(git -C "$REPO" rev-parse HEAD)"
+    echo "tidygensel: $TG_REF ($(Rscript -e "cat(as.character(packageVersion('tidygensel', lib.loc = '$RLIB')))" 2>/dev/null))"
+    echo "tidypopgen: $(Rscript -e "cat(as.character(packageVersion('tidypopgen')), format(packageDescription('tidypopgen')[['RemoteSha']]))" 2>/dev/null)"
+    echo "gensel: $GENSEL_REF ($("$GENSEL" --version 2>/dev/null))"
+    echo "selscan: not re-timed (December 2026 runs, results/timings.tsv)"
+    echo "cpu: $(lscpu | grep 'Model name' | head -1)"
+    echo "gcc: $(g++ --version | head -1)"
+    echo "R: $(Rscript --version 2>&1 | head -1)"
+    echo "threads: $THREADS (1: core $PIN_CPUS_1; 16: cores $PIN_CPUS_16)"
+  } > "$RES_DIR/machine_info.txt"
+}
+
+sync_results() {
+  local label=$1 dest="$REPO/$RESULTS_IN_REPO" pushed=""
+  mkdir -p "$dest/workflows"
+  cp -f "$RES_DIR/timings.tsv" "$RES_DIR/machine_info.txt" \
+    "$RES_DIR/identical.tsv" "$dest/" 2> /dev/null || true
+  cp -f "$RES_DIR/workflows/timings.tsv" "$RES_DIR/workflows/"*.groups.tsv \
+    "$dest/workflows/" 2> /dev/null || true
+  cp -rf "$RES_DIR/workflows/tables" "$dest/workflows/" 2> /dev/null || true
+  cp -f "$STATUS" "$dest/status.md" 2> /dev/null || true
+  if (cd "$REPO" && git pull --ff-only -q 2> /dev/null || true
+    git add "$RESULTS_IN_REPO" &&
+      { git diff --cached --quiet || {
+        git commit -qm "benchmark: manica01 re-timing of gensel and tidygensel, and workflows ($label, $(date +%F))" &&
+          git push -q
+      }; }) >> "$LOGS/report.log" 2>&1; then
+    pushed="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)@$(git -C "$REPO" rev-parse --short HEAD)"
+  fi
+  printf '%s' "$pushed"
+}
+
+report() {
+  trap - EXIT
+  say "reporting (free $(free_gb)G)"
+  local pushed
+  pushed=$(sync_results final)
+  {
+    echo "## $(date +%F): desktop re-timing ($JOB)"
+    echo
+    echo "Pushed: ${pushed:-nothing (see $LOGS/report.log on manica01)}; results in \`$RESULTS_IN_REPO\`."
+    echo
+    cat "$STATUS"
+  } > "$WORK/comment_$TAG.md"
+  gh api "repos/$ISSUE/comments" -F body=@"$WORK/comment_$TAG.md" >> "$LOGS/report.log" 2>&1 ||
+    say "could not post the comment; it is in $WORK/comment_$TAG.md"
+}
+
+trap report EXIT
+say "run started on $(hostname): scripts $(git -C "$REPO" rev-parse --short HEAD), tidygensel $TG_REF, gensel $GENSEL_REF (threads: $THREADS, free $(free_gb)G)"
+
+# ---- set-up (not timed; before waiting for the machine to be idle) ----------
+phase install_tidygensel install_tidygensel
+phase build_gensel bash "$BENCH/01b_build_tools.sh" gensel
+versions
+
+if [ "$SKIP_IDLE_WAIT" != 1 ]; then
+  say "waiting for machine idle (5-min load < $IDLE_LOAD)"
+  if ! wait_idle; then say "never idle before $NO_START_AFTER: nothing timed"; exit 0; fi
+  say "machine idle (load $(load))"
+fi
+
+# ---- 1. the headline datasets: tidygensel (import, then scans), then gensel --
+for ds in $HEADLINE; do
+  phase "tg_$ds" env DATASETS="$ds" Rscript "$BENCH/06_run_tidygensel.R" all "$ds"
+  phase "gs_$ds" env DATASETS="$ds" bash "$BENCH/05d_run_gensel.sh" "$ds"
+  # the gen_tibbles of the re-timing are only needed for the scans above
+  [ -e "$DONE/tg_$ds" ] && rm -f "$GT_DIR/$ds".bk "$GT_DIR/$ds".rds "$GT_DIR/$ds".gt
+done
+phase identical Rscript "$REPO/dev_notes/benchmark/compare_retime.R" \
+  "$WORK/results/out" "$RES_DIR/out" "$RES_DIR/identical.tsv"
+pushed=$(sync_results headline)
+say "pushed the headline re-timing: ${pushed:-none}"
+
+# ---- 2. the workflows -------------------------------------------------------
+if [ "$RUN_WORKFLOWS" = 1 ]; then
+  phase workflows bash "$BENCH/10_workflows.sh" all
+  phase workflow_tables Rscript "$BENCH/10c_workflow_tables.R"
+  # the per-group VCFs and the gen_tibble of the workflows
+  [ -e "$DONE/workflows" ] && rm -rf "$WORK/workflows/split" "$WORK/workflows/gt"
+fi
+say "all phases finished"
