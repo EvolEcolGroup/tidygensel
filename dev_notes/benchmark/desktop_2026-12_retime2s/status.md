@@ -37,3 +37,8 @@
 - Wed 09 Dec 21:34: done hapbin (0 min, free 549G)
 - Wed 09 Dec 21:36: start rehh (load 0.44 1.68 1.45, free 549G)
 - Wed 09 Dec 21:54: done rehh (17 min, free 549G)
+- Wed 09 Dec 21:54: pushed the rehh and hapbin re-timing: bench-workflows@d2913f0
+- Wed 09 Dec 21:56: start ext_build (load 0.99 3.88 3.13, free 549G)
+- Wed 09 Dec 21:56: done ext_build (0 min, free 542G)
+- Wed 09 Dec 21:56: start extension (load 0.99 3.83 3.12, free 542G)
+- Wed 09 Dec 22:02: done extension (6 min, free 542G)
