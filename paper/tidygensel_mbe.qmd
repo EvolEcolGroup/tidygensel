@@ -40,9 +40,15 @@ abstract: |
   method is implemented in a dependency-free C++ library with two front
   ends, the R package tidygensel (on tidypopgen file-backed matrices) and
   the command-line tool gensel (on VCF files). Both run in parallel and
-  reproduce selscan v3.1.0 at every core where EHH is defined. On whole human chromosomes and simulated data, the scans of
-  tidygensel were 5 to 270 times faster than those of selscan v3.1.0 with
-  16 threads (median 11), and 22 to 55 times faster with one thread.
+  reproduce selscan v3.1.0 at every core where EHH is defined. In 51
+  analyses of human chromosomes and simulated data with 16 threads, the
+  scan of tidygensel, which leaves out reading the input, was 5 to 270
+  times faster than that of selscan v3.1.0 (median 11), and 22 and 55
+  times faster in the two whole-chromosome analyses run with one thread.
+  From the VCF file, a single analysis, including its one-off import into
+  tidypopgen, was a median of 2.8 times faster than a run of selscan (up
+  to 40 times), and each further analysis of the same data a median of 8
+  times faster.
 keywords:
   - positive selection
   - extended haplotype homozygosity
@@ -894,15 +900,24 @@ wall-clock time and peak allocated memory; each analysis is repeated (once
 for selscan on the large datasets), and when there are three repeats the
 first is discarded as a warm-up.
 
-The two front ends are timed differently on purpose. gensel reads the same
-VCF files as selscan, and parses them on every run as selscan does, so its
-total time is the end-to-end comparison; tidygensel reads an existing
-`gen_tibble`, so the time to import each VCF into tidypopgen is reported
-separately, and its scan time is the comparison of the kernels. Since the two
-programs share the kernel, the pair also measures what importing once buys
-when several statistics are computed from the same data. We check on every
-analysis that their outputs are identical, which extends the validation of
-@sec-validation to gensel.
+We report two times for every analysis. The scan time leaves out reading
+the input: for selscan, the time it reports for the whole program minus
+the time it reports for loading the input; for gensel, the time it reports
+for the scan of each chromosome, which starts once the chromosome has been
+read; and for tidygensel, the call of the scan function on a `gen_tibble`
+already loaded. selscan's scan time also includes writing its output, and
+tidygensel's the standardisation of the scores, both of which gensel's
+leaves out. The total time is the wall-clock time of the whole run. selscan
+and gensel read the same VCF files, and parse them on every run, so their
+total times include parsing them; the total time of tidygensel includes
+starting R and loading the `gen_tibble`, and the one-off import of each
+VCF file into tidypopgen is timed separately. A single analysis from the
+VCF file therefore costs tidygensel its import plus its total time, and
+each further analysis of the same data only its total time. Since gensel
+and tidygensel share the kernel, the pair also measures what importing
+once buys when several statistics are computed from the same data. We
+check on every analysis that their outputs are identical, which extends
+the validation of @sec-validation to gensel.
 
 We also compare two other implementations, rehh [@gautier2017] and hapbin
 [@maclean2015], as @rahman2025 do. Both are one to several orders of
@@ -1112,11 +1127,13 @@ with `--alt` once all haplotypes are distinct.
 bn <- bench_numbers(bench_cells_all, bench_read("timings.tsv"))
 ```
 
-In the formal benchmark (@tbl-bench-ihs, @tbl-bench-other), tidygensel
-computed phased iHS on chromosome 19 (6,404 haplotypes,
-`r bn$c19_loci` loci) in `r bn$c19_tg1` with one thread and
-`r bn$c19_tg16` with 16, against `r bn$c19_ss1` and `r bn$c19_ss16` for
-selscan v3.1.0: `r bn$c19_x1` and `r bn$c19_x16` times faster. Over the
+We first compare scan times, which leave out reading the input
+(@sec-bench-methods), and then whole runs from the VCF file. In the formal
+benchmark (@tbl-bench-ihs, @tbl-bench-other), the scan of phased iHS on
+chromosome 19 (6,404 haplotypes, `r bn$c19_loci` loci) took
+`r bn$c19_tg1` with one thread and `r bn$c19_tg16` with 16 in tidygensel,
+against `r bn$c19_ss1` and `r bn$c19_ss16` in selscan v3.1.0:
+`r bn$c19_x1` and `r bn$c19_x16` times faster. Over the
 `r bn$n16` analyses that both programs ran with 16 threads, the scan of
 tidygensel was `r bn$tg16_min` to `r bn$tg16_max` times faster than that
 of selscan (median `r bn$tg16_med`), and that of gensel `r bn$gs16_min` to
@@ -1126,16 +1143,34 @@ on the simulated sweep, where EHH extends over thousands of loci
 threads, tidygensel `r bn$sw_tg16`. They were smallest for nSL and the
 cross-population statistics, whose extensions are short (at most 100 loci
 for nSL and XP-nSL by default), and with 16 threads, at which most scans
-of tidygensel took one to two seconds. gensel parses the VCF file on every run, as
-selscan does, and this dominated its total time (`r bn$c19_gs_total` for
-phased iHS on chromosome 19, of which `r bn$c19_gs16` was the scan); the
-import of the same file into a `gen_tibble`, made once for all statistics,
-took `r bn$c19_build` (@tbl-bench-build). On the small windows, rehh and
-hapbin were `r bn$small_min` to `r bn$small_max` times slower than
-tidygensel with one thread (@tbl-bench-small). On the largest datasets,
-tidygensel computed phased iHS with 16 threads in `r bn$c1_tg16` on
-chromosome 1 (against `r bn$c1_ss16` for selscan) and in `r bn$nn_tg16`
-on the 1 Gb neutral simulation (against `r bn$nn_ss16`). On the real
+of tidygensel took one to two seconds. On the largest datasets, the scan
+of phased iHS with 16 threads took `r bn$c1_tg16` in tidygensel on
+chromosome 1 (against `r bn$c1_ss16` in selscan) and `r bn$nn_tg16` on
+the 1 Gb neutral simulation (against `r bn$nn_ss16`).
+
+Whole runs from the VCF file add the reading of the input, which changes
+the comparison for gensel. With 16 threads, selscan read the VCF file of
+chromosome 19 in `r bn$c19_ss_read` and that of chromosome 1 in
+`r bn$c1_ss_read`, whereas gensel, whose parser runs on one thread, spent
+`r bn$c19_gs_read` and `r bn$c1_gs_read` outside its scans (reading the
+file, standardising and writing the scores). A run of gensel was
+therefore `r bn$gsrun16_min` to `r bn$gsrun16_max` times as fast as a run
+of selscan (median `r bn$gsrun16_med`), and slower in
+`r bn$gs_real_slower` of the `r bn$n_real16` single-population analyses of
+the four human chromosomes: phased iHS on chromosome 19 took `r bn$c19_gs_total`, against
+`r bn$c19_ss16_total`. tidygensel imports each VCF file into a
+`gen_tibble` once, in parallel (`r bn$c19_build` for chromosome 19 and
+`r bn$c1_build` for chromosome 1; @tbl-bench-build), and every analysis
+then starts from it: a whole run of phased iHS on chromosome 19, including
+starting R and loading the `gen_tibble`, took `r bn$c19_tg16_total`. A
+single analysis from the VCF file, import included, was
+`r bn$once16_min` to `r bn$once16_max` times as fast as a run of selscan
+(median `r bn$once16_med`; slower in `r bn$once16_slower` analyses`r if (isTRUE(bn$once16_slower_windows)) ", all on the small windows, where the import took longer than the scan" else ""`), and each further analysis of the same data
+`r bn$run16_min` to `r bn$run16_max` times (median `r bn$run16_med`).
+
+On the small windows, the whole runs of rehh and hapbin took
+`r bn$small_min` to `r bn$small_max` times as long as those of tidygensel
+from an existing `gen_tibble`, with one thread (@tbl-bench-small). On the real
 chromosomes, tidygensel and gensel used more memory than selscan for
 single-population statistics (up to `r bn$mem_tg` GB for tidygensel and
 `r bn$mem_gs` GB for gensel,
@@ -1237,7 +1272,7 @@ bench_table(bench_cells_all, data.frame(
 
 ```{r}
 #| label: tbl-bench-small
-#| tbl-cap: "Total time of the five programs on the small windows (phased iHS on 5 Mb of chromosome 19 with all 3,202 individuals; phased XP-EHH on 50 Mb of chromosome 1, CEU against CHB), with 1 and 16 threads."
+#| tbl-cap: "Total time of the five programs on the small windows (phased iHS on 5 Mb of chromosome 19 with all 3,202 individuals; phased XP-EHH on 50 Mb of chromosome 1, CEU against CHB), with 1 and 16 threads. The total time includes reading the input, except for tidygensel, which starts from an existing `gen_tibble` (its one-off import is in @tbl-bench-build)."
 small <- bench_cells_all
 if (!is.null(small)) {
   small <- small |>
@@ -1284,7 +1319,7 @@ if (!is.null(build)) {
 
 ```{r}
 #| label: fig-scaling
-#| fig-cap: "Scaling of total time (A) and peak allocated memory (B) with the number of haplotypes (msprime simulations, 10,000 to 500,000 haplotypes, about 12,000 loci after filtering on allele frequency; phased iHS), for tidygensel, gensel and selscan v3.1.0, with 1 and 16 threads, as in Fig. 3 of @rahman2025."
+#| fig-cap: "Scaling of total time (A) and peak allocated memory (B) with the number of haplotypes (msprime simulations, 10,000 to 500,000 haplotypes, about 12,000 loci after filtering on allele frequency; phased iHS), for tidygensel, gensel and selscan v3.1.0, with 1 and 16 threads, as in Fig. 3 of @rahman2025. The total time of selscan and gensel includes parsing the VCF file; that of tidygensel starts from an existing `gen_tibble` (its one-off import is in @tbl-bench-build)."
 #| fig-width: 6.5
 #| fig-height: 2.6
 fig_bench_scaling(bench_cells_all, bench_sites)
@@ -1417,7 +1452,11 @@ statistics, could likewise reuse the stack pass. Support for missing data
 and for haploid samples, and normalisation against neutral simulations, as
 in selscan's `norm` [@rahman2026], are obvious future expansions. The analyses that only
 tidygensel offers, EHH decay around a focal locus and windows enriched in
-extreme scores, could be added to gensel.
+extreme scores, could be added to gensel. gensel parses VCF files on one
+thread, which made its whole runs on the human chromosomes no faster than
+selscan's (@sec-res-perf); decompressing and parsing in parallel, as
+tidypopgen does when it imports a VCF file, would bring them closer to
+its scan times.
 
 # Data and code availability {.unnumbered}
 

@@ -255,16 +255,48 @@ bench_numbers <- function(cells, timings) {
       formatC(signif(x, 2), format = "d", big.mark = ",")
     ))
   }
-  # scan of selscan divided by that of a tool, over the cells both ran
-  speedups <- function(tool_id, th) {
-    k <- c("dataset", "stat", "phasing", "threads")
-    ss <- cells[cells$tool == "selscan3" & cells$threads == th, c(k, "scan_s")]
-    tg <- cells[cells$tool == tool_id & cells$threads == th, c(k, "scan_s")]
-    m <- merge(ss, tg, by = k, suffixes = c("_ss", "_tool"))
-    m$scan_s_ss / m$scan_s_tool
+  # ratios under 10 with one decimal (whole runs can be slower than selscan)
+  times1 <- function(x) {
+    ifelse(is.na(x), "–", ifelse(x < 10, sprintf("%.1f", x),
+      formatC(signif(x, 2), format = "d", big.mark = ",")
+    ))
   }
+  # time of selscan divided by that of a tool, over the cells both ran:
+  # scan times (reading the input left out), or whole runs (total_s; for
+  # tidygensel, with `import = TRUE`, plus the one-off import of the VCF
+  # file into a gen_tibble)
+  k <- c("dataset", "stat", "phasing", "threads")
+  is_import <- timings$tool == "tidygensel" & timings$stat == "build" &
+    timings$status == "ok"
+  import_s <- tapply(
+    timings$wall_s[is_import], timings$dataset[is_import], min
+  )
+  ratios <- function(tool_id, th, what = "scan_s", import = FALSE) {
+    ss <- cells[cells$tool == "selscan3" & cells$threads == th, c(k, what)]
+    tg <- cells[cells$tool == tool_id & cells$threads == th, c(k, what)]
+    m <- merge(ss, tg, by = k, suffixes = c("_ss", "_tool"))
+    tool_s <- m[[paste0(what, "_tool")]]
+    if (import) {
+      tool_s <- tool_s + import_s[as.character(m$dataset)]
+    }
+    stats::setNames(
+      m[[paste0(what, "_ss")]] / tool_s,
+      m$dataset
+    )
+  }
+  speedups <- function(tool_id, th) ratios(tool_id, th)
   tg16 <- speedups("tidygensel", 16)
   gs16 <- speedups("gensel", 16)
+  tg16_run <- ratios("tidygensel", 16, "total_s")
+  tg16_once <- ratios("tidygensel", 16, "total_s", import = TRUE)
+  gs16_run <- ratios("gensel", 16, "total_s")
+  real_chr <- c("chr19", "chr10", "chr6", "chr1")
+  gs16_real <- gs16_run[names(gs16_run) %in% real_chr]
+  # the time a tool spends outside its scan (mostly reading the VCF file)
+  read_s <- function(tool_id, dataset_id) {
+    get(tool_id, dataset_id, "ihs", "phased", 16, "total_s") -
+      get(tool_id, dataset_id, "ihs", "phased", 16)
+  }
   # total time of rehh and hapbin over that of tidygensel, one thread
   small_ratio <- function(tool_id, dataset_id, stat_id) {
     get(tool_id, dataset_id, stat_id, "phased", 1, "total_s") /
@@ -318,6 +350,30 @@ bench_numbers <- function(cells, timings) {
     nn_tg16 = bench_time(get("tidygensel", "sim_neutral", "ihs", "phased", 16)),
     nn_ss16 = bench_time(get("selscan3", "sim_neutral", "ihs", "phased", 16)),
     c1_tg16 = bench_time(get("tidygensel", "chr1", "ihs", "phased", 16)),
-    c1_ss16 = bench_time(get("selscan3", "chr1", "ihs", "phased", 16))
+    c1_ss16 = bench_time(get("selscan3", "chr1", "ihs", "phased", 16)),
+    # whole runs, with 16 threads
+    run16_min = times1(min(tg16_run)), run16_max = times1(max(tg16_run)),
+    run16_med = times1(stats::median(tg16_run)),
+    once16_min = times1(min(tg16_once)), once16_max = times1(max(tg16_once)),
+    once16_med = times1(stats::median(tg16_once)),
+    once16_slower = sum(tg16_once < 1),
+    once16_slower_windows = all(
+      grepl("_small$", names(tg16_once)[tg16_once < 1])
+    ),
+    gsrun16_min = times1(min(gs16_run)), gsrun16_max = times1(max(gs16_run)),
+    gsrun16_med = times1(stats::median(gs16_run)),
+    n_real16 = length(gs16_real),
+    gs_real_slower = sum(gs16_real < 1),
+    c19_ss16_total = bench_time(
+      get("selscan3", "chr19", "ihs", "phased", 16, "total_s")
+    ),
+    c19_tg16_total = bench_time(
+      get("tidygensel", "chr19", "ihs", "phased", 16, "total_s")
+    ),
+    c19_ss_read = bench_time(read_s("selscan3", "chr19")),
+    c19_gs_read = bench_time(read_s("gensel", "chr19")),
+    c1_ss_read = bench_time(read_s("selscan3", "chr1")),
+    c1_gs_read = bench_time(read_s("gensel", "chr1")),
+    c1_build = bench_time(import_s[["chr1"]])
   )
 }
