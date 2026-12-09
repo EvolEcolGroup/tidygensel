@@ -56,8 +56,9 @@ data.frame(
 
 The translation of bytes into dosages (`code_phased`) is what identifies a
 `gen_tibble` as phased (`is_phased()`), and lets all `tidypopgen` functions
-use phased data as ordinary genotypes. Phased VCF files will be read by
-`tidypopgen`; here we use a small example dataset (two populations of 62
+use phased data as ordinary genotypes. Phased VCF files are read by
+`tidypopgen::gen_tibble()` with `phased = TRUE` (see "Reading VCF files"
+below); here we use a small example dataset (two populations of 62
 individuals, 2000 loci; the example data of selscan):
 
 ```{r}
@@ -74,6 +75,65 @@ loci:
 ```{r}
 show_haplotypes(x, indiv_indices = 1:3, loci_indices = 1:8)
 ```
+
+## Reading VCF files
+
+Real data usually come as a phased VCF file, read with
+`tidypopgen::gen_tibble()` and `phased = TRUE`. For whole chromosomes, also
+use `names_as_int = TRUE`: the names of the loci are then stored as
+integers, with the original names in a small text file next to the backing
+file. Names stored as text are by far the largest part of the loci table (about
+100 MB for the 1.4 million loci of a human chromosome 19, against 5 MB as
+integers), and they slow down loading the `gen_tibble` and every
+operation on its loci table. The scans are the same either way.
+
+As an example, we write the example data to a VCF file, and read it back:
+
+```{r}
+vcf_file <- tidypopgen::gt_as_vcf(x, file = tempfile(fileext = ".vcf"))
+x_vcf <- tidypopgen::gen_tibble(vcf_file,
+  phased = TRUE, names_as_int = TRUE,
+  backingfile = tempfile("example_"), quiet = TRUE
+)
+head(tidypopgen::show_loci(x_vcf))
+```
+
+VCF files hold no information on populations or genetic distances. The
+populations are added as a column of the `gen_tibble`, and the genetic
+distances with `gt_add_genetic_dist()`, from a genetic map in the format of
+PLINK `.map` files (here written from the example data):
+
+```{r}
+x_vcf$population <- x$population
+map_file <- tempfile(fileext = ".map")
+utils::write.table(
+  tidypopgen::show_loci(x)[
+    , c("chromosome", "name", "genetic_dist", "position")
+  ],
+  map_file,
+  quote = FALSE, row.names = FALSE, col.names = FALSE
+)
+x_vcf <- gt_add_genetic_dist(x_vcf, map_file)
+```
+
+The results of a scan have the integer names. Once the loci of interest
+are chosen, `tidypopgen::gt_lookup_loci()` gets their original names back
+(only the lines of those loci are read from the file of names):
+
+```{r}
+nsl_vcf <- loci_nsl(dplyr::group_by(x_vcf, population))
+top <- nsl_vcf[order(-abs(nsl_vcf$nsl_std))[1:5], ]
+top[, c("group", "name", "position", "nsl_std")]
+tidypopgen::gt_lookup_loci(x_vcf, top)[
+  , c("group", "name", "position", "nsl_std")
+]
+```
+
+Functions that take the name of a locus, such as `ehh_decay()`, take its
+integer name (e.g. `locus = top$name[1]`).
+`tidypopgen::gt_restore_loci()` puts the original names back into the
+`gen_tibble`, e.g. once it has been reduced to a region of interest. See
+`?tidypopgen::gt_lookup_loci` for details.
 
 ## EHH decay
 
