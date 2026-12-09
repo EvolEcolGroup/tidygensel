@@ -9,7 +9,9 @@ paragraph, status and next steps are copied into the issue
 
 tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scale benchmark and the paper.
 
-**Status (2026-12-07).** PR #2 (`benchmark`) is ported to `tidypopgen::gen_tibble(phased = TRUE)`, validated end-to-end (`make test-pipeline`, 28/28 accuracy checks OK), and merged into `main`. All tools (`tidygensel`, `gensel`, `selscan` v2.1.1 & v3.0.1, `hapbin`, `rehh`, `bcftools`/`msprime`) are built on `manica01` and the unattended benchmark + $\bar{T}$ extension runner (`dev_notes/benchmark/run_desktop.sh`) is running in tmux `tidygensel_bench`. Full mathematical and editorial review comments on the paper are stored in `dev_notes/paper_review_2026-12.md`. Handover: `dev_notes/handover.md`.
+**Status (2026-12-09).** `main` follows selscan v3.1.0 and has the faster kernel (#12, merged; gensel pinned to it), and the speed review left three PRs with identical outputs for review: tidygensel #16, gensel#5 and tidypopgen's `perf/vcf-reader` (gensel on chr19 at 8 threads: 4.49 to 1.91 s). The full benchmark (selscan v3.1.0 only) and its article are on `article-benchmark` (another session), and the paper review is in `dev_notes/paper_review_2026-12.md`. Handover: `dev_notes/handover.md`.
+
+**Earlier (2026-12-07).** PR #2 (`benchmark`) was ported to `tidypopgen::gen_tibble(phased = TRUE)`, validated end-to-end (`make test-pipeline`, 28/28 accuracy checks OK) and merged into `main`; all the tools are built on `manica01`, where the unattended benchmark runs (`dev_notes/benchmark/run_desktop.sh`).
 
 **Update 2026-12-08 (laptopX1).** selscan v3.1.0 is now the reference, and `main` follows it (merged from `selscan-3.1`): tidygensel matches it at every locus where EHH is defined (iHH12 stops on EHH12, XP drops pooled-monomorphic loci, unphased nSL complementary curves run until all individuals are distinct, `alt` stops once all are distinct; tests 1925/0). The benchmark now runs only selscan v3.1.0. gensel's pin follows `main`. The paper on `paper/math-and-clarity` (`7c3eab0`, not pushed) reports it.
 
