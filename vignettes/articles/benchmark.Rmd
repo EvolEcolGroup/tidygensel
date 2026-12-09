@@ -21,9 +21,10 @@ knitr::opts_chunk$set(
 
 This article is built from the summary files of the benchmark runs on our
 desktop in December 2026 (`benchmark_results/`, next to this file): the
-first run, on 8 December, and the re-timing of tidygensel and gensel at
-their final versions on 9 December (`benchmark_results/retime2/` and
-`retime2s/`).
+accuracy comparisons of the first run, on 8 December, and the timings of
+one series of runs on 9 and 10 December, with tidygensel and gensel at
+their final versions (`benchmark_results/retime2/`, `retime2s/` and
+`retime3/`).
 
 This article compares the speed, memory and results of `tidygensel`, of
 `gensel` (its command-line front end, which shares the same C++ code), and
@@ -47,22 +48,34 @@ read_results <- function(file) {
   }
   utils::read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
 }
-# tidygensel and gensel from the re-timings (9 December 2026); selscan, rehh
-# and hapbin with one thread from the first run (8 December), with eight
-# threads from the re-timings
-retime_dirs <- file.path(results_dir, c("retime2", "retime2s"))
-read_retime <- function(file) {
-  x <- lapply(file.path(retime_dirs, file), function(path) {
-    if (file.exists(path)) {
-      utils::read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
+# Every timing comes from the series of 9 and 10 December 2026, every run
+# pinned: retime2 (the whole chromosomes and large samples), retime2s (the
+# windows and small samples, rehh and hapbin with eight threads, the
+# extension experiment of gensel and tidygensel) and retime3 (tidygensel's
+# import pinned at one and eight threads, selscan, rehh and hapbin with one
+# thread, selscan's extension runs, the workflows). The imports of retime2
+# and retime2s were not pinned and are left out. Until retime3 is in, the
+# single-threaded runs of the first run stand in for its own.
+retime_dirs <- file.path(results_dir, c("retime2", "retime2s", "retime3"))
+read_retime <- function(file, drop_unpinned_imports = FALSE) {
+  x <- lapply(retime_dirs, function(d) {
+    path <- file.path(d, file)
+    if (!file.exists(path)) {
+      return(NULL)
     }
+    y <- utils::read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
+    if (drop_unpinned_imports && basename(d) != "retime3") {
+      y <- y[y$stat != "build", , drop = FALSE]
+    }
+    y
   })
   x <- x[!vapply(x, is.null, logical(1))]
   if (length(x)) do.call(rbind, x) else NULL
 }
 timings_first <- read_results("timings.tsv")
-timings <- read_retime("timings.tsv")
-if (!is.null(timings) && !is.null(timings_first)) {
+timings <- read_retime("timings.tsv", drop_unpinned_imports = TRUE)
+have_retime3 <- file.exists(file.path(retime_dirs[3], "timings.tsv"))
+if (!have_retime3 && !is.null(timings) && !is.null(timings_first)) {
   stand <- timings_first$tool %in% c("selscan3", "rehh", "hapbin") &
     timings_first$threads == 1
   cols <- intersect(names(timings_first), names(timings))
@@ -132,15 +145,25 @@ cells <- if (is.null(timings)) {
       role == "timing", status == "ok",
       !stat %in% c("build", "prepare")
     ) |>
-    dplyr::mutate(scan_s = dplyr::if_else(
-      startsWith(tool, "selscan"), inner_s - load_s, inner_s
-    )) |>
+    dplyr::mutate(
+      scan_s = dplyr::if_else(
+        startsWith(tool, "selscan"), inner_s - load_s, inner_s
+      ),
+      # the memory sampler (every 0.2 s) misses runs shorter than that
+      # (gensel with eight threads on the smallest datasets): for the tools
+      # without a memory-mapped genotype file, take their peak resident
+      # memory, of which their allocated memory is otherwise 85-99%
+      mem_kb = dplyr::if_else(
+        tool != "tidygensel" & anon_kb < 0.5 * maxrss_kb, maxrss_kb, anon_kb
+      )
+    ) |>
     dplyr::group_by(tool, version, dataset, stat, phasing, threads) |>
     dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
     dplyr::summarise(
       total_s = min(wall_s),
       scan_s = min(scan_s),
-      memory_gb = min(anon_kb) / 1024^2,
+      # the sampler can only miss the peak: the largest over the repeats
+      memory_gb = max(mem_kb) / 1024^2,
       n_scored = dplyr::first(n_scored),
       n_repeats = dplyr::n(),
       .groups = "drop"
@@ -200,15 +223,15 @@ were pinned to a performance core, and runs with eight threads to the eight
 performance cores (cores 0-7); the efficiency cores were not used, since
 run times varied on them. tidygensel and gensel were built with `-O2`, and
 selscan, rehh and hapbin are their release versions. tidygensel and gensel
-were run five times per cell with eight threads, and two or three times
-with one; selscan twice with eight threads. When a cell has three or more
-runs, the first is dropped; we report the minimum of the others. To keep
-the first run within a day, selscan was run with one thread only on
-`chr19` (once) and the small datasets; these single-threaded runs, of
-selscan, rehh and hapbin, are from 8 December, and all the others from 9
-December, after the last optimisations of tidygensel and gensel. With
-500,000 haplotypes, tidygensel and gensel were also run with four threads
-(cores 0-3). Every tool was given the same data and parameters: the selscan defaults
+(and tidygensel's import) were run five times per cell with eight threads,
+and two or three times with one; selscan twice, rehh and hapbin once. When
+a cell has three or more runs, the first is dropped; we report the minimum
+of the others. selscan was run with one thread only on `chr19`, `xp_chr1`
+and the small datasets, since its single-threaded runs on the large ones
+take hours. All the runs were made in one series on 9 and 10 December,
+after the last optimisations of tidygensel and gensel. With 500,000
+haplotypes, tidygensel and gensel were also run with four threads (cores
+0-3). Every tool was given the same data and parameters: the selscan defaults
 (`--cutoff 0.05`, `--maf 0.05`, `--max-extend 1000000`, `--max-extend-nsl
 100`, `--gap-scale 20000`, `--max-gap 200000`), the interpolated GRCh38
 genetic map, and `--trunc-ok`, as in the selscan 2.1 benchmark.
@@ -373,8 +396,12 @@ run.
 if (!is.null(chrom) && nrow(chrom) && !is.null(timings)) {
   # the one-off build of the gen_tibble of each dataset
   build_s <- timings |>
-    dplyr::filter(tool == "tidygensel", stat == "build", status == "ok") |>
+    dplyr::filter(
+      tool == "tidygensel", stat == "build", status == "ok",
+      threads == max(chrom$threads)
+    ) |>
     dplyr::group_by(dataset) |>
+    dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
     dplyr::summarise(build_s = min(wall_s), .groups = "drop")
   whole <- chrom |>
     dplyr::filter(threads == max(threads)) |>
@@ -482,7 +509,8 @@ if (!is.null(scaling) && nrow(scaling)) {
 ## Memory
 
 Memory is the peak memory allocated by each process (anonymous resident
-memory, RssAnon). tidygensel reads the genotypes through a memory map of the
+memory, RssAnon, sampled every 0.2 s; for gensel's runs shorter than that,
+its peak resident memory). tidygensel reads the genotypes through a memory map of the
 `gen_tibble`'s backing file, whose pages are counted separately by the
 operating system and can be released under memory pressure.
 
@@ -498,18 +526,22 @@ if (!is.null(chrom) && nrow(chrom)) {
 }
 ```
 
-Building the `gen_tibble` (once per dataset; not pinned to particular
-cores):
+Building the `gen_tibble` (once per dataset), with one and eight threads:
 
 ```{r build}
 if (!is.null(timings)) {
   timings |>
     dplyr::filter(tool == "tidygensel", stat == "build", status == "ok") |>
-    dplyr::group_by(dataset) |>
+    dplyr::group_by(dataset, threads) |>
+    dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
     dplyr::summarise(
       time = format_time(min(wall_s)),
       memory = sprintf("%.2f GB", min(anon_kb) / 1024^2),
       .groups = "drop"
+    ) |>
+    tidyr::pivot_wider(
+      names_from = threads, values_from = c(time, memory),
+      names_glue = "{.value}, {threads} thread(s)"
     ) |>
     knitr::kable()
 }
@@ -643,17 +675,16 @@ scan should grow linearly with $\bar T$, and that of tidygensel hardly at
 all.
 
 ```{r extension-experiment, fig.height = 3.5}
-# gensel and tidygensel from the re-timing, selscan from the first run
-ext_first <- read_results("extension_timings.tsv")
+# gensel and tidygensel from retime2s, selscan from retime3 (its runs of the
+# first run failed: selscan v3.1.0 refuses --cutoff 0)
 ext_timings <- read_retime("extension_timings.tsv")
-ext_timings <- if (is.null(ext_timings)) {
-  ext_first
+if (is.null(ext_timings)) ext_timings <- read_results("extension_timings.tsv")
+ext_tbar_path <- file.path(retime_dirs[2], "extension_tbar.tsv")
+ext_tbar <- if (file.exists(ext_tbar_path)) {
+  utils::read.delim(ext_tbar_path, stringsAsFactors = FALSE)
 } else {
-  is_ss <- ext_first$tool == "selscan3"
-  rbind(ext_first[is_ss, names(ext_timings)], ext_timings)
+  read_results("extension_tbar.tsv")
 }
-ext_tbar <- read_retime("extension_tbar.tsv")
-if (is.null(ext_tbar)) ext_tbar <- read_results("extension_tbar.tsv")
 if (!is.null(ext_timings) && !is.null(ext_tbar)) {
   ext <- ext_timings |>
     dplyr::filter(status == "ok") |>
@@ -706,8 +737,10 @@ and scans the grouped `gen_tibble` (one R process per statistic, and one
 for all the pairs).
 
 ```{r workflows}
-wf_path <- file.path(retime_dirs[1], "workflows.csv")
-if (file.exists(wf_path)) {
+# retime3 (tidygensel's import pinned), or retime2
+wf_path <- file.path(retime_dirs[c(3, 1)], "workflows.csv")
+wf_path <- wf_path[file.exists(wf_path)][1]
+if (!is.na(wf_path)) {
   utils::read.csv(wf_path, stringsAsFactors = FALSE) |>
     dplyr::transmute(
       workflow = dplyr::recode(workflow,
@@ -745,8 +778,8 @@ the tools, runs them and writes the tables, and
 `dev_notes/benchmark/run_desktop.sh` runs the whole benchmark unattended;
 `dev_notes/benchmark/run_retime.sh` re-times gensel and tidygensel (and the
 workflows, with `10_workflows.sh`). The summary files this article reads are
-copied from `dev_notes/benchmark/desktop_2026-12/`, `desktop_2026-12_retime2/`
-and `desktop_2026-12_retime2s/`.
+copied from `dev_notes/benchmark/desktop_2026-12/`, `desktop_2026-12_retime2/`,
+`desktop_2026-12_retime2s/` and `desktop_2026-12_retime3/`.
 
 ## References
 
