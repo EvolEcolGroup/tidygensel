@@ -1374,29 +1374,47 @@ int first_decay_steps(const StepFunction& sf, double cutoff, int T) {
 struct BlockSizes {
   std::vector<int> cnt;
   std::vector<uint64_t> bits;
-  int max_size;
-  // no block at all (for blocks to be added)
-  void clear(int M) {
+  int max_size = 0;
+
+  void init(int M) {
     cnt.assign(M + 1, 0);
     bits.assign(M / 64 + 1, 0);
     max_size = 0;
   }
-  void add(int s) {
-    if (cnt[s]++ == 0) bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
+
+  // Clear only the sizes still present (at the end of ehh12_steps, at most two
+  // blocks remain), avoiding an O(M) memset at every core.
+  void clear() {
+    if (max_size <= 0) return;
+    int last_w = max_size >> 6;
+    uint64_t* EHH_RESTRICT bp = bits.data();
+    int* EHH_RESTRICT cp = cnt.data();
+    for (int k = 0; k <= last_w; k++) {
+      uint64_t w = bp[k];
+      if (!w) continue;
+      bp[k] = 0;
+      while (w) {
+        int s = (k << 6) + ctz64(w);
+        w &= w - 1;
+        cp[s] = 0;
+      }
+    }
+    max_size = 0;
+  }
+
+  inline void add(int s) {
+    cnt[s]++;
+    bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
     if (s > max_size) max_size = s;
   }
-  // add n blocks of size s
-  void add_n(int s, int n) {
-    if (n <= 0) return;
-    if (cnt[s] == 0) bits[s >> 6] |= static_cast<uint64_t>(1) << (s & 63);
-    cnt[s] += n;
-    if (s > max_size) max_size = s;
+
+  inline void remove(int s) {
+    int c = --cnt[s];
+    bits[s >> 6] &= ~(static_cast<uint64_t>(c == 0) << (s & 63));
   }
-  void remove(int s) {
-    if (--cnt[s] == 0) bits[s >> 6] &= ~(static_cast<uint64_t>(1) << (s & 63));
-  }
+
   // the largest size present that is <= s (0 if none)
-  int largest_at_most(int s) const {
+  inline int largest_at_most(int s) const {
     if (s <= 0) return 0;
     int k = s >> 6;
     int r = s & 63;
@@ -1408,8 +1426,9 @@ struct BlockSizes {
       w = bits[--k];
     }
   }
+
   // the largest and second largest block sizes
-  void top2(int& first, int& second) const {
+  inline void top2(int& first, int& second) const {
     first = largest_at_most(max_size);
     if (first == 0) {
       second = 0;
@@ -1419,125 +1438,151 @@ struct BlockSizes {
   }
 };
 
-// EHH12 from the number of matching pairs and the two largest blocks
-inline double ehh12_value(double P, int first, int second, double Z) {
+// EHH12 from the number of matching pairs and the two largest blocks:
+// C(a + b, 2) - C(a, 2) - C(b, 2) = a * b (all exact integers below 2^53).
+inline double ehh12_value(int64_t P, int first, int second, double Z) {
   if (Z <= 0) return 0.0;
-  auto c2 = [](double k) { return k * (k - 1.0) / 2.0; };
-  return (P - c2(first) - c2(second) + c2(first + second)) / Z;
+  return static_cast<double>(P + static_cast<int64_t>(first) * second) / Z;
 }
+
+struct Ehh12Work {
+  BlockSizes bs;
+  std::vector<int> ek;     // kept edge positions (ek[0]=0, ek[1..n], ek[n+1]=M)
+  std::vector<int> el;     // kept edge match lengths (el[1..n])
+  std::vector<int> sorted; // kept edge indices (1..n) sorted by descending length
+  std::vector<int> iota;   // 0..M for fast lo/hi reset
+  std::vector<int> lo, hi; // compressed run endpoints (0..n)
+  std::vector<int> lcount; // counting-sort buckets (index = length + 1)
+  std::vector<std::pair<int, double>> rev;
+
+  explicit Ehh12Work(int M)
+    : ek(M + 2), el(M + 2), sorted(M + 1), iota(M + 1), lo(M + 1), hi(M + 1) {
+    bs.init(M);
+    for (int i = 0; i <= M; i++) iota[i] = i;
+  }
+};
 
 // EHH12 as a step function of the offset, up to offset T, from the match
 // lengths of adjacent haplotypes in the sorted order at the core (step q):
 // len(i) = q - d[i], between i - 1 and i (-1 if they differ at the core,
 // where d[i] = q + 1)
-void ehh12_steps(const int* d, int q, int M, int T, StepFunction& sf,
-                 BlockSizes& bs, std::vector<int>& order,
-                 std::vector<int>& sorted, std::vector<int>& lo,
-                 std::vector<int>& hi, std::vector<int>& lcount,
-                 std::vector<std::pair<int, double>>& rev) {
-  double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
-  auto len = [d, q](int i) { return q - d[i]; };
-  // blocks are intervals of the sorted order: lo[i] is the first item of
-  // the block ending at i, hi[i] the last item of the block starting at i
-  // (only the ends of the blocks are set and read)
-  lo.resize(M);
-  hi.resize(M);
-  double P = 0;
-  auto merge = [&](int k) {
-    int L = lo[k - 1];
-    int R = hi[k];
-    int a = k - L;
-    int b = R - k + 1;
+void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
+                 StepFunction& sf, Ehh12Work& wk) {
+  const double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
+  const int T0 = std::max(T, 0);
+  // Branch-free selection of edges with len = q - d[i] < T0
+  // (equivalently d[i] >= q - T0 + 1).
+  const int d_min = q - T0 + 1;
+  int* EHH_RESTRICT ek = wk.ek.data();
+  int* EHH_RESTRICT el = wk.el.data();
+  ek[0] = 0;
+  int n = 0;
+  for (int i = 1; i < M; i++) {
+    int di = d[i];
+    ek[n + 1] = i;
+    el[n + 1] = q - di;
+    n += (di >= d_min);
+  }
+  ek[n + 1] = M;
+
+  BlockSizes& bs = wk.bs;
+  bs.clear();
+  int64_t two_P = 0;
+  if (M > 0) {
+    for (int r = 0; r <= n; r++) {
+      int sz = ek[r + 1] - ek[r];
+      bs.add(sz);
+      two_P += static_cast<int64_t>(sz) * (sz - 1);
+    }
+  }
+  int64_t P = two_P >> 1;
+
+  int* EHH_RESTRICT lo = wk.lo.data();
+  int* EHH_RESTRICT hi = wk.hi.data();
+  const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(int);
+  std::memcpy(lo, wk.iota.data(), nbytes);
+  std::memcpy(hi, wk.iota.data(), nbytes);
+
+  wk.rev.clear();
+  int first, second;
+
+  auto merge_edge = [&](int i) {
+    const int L = lo[i - 1];
+    const int R = hi[i];
+    const int km = ek[i];
+    const int a = km - ek[L];
+    const int b = ek[R + 1] - km;
     bs.remove(a);
     bs.remove(b);
     bs.add(a + b);
-    P += static_cast<double>(a) * b;
+    P += static_cast<int64_t>(a) * b;
     hi[L] = R;
     lo[R] = L;
   };
-  // values in reverse order of offset: first the blocks at offset T, then
-  // adding edges of decreasing length, ordered by a counting sort of the
-  // lengths < T (or by a comparison sort when T is large compared with M).
-  // The blocks at offset T are the runs of edges with len >= T: they are
-  // set up directly (as merging their edges in any order would, since the
-  // blocks and the number of pairs do not depend on the order), without
-  // updating the counts of sizes edge by edge
-  rev.clear();
-  int T0 = std::max(T, 0);
-  bs.clear(M);
-  int n_single = 0;
-  auto end_run = [&](int start, int end) {
-    // the block of items start..end - 1
-    int sz = end - start;
-    hi[start] = end - 1;
-    lo[end - 1] = start;
-    if (sz == 1) {
-      n_single++;
-      return;
-    }
-    bs.add(sz);
-    P += static_cast<double>(static_cast<int64_t>(sz) * (sz - 1) / 2);
-  };
+
   if (static_cast<int64_t>(T0) <= 8 * static_cast<int64_t>(M) + 64) {
-    lcount.assign(T0 + 1, 0);
-    // the edges with 0 <= len < T0, in order (counting sort, below)
-    order.resize(M);
-    int n_order = 0;
-    int start = 0;
-    for (int i = 1; i < M; i++) {
-      int l = len(i);
-      if (l < T0) {
-        end_run(start, i);
-        start = i;
-        if (l >= 0) {
-          lcount[l]++;
-          order[n_order++] = i;
-        }
-      }
+    // Counting sort of lengths in -1..T0-1 (shifted by +1 so -1 lands in
+    // bucket 0 and is ignored without a branch).
+    const size_t need = static_cast<size_t>(T0) + 2;
+    if (wk.lcount.size() < need) {
+      wk.lcount.resize(std::max(need, 2 * wk.lcount.size()));
     }
-    if (M > 0) end_run(start, M);
-    for (int l = T0 - 1, pos = 0; l >= 0; l--) {
-      int c = lcount[l];
-      lcount[l] = pos; // first position of length l (decreasing order)
+    int* EHH_RESTRICT lc = wk.lcount.data();
+    std::memset(lc, 0, static_cast<size_t>(T0 + 1) * sizeof(int));
+    for (int i = 1; i <= n; i++) {
+      lc[el[i] + 1]++;
+    }
+    int pos = 0;
+    for (int l = T0; l >= 1; l--) {
+      int c = lc[l];
+      lc[l] = pos;
       pos += c;
     }
-    sorted.resize(n_order);
-    for (int j = 0; j < n_order; j++) {
-      int i = order[j];
-      sorted[lcount[len(i)]++] = i;
+    int n_order = pos;
+    lc[0] = n_order; // sentinel bucket for len == -1 (el[i] + 1 == 0)
+    int* EHH_RESTRICT sorted = wk.sorted.data();
+    for (int i = 1; i <= n; i++) {
+      sorted[lc[el[i] + 1]++] = i;
     }
-    order.swap(sorted);
-    order.resize(n_order);
-  } else {
-    order.clear();
-    int start = 0;
-    for (int i = 1; i < M; i++) {
-      if (len(i) < T0) {
-        end_run(start, i);
-        start = i;
-        if (len(i) >= 0) order.push_back(i);
+    // Emit EHH12 at each length that has at least one edge, plus the final
+    // value at offset 0 (after all edges with len >= 0 are merged).
+    int start_l = 0;
+    for (int l = T0; l >= 1; l--) {
+      int end_l = lc[l];
+      if (end_l == start_l) continue;
+      bs.top2(first, second);
+      // l here is length + 1, i.e. next_len + 1
+      wk.rev.emplace_back(l, ehh12_value(P, first, second, Z));
+      for (int j = start_l; j < end_l; j++) {
+        merge_edge(sorted[j]);
       }
+      start_l = end_l;
     }
-    if (M > 0) end_run(start, M);
-    std::sort(order.begin(), order.end(),
-              [&len](int a, int b) { return len(a) > len(b); });
-  }
-  bs.add_n(1, n_single);
-  size_t e = 0;
-  int first, second;
-  while (true) {
-    // the blocks now hold for offsets in [next_len + 1, current upper end]
-    int next_len = (e < order.size()) ? len(order[e]) : -1;
     bs.top2(first, second);
-    rev.emplace_back(next_len + 1, ehh12_value(P, first, second, Z));
-    if (e >= order.size()) break;
-    int L = len(order[e]);
-    while (e < order.size() && len(order[e]) == L) merge(order[e++]);
+    wk.rev.emplace_back(0, ehh12_value(P, first, second, Z));
+  } else {
+    int* EHH_RESTRICT sorted = wk.sorted.data();
+    int n_order = 0;
+    for (int i = 1; i <= n; i++) {
+      sorted[n_order] = i;
+      n_order += (el[i] >= 0);
+    }
+    std::sort(sorted, sorted + n_order,
+              [el](int a, int b) { return el[a] > el[b]; });
+    int e = 0;
+    while (true) {
+      int next_len = (e < n_order) ? el[sorted[e]] : -1;
+      bs.top2(first, second);
+      wk.rev.emplace_back(next_len + 1, ehh12_value(P, first, second, Z));
+      if (e >= n_order) break;
+      int L = el[sorted[e]];
+      while (e < n_order && el[sorted[e]] == L) merge_edge(sorted[e++]);
+    }
   }
   // reverse into ascending offsets (the first entry starts at offset 0)
   sf.t.clear();
   sf.h.clear();
-  for (auto it = rev.rbegin(); it != rev.rend(); ++it) {
+  for (auto it = wk.rev.rbegin(); it != wk.rev.rend(); ++it) {
     if (!sf.t.empty() && it->first == sf.t.back()) {
       sf.h.back() = it->second;
     } else {
@@ -1558,11 +1603,9 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
   if (M == 0) return; // no haplotypes: no core can be scored
   int dir = forward ? 0 : 1;
   std::vector<unsigned char> x(M);
-  std::vector<int> order, sorted, lo, hi, lcount;
-  std::vector<std::pair<int, double>> rev;
+  Ehh12Work wk(M);
   DecayCap dcap;
   StepFunction sf;
-  BlockSizes bs;
 
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
@@ -1593,8 +1636,7 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int T_12;
     for (int cap = dcap.first(q, t_cap, true);;
          cap = DecayCap::next(cap, t_cap)) {
-      ehh12_steps(pb.d.data(), q, M, cap, sf, bs, order, sorted, lo, hi,
-                  lcount, rev);
+      ehh12_steps(pb.d.data(), q, M, cap, sf, wk);
       T_12 = first_decay_steps(sf, p.cutoff, cap);
       if (cap >= t_cap || T_12 != T_INF) break;
     }
