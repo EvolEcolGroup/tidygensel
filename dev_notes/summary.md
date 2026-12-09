@@ -19,14 +19,16 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 
 **Next steps**
 - [ ] **P1** [claude] Carry the re-time (`bench-workflows@fb5bf67`, `dev_notes/benchmark/desktop_2026-12_retime2/`) into the article and the paper (the benchmark article's session).
+- [ ] **P2** [review] Merge #19 (tests only, CI green, version 0.0.0.9007): scans of VCFs read by tidypopgen match the matrix of haplotypes and selscan v3.1.0.
 - [ ] **P1** [desktop] Full benchmark rerun on `main` with selscan v3.1.0 only (handover: reinstall, move the old checkpoints aside, `run_desktop.sh`, ~4-5 h for ws): the paper's timings and accuracy.
 - [ ] **P2** [review] Push `paper/math-and-clarity` (`7c3eab0`, the v3.1.0 comparison) when ready, after merging `main` into it.
 - [ ] **P2** [desktop] Monitor and collect the `manica01` benchmark + $\bar{T}$ experiment results (`dev_notes/benchmark/desktop_2026-12/`, tmux `tidygensel_bench`): unblocks finalising the paper.
 - [ ] **P2** [claude] Apply all edits from `dev_notes/paper_review_2026-12.md` and plug in the `manica01` benchmark tables and figures (`paper/tidygensel_mbe.qmd`, `paper/R/fig_schematic.R`), after the desktop run finishes.
 - [ ] **P2** [decide] The remaining items of `dev_notes/decisions.md` marked **[needs you]** (selscan reference, function names, missing data, the `group` column, reporting selscan's VCF results) plus paper submission TODOs (co-authors, funding, Zenodo DOIs).
-- [ ] **P3** [cleanup] Check, then delete the unmerged branches `ccr-b9133e3a-zzy7vf` and `phased_tibble` (superseded), and prune `manica01:~/project_temp/claude/tidygensel/` once benchmark results are committed.
+- [ ] **P3** [cleanup] Prune `manica01:~/project_temp/claude/tidygensel/` once benchmark results are committed.
 
 **Done**
+- Delete `phased_tibble` and `ccr-b9133e3a-zzy7vf` (superseded; the VCF tests of the first are ported in #19): 2026-12-09.
 - Merge #18 (`653ecd7`) and gensel#7 (`0e06e7b`): fewer threads can be faster past about 300,000 haplotypes; re-time on 8 P-cores finished (`bench-workflows@fb5bf67`): 2026-12-09.
 - Merge #17 (`75184b5`) and pin gensel to it (gensel#6, `9f0ca14`); desktop timings in `dev_notes/speed_2026-12.md`: 2026-12-09.
 - Delete the merged branches of tidygensel, gensel and tidypopgen's `perf/vcf-reader`: 2026-12-09.

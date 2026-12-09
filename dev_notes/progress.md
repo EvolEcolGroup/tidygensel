@@ -2,6 +2,13 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-09 (laptopX1gen14): tests of the handover from tidypopgen's VCF reader (#19, open); old branches deleted
+
+- **Done:** Ported the tests of the unmerged branch `phased_tibble` (November 2026) to `gen_tibble(phased = TRUE)`: `tests/testthat/test-tidypopgen_handover.R` (25 expectations): a phased VCF read by tidypopgen, the same VCF read unphased, two VCFs merged with `rbind()` and a `gt_as_vcf()` round trip give the same scans as the matrix of haplotypes, and match selscan v3.1.0. Until now no test read a VCF.
+- **Where:** `test/tidypopgen-handover`, PR #19 (open, CI green, version 0.0.0.9007, tests only): for Andrea to merge.
+- **Deleted on origin (Andrea agreed):** `phased_tibble` (tip `a2403e3`) and `ccr-b9133e3a-zzy7vf` (tip `0145fbf`, the first commit of `phased_tibble`); the rest of their content was superseded on `main`.
+- **Notes changed:** `summary.md`, `handover.md`.
+
 ## 2026-12-09 (laptopX1gen14, manica01): very large samples documented (#18, gensel#7); the article's second re-time
 
 - **Done:** Merged #18 (`653ecd7`, version 0.0.0.9006, CI green) and gensel#7 (`0e06e7b`): `n_cores` and gensel's `--threads` say that past about 300,000 haplotypes fewer threads can be faster. Documentation only: gensel's pin stays at `75184b5`.

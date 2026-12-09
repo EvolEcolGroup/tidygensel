@@ -14,13 +14,12 @@ v3.1.0) was merged into `main` on 2026-12-08: delete it and its worktree
 commit ahead of origin, **not pushed** (Andrea's request); merge `main`
 into it before more paper work.
 
-Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-clarity`, `perf/scan2`, `perf/speed`, `fix/map-parsing` and `readme-bib` (their later commits are on #13 and #14), gensel's `perf/reader` and `tidygensel-05f3c89`, tidypopgen's `perf/vcf-reader`, and `perf/kernel-large-samples` (#17)., `docs/n-cores-large-samples` (#18) and gensel's `docs/threads-large-samples`. The local prototype `perf/within-locus` and its worktree are deleted too.
+Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-clarity`, `perf/scan2`, `perf/speed`, `fix/map-parsing` and `readme-bib` (their later commits are on #13 and #14), gensel's `perf/reader` and `tidygensel-05f3c89`, tidypopgen's `perf/vcf-reader`, and `perf/kernel-large-samples` (#17)., `docs/n-cores-large-samples` (#18) and gensel's `docs/threads-large-samples`. `phased_tibble` and `ccr-b9133e3a-zzy7vf` (superseded; their VCF tests are ported in #19) are deleted too. The local prototype `perf/within-locus` and its worktree are deleted too.
 
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
 | `main` | the package, paper, benchmark scripts, and `dev_notes/paper_review_2026-12.md` | none | yes | n/a |
-| `phased_tibble` | an earlier move to tidypopgen's phased `gen_tibble`s (superseded on `main`) | `main` | yes | no: check, then delete |
-| `ccr-b9133e3a-zzy7vf` | a cloud review branch | `main` | yes | no: delete |
+| `test/tidypopgen-handover` | tests of scans on VCFs read by tidypopgen, ported from `phased_tibble` (#19, version 0.0.0.9007, CI green) | `main` | yes | no: for Andrea to merge |
 | `article-benchmark` | the benchmark article (another session); its handover has the article's next steps | `main` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
