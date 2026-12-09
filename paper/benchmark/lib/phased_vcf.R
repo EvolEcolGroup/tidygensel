@@ -97,15 +97,26 @@ add_populations <- function(x, populations) {
   x
 }
 
+# Read a selscan map file with tidygensel's read_genetic_map(), which
+# converts the genetic positions with strtod(), as selscan and gensel do.
+# R's own conversion (data.table::fread(), read.table(), used here until
+# tidygensel 0.0.0.9002) is not always correctly rounded, and read about
+# 0.03% of the positions of the benchmark's maps one unit in the last place
+# away; this changed the last digits of a few scores (e.g. 80 of the 1.3
+# million unphased XP-EHH scores of xp_chr1) relative to gensel.
 read_selscan_map <- function(path) {
-  if (requireNamespace("data.table", quietly = TRUE)) {
-    d <- data.table::fread(path, header = FALSE,
-      col.names = c("chr", "id", "cM", "pos"))
-    as.data.frame(d)
-  } else {
-    utils::read.table(path, header = FALSE,
-      col.names = c("chr", "id", "cM", "pos"), stringsAsFactors = FALSE)
+  if (utils::packageVersion("tidygensel") < "0.0.0.9002") {
+    stop(
+      "tidygensel 0.0.0.9002 or later is needed to read the map files ",
+      "exactly (read_genetic_map())",
+      call. = FALSE
+    )
   }
+  map <- tidygensel::read_genetic_map(path)
+  data.frame(
+    chr = map$chromosome, id = map$name, cM = map$genetic_dist,
+    pos = map$position, stringsAsFactors = FALSE
+  )
 }
 
 # ---------------------------------------------------------------------------
