@@ -949,8 +949,10 @@ struct Pbwt {
   // partition by the allele: block s holds the haplotypes with allele s)
   int cnt[3] = {0, 0, 0};
 
-  // before the first step
-  Pbwt(int M, int K) : M(M), K(K), a(M), d(M, 0), a_tmp(M), d_tmp(M) {
+  // before the first step (or starting a warm-up at step r_start, where all
+  // haplotypes match over the empty suffix beginning at r_start)
+  explicit Pbwt(int M, int K, int r_start = 0)
+    : M(M), K(K), a(M), d(M, r_start), a_tmp(M), d_tmp(M) {
     for (int i = 0; i < M; i++) a[i] = i;
   }
 
@@ -2106,59 +2108,193 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
           int n_chunks = std::max(1, std::min(n_chunks_max, n / min_chunk));
           // the positions and distances of the sweep, shared by its chunks
           auto geo = std::make_shared<const SweepGeometry>(*tp, p, forward);
-          Pbwt pb(M, K);
-          const RowAccess ra(tp->rows);
-          std::vector<unsigned char> x(M);
-          int al_cnt[3];
-          for (int c = 0; c < n_chunks; c++) {
-            int r_begin = static_cast<int>(static_cast<long long>(n) * c /
-                                           n_chunks);
-            int r_end = static_cast<int>(static_cast<long long>(n) * (c + 1) /
-                                         n_chunks);
-            if (c == n_chunks - 1) {
-              int e = 0;
-              run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
-                        *geo, pb, &e);
-              if (e) ep->store(1, std::memory_order_relaxed);
-              break;
+          // For any core q >= r_begin, no match extending before
+          // r_warm = r_begin - first_max_extend(r_begin) is ever used (since
+          // dist is non-decreasing, q - first_max_extend(q) >= r_warm for all
+          // q >= r_begin). Starting a chunk's PBWT at r_warm with d = r_warm
+          // produces bit-identical results while letting all chunks start in
+          // parallel with no serial pre-pass.
+          auto warm_start = [&](int r_begin) -> int {
+            if (r_begin <= 0) return 0;
+            int T_m = geo->first_max_extend(r_begin, p.max_extend, p.stat);
+            return (T_m == T_INF || T_m >= r_begin) ? 0 : (r_begin - T_m);
+          };
+          auto sum_warm = [&](int nc) -> long long {
+            long long w = 0;
+            for (int c = 1; c < nc; c++) {
+              int rb = static_cast<int>(static_cast<long long>(n) * c / nc);
+              w += rb - warm_start(rb);
             }
-            // the chunk works on its own copy of the PBWT state (order and
-            // divergences only), taken here, inside the try block: a copy
-            // made by the task construct itself (firstprivate(pb)) happens
-            // inside the OpenMP runtime, where an exception (bad_alloc)
-            // cannot be caught and terminates the program, whereas copying
-            // a shared_ptr cannot throw
-            auto st = std::make_shared<PbwtState>(PbwtState{pb.a, pb.d});
+            return w;
+          };
+          int n_indep = 1;
 #ifdef EHH_OMP_TASKS
-#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st, geo)
+          if (n_cores > 1 && n_sweeps < 2 * n_cores) {
+            int max_c = std::max(1, n / min_chunk);
+            // Choose a chunk count per sweep that fills all n_cores threads
+            // evenly (either 1x or 2x threads_per_sweep, avoiding awkward
+            // waves like 6 chunks on 4 threads).
+            int t1 = (n_cores + n_sweeps - 1) / n_sweeps;
+            int t2 = 2 * t1;
+            if (t2 <= max_c && t2 > 1 && sum_warm(t2) <= n / 3) {
+              n_indep = t2;
+            } else if (t1 <= max_c && t1 > 1 && sum_warm(t1) <= n) {
+              n_indep = t1;
+            } else if (max_c > 1 && max_c < t1 && sum_warm(max_c) <= n) {
+              n_indep = max_c;
+            }
+          }
 #endif
-            {
-              // (pb must not be named in here: as a variable private to the
-              // enclosing task, it would be firstprivate by default)
-              try {
-                Pbwt pb_chunk(M, K, std::move(*st));
-                st.reset();
-                int e = 0;
+          if (n_indep > 1) {
+            // Balance chunk 0 (no warm-up) against chunks 1..n_indep-1
+            // (which each pay a PBWT-only warm-up, ~0.45x the cost per locus
+            // of a full scan chunk), so all chunks finish together.
+            std::vector<int> bounds(n_indep + 1);
+            bounds[0] = 0;
+            bounds[n_indep] = n;
+            // Estimate warm-up length from the midpoint of the sweep.
+            int mid = n / 2;
+            int est_warm = mid - warm_start(mid);
+            // Warm-up is PBWT-only (~0.45x of a scanned locus).
+            int bonus = static_cast<int>(0.45 * est_warm);
+            // Chunk 0 gets L1 + bonus, chunks 1..n_indep-1 get L1 each,
+            // with L0 + (n_indep - 1) * L1 = n.
+            int l1 = std::max(1, (n - bonus) / n_indep);
+            int l0 = n - (n_indep - 1) * l1;
+            if (l0 < n && l0 > 0) {
+              bounds[1] = l0;
+              for (int c = 2; c < n_indep; c++) {
+                bounds[c] = l0 + static_cast<int>(
+                  static_cast<long long>(n - l0) * (c - 1) / (n_indep - 1));
+              }
+            } else {
+              for (int c = 1; c < n_indep; c++) {
+                bounds[c] = static_cast<int>(
+                  static_cast<long long>(n) * c / n_indep);
+              }
+            }
+            // Independent warm-up chunks: spawn chunks 0..n_indep-2 immediately
+            // so all threads start at t = 0, and run the last chunk here.
+            auto run_chunk = [&](int r_begin, int r_end) {
+              int r_warm = warm_start(r_begin);
+              Pbwt pb_chunk(M, K, r_warm);
+              int e = 0;
+              if (r_warm < r_begin && M > 0) {
+                const RowAccess ra(tp->rows);
+                std::vector<unsigned char> xw(M);
+                int al_cnt[3];
+                for (int r = r_warm; r < r_begin; r++) {
+                  int s = forward ? r : n - 1 - r;
+                  if (!dec.decode(base + nrow_fbm * tp->cols[s], ra, xw,
+                                  al_cnt)) {
+                    e = 1;
+                    break;
+                  }
+                  pb_chunk.update(r, xw, al_cnt);
+                }
+              }
+              if (!e) {
                 run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
                           *geo, pb_chunk, &e);
-                if (e) ep->store(1, std::memory_order_relaxed);
-              } catch (...) {
+              }
+              if (e) ep->store(1, std::memory_order_relaxed);
+            };
+            for (int c = 0; c < n_indep - 1; c++) {
+              int r_begin = bounds[c];
+              int r_end = bounds[c + 1];
+              int r_warm = warm_start(r_begin);
+#ifdef EHH_OMP_TASKS
+#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, r_warm, M, K, n, geo)
+#endif
+              {
+                try {
+                  Pbwt pb_chunk(M, K, r_warm);
+                  int e = 0;
+                  if (r_warm < r_begin && M > 0) {
+                    const RowAccess ra(tp->rows);
+                    std::vector<unsigned char> xw(M);
+                    int al_cnt[3];
+                    for (int r = r_warm; r < r_begin; r++) {
+                      int s = forward ? r : n - 1 - r;
+                      if (!dec.decode(base + nrow_fbm * tp->cols[s], ra, xw,
+                                      al_cnt)) {
+                        e = 1;
+                        break;
+                      }
+                      pb_chunk.update(r, xw, al_cnt);
+                    }
+                  }
+                  if (!e) {
+                    run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin,
+                              r_end, *geo, pb_chunk, &e);
+                  }
+                  if (e) ep->store(1, std::memory_order_relaxed);
+                } catch (...) {
 #ifdef _OPENMP
 #pragma omp critical(ehh_scan_exception)
 #endif
-                if (!*exc_p) *exc_p = std::current_exception();
+                  if (!*exc_p) *exc_p = std::current_exception();
+                }
               }
             }
-            // advance the PBWT to the start of the next chunk
-            bool ok = true;
-            for (int r = r_begin; r < r_end && ok; r++) {
-              int s = forward ? r : n - 1 - r;
-              ok = dec.decode(base + nrow_fbm * tp->cols[s], ra, x, al_cnt);
-              if (ok) pb.update(r, x, al_cnt);
-            }
-            if (!ok) {
-              ep->store(1, std::memory_order_relaxed);
-              break;
+            run_chunk(bounds[n_indep - 1], n);
+          } else {
+            // Fallback when max_extend is unbounded or larger than the
+            // chromosome: exact serial PBWT pre-pass.
+            Pbwt pb(M, K);
+            const RowAccess ra(tp->rows);
+            std::vector<unsigned char> x(M);
+            int al_cnt[3];
+            for (int c = 0; c < n_chunks; c++) {
+              int r_begin = static_cast<int>(static_cast<long long>(n) * c /
+                                             n_chunks);
+              int r_end = static_cast<int>(static_cast<long long>(n) * (c + 1) /
+                                           n_chunks);
+              if (c == n_chunks - 1) {
+                int e = 0;
+                run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
+                          *geo, pb, &e);
+                if (e) ep->store(1, std::memory_order_relaxed);
+                break;
+              }
+              // the chunk works on its own copy of the PBWT state (order and
+              // divergences only), taken here, inside the try block: a copy
+              // made by the task construct itself (firstprivate(pb)) happens
+              // inside the OpenMP runtime, where an exception (bad_alloc)
+              // cannot be caught and terminates the program, whereas copying
+              // a shared_ptr cannot throw
+              auto st = std::make_shared<PbwtState>(PbwtState{pb.a, pb.d});
+#ifdef EHH_OMP_TASKS
+#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st, geo)
+#endif
+              {
+                // (pb must not be named in here: as a variable private to the
+                // enclosing task, it would be firstprivate by default)
+                try {
+                  Pbwt pb_chunk(M, K, std::move(*st));
+                  st.reset();
+                  int e = 0;
+                  run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin,
+                            r_end, *geo, pb_chunk, &e);
+                  if (e) ep->store(1, std::memory_order_relaxed);
+                } catch (...) {
+#ifdef _OPENMP
+#pragma omp critical(ehh_scan_exception)
+#endif
+                  if (!*exc_p) *exc_p = std::current_exception();
+                }
+              }
+              // advance the PBWT to the start of the next chunk
+              bool ok = true;
+              for (int r = r_begin; r < r_end && ok; r++) {
+                int s = forward ? r : n - 1 - r;
+                ok = dec.decode(base + nrow_fbm * tp->cols[s], ra, x, al_cnt);
+                if (ok) pb.update(r, x, al_cnt);
+              }
+              if (!ok) {
+                ep->store(1, std::memory_order_relaxed);
+                break;
+              }
             }
           }
         } catch (...) {
