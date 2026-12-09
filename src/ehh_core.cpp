@@ -959,12 +959,13 @@ struct Pbwt {
     : M(M), K(K), a(std::move(st.a)), d(std::move(st.d)), a_tmp(M),
       d_tmp(M) {}
 
-  // add step k, with allele x[h] (0..K-1) for haplotype h
-  void update(int k, const std::vector<unsigned char>& x) {
+  // add step k, with allele x[h] (0..K-1) for haplotype h and allele counts
+  // al_cnt[0..K-1] already computed during decoding
+  void update(int k, const std::vector<unsigned char>& x, const int al_cnt[3]) {
     if (K == 2) {
-      update_2(k, x.data());
+      update_2(k, x.data(), al_cnt);
     } else {
-      update_3(k, x.data());
+      update_3(k, x.data(), al_cnt);
     }
   }
 
@@ -973,19 +974,23 @@ struct Pbwt {
   // divergence since the last haplotype of each allele). The haplotypes of
   // each allele come in runs in the sorted order, so the branch on the
   // allele is well predicted.
-  void update_2(int k, const unsigned char* x) {
+  void update_2(int k, const unsigned char* EHH_RESTRICT x,
+                const int al_cnt[3]) {
     const int m = M; // (a local copy: M could alias the int stores below)
-    int64_t n1, n2;
-    count_alleles(x, m, n1, n2);
-    cnt[0] = m - static_cast<int>(n1);
-    cnt[1] = static_cast<int>(n1);
+    cnt[0] = al_cnt[0];
+    cnt[1] = al_cnt[1];
     cnt[2] = 0;
-    int* at0 = a_tmp.data();
-    int* dt0 = d_tmp.data();
-    int* at1 = at0 + cnt[0];
-    int* dt1 = dt0 + cnt[0];
-    const int* ap = a.data();
-    const int* dp = d.data();
+    // Monomorphic locus: order a and divergences d[1..m-1] are unchanged.
+    if (cnt[0] == m || cnt[1] == m) {
+      if (m > 0) d[0] = k + 1;
+      return;
+    }
+    int* EHH_RESTRICT at0 = a_tmp.data();
+    int* EHH_RESTRICT dt0 = d_tmp.data();
+    int* EHH_RESTRICT at1 = at0 + cnt[0];
+    int* EHH_RESTRICT dt1 = dt0 + cnt[0];
+    const int* EHH_RESTRICT ap = a.data();
+    const int* EHH_RESTRICT dp = d.data();
     int p0 = k + 1, p1 = k + 1;
     for (int i = 0; i < m; i++) {
       int h = ap[i];
@@ -1007,21 +1012,24 @@ struct Pbwt {
   }
 
   // the same for three alleles (unphased genotypes 0, 1, 2)
-  void update_3(int k, const unsigned char* x) {
+  void update_3(int k, const unsigned char* EHH_RESTRICT x,
+                const int al_cnt[3]) {
     const int m = M;
-    int64_t sum, n2;
-    count_alleles(x, m, sum, n2);
-    cnt[2] = static_cast<int>(n2);
-    cnt[1] = static_cast<int>(sum - 2 * n2);
-    cnt[0] = m - cnt[1] - cnt[2];
-    int* at0 = a_tmp.data();
-    int* dt0 = d_tmp.data();
-    int* at1 = at0 + cnt[0];
-    int* dt1 = dt0 + cnt[0];
-    int* at2 = at1 + cnt[1];
-    int* dt2 = dt1 + cnt[1];
-    const int* ap = a.data();
-    const int* dp = d.data();
+    cnt[0] = al_cnt[0];
+    cnt[1] = al_cnt[1];
+    cnt[2] = al_cnt[2];
+    if (cnt[0] == m || cnt[1] == m || cnt[2] == m) {
+      if (m > 0) d[0] = k + 1;
+      return;
+    }
+    int* EHH_RESTRICT at0 = a_tmp.data();
+    int* EHH_RESTRICT dt0 = d_tmp.data();
+    int* EHH_RESTRICT at1 = at0 + cnt[0];
+    int* EHH_RESTRICT dt1 = dt0 + cnt[0];
+    int* EHH_RESTRICT at2 = at1 + cnt[1];
+    int* EHH_RESTRICT dt2 = dt1 + cnt[1];
+    const int* EHH_RESTRICT ap = a.data();
+    const int* EHH_RESTRICT dp = d.data();
     int p0 = k + 1, p1 = k + 1, p2 = k + 1;
     for (int i = 0; i < m; i++) {
       int h = ap[i];
@@ -1047,52 +1055,37 @@ struct Pbwt {
     a.swap(a_tmp);
     d.swap(d_tmp);
   }
+};
 
-  // the sum of the n alleles x[0..n-1] (each 0, 1 or 2), and the number of
-  // 2s, eight bytes at a time (each byte of a 64-bit word is a lane; at
-  // most 64 words are added before the lanes, at most 2 * 64, are summed)
-  static void count_alleles(const unsigned char* x, int n, int64_t& sum,
-                            int64_t& n2) {
-    const uint64_t lo7 = 0x7F7F7F7F7F7F7F7FULL;
-    const uint64_t even = 0x00FF00FF00FF00FFULL;
-    const uint64_t ones16 = 0x0001000100010001ULL;
-    // the sum of the 8 lanes of w (each <= 255)
-    auto hsum = [&](uint64_t w) {
-      uint64_t v = (w & even) + ((w >> 8) & even);
-      return static_cast<int64_t>((v * ones16) >> 48);
-    };
-    sum = 0;
-    n2 = 0;
-    int i = 0;
-    while (n - i >= 8) {
-      int words = std::min((n - i) / 8, 64);
-      uint64_t s1 = 0, s2 = 0;
-      for (int j = 0; j < words; j++, i += 8) {
-        uint64_t w;
-        std::memcpy(&w, x + i, 8);
-        s1 += w;
-        s2 += (w >> 1) & lo7;
+/******************************************************************************/
+// Decoding of a column of genotypes into haplotype alleles (with fused allele
+// counting and a contiguous-row fast path)
+
+struct RowAccess {
+  const size_t* rp;
+  size_t n;
+  size_t row0;
+  bool contig;
+
+  explicit RowAccess(const std::vector<size_t>& rows)
+    : rp(rows.data()), n(rows.size()), row0(rows.empty() ? 0 : rows[0]),
+      contig(true) {
+    for (size_t i = 1; i < n; i++) {
+      if (rp[i] != row0 + i) {
+        contig = false;
+        break;
       }
-      sum += hsum(s1);
-      n2 += hsum(s2);
-    }
-    for (; i < n; i++) {
-      sum += x[i];
-      n2 += x[i] >> 1;
     }
   }
 };
 
-/******************************************************************************/
-// Decoding of a column of genotypes into haplotype alleles
-
 struct Decoder {
   bool phased;
   // phased: the alleles of the two haplotypes of each byte value, as the
-  // two bytes written to x (0xFF 0xFF if missing); unphased: the dosage
-  // (0xFF if missing)
+  // two bytes written to x (0xFFFF if missing); unphased: low byte = dosage
+  // (0..2), high byte = dosage >> 1 (0..1), 0xFFFF if missing.
   uint16_t lut12[256];
-  unsigned char lutg[256];
+  uint16_t lutg[256];
 
   Decoder(bool phased, const ByteCode& code) : phased(phased) {
     // only the tables of the data type are read (hap1 and hap2, or dosage:
@@ -1108,39 +1101,101 @@ struct Decoder {
           static_cast<unsigned char>(ok ? v1 : 0xFF),
           static_cast<unsigned char>(ok ? v2 : 0xFF)};
         std::memcpy(&lut12[b], pair, 2);
-        lutg[b] = 0xFF;
+        lutg[b] = 0xFFFF;
       } else {
         int g = code.dosage[b];
-        lutg[b] = static_cast<unsigned char>((g >= 0 && g <= 2) ? g : 0xFF);
+        if (g >= 0 && g <= 2) {
+          lutg[b] = static_cast<uint16_t>(g | ((g >> 1) << 8));
+        } else {
+          lutg[b] = 0xFFFF;
+        }
         lut12[b] = 0xFFFF;
       }
     }
   }
 
-  // returns false if a missing genotype is found (the whole column is
-  // decoded, and checked once: valid alleles have no bit above the lowest,
-  // valid dosages none above the second)
-  bool decode(const unsigned char* col, const std::vector<size_t>& rows,
-              std::vector<unsigned char>& x) const {
-    size_t n = rows.size();
-    const size_t* rp = rows.data();
-    unsigned char* xp = x.data();
+  // Decode one column into x and write the allele counts into al_cnt[0..2].
+  // Returns false if a missing genotype is found (checked once from bad).
+  bool decode(const unsigned char* EHH_RESTRICT col, const RowAccess& ra,
+              std::vector<unsigned char>& x, int al_cnt[3]) const {
+    const size_t n = ra.n;
+    unsigned char* EHH_RESTRICT xp = x.data();
     if (phased) {
+      const uint16_t* EHH_RESTRICT lut = lut12;
       uint16_t bad = 0;
-      for (size_t i = 0; i < n; i++) {
-        uint16_t v = lut12[col[rp[i]]];
-        bad |= v;
-        std::memcpy(xp + 2 * i, &v, 2);
+      size_t n1 = 0;
+      size_t i = 0;
+      if (ra.contig) {
+        const unsigned char* EHH_RESTRICT c = col + ra.row0;
+        while (i < n) {
+          const size_t end = std::min(n, i + static_cast<size_t>(255));
+          uint32_t acc = 0;
+          for (; i < end; i++) {
+            uint16_t v = lut[c[i]];
+            bad |= v;
+            acc += v;
+            std::memcpy(xp + 2 * i, &v, 2);
+          }
+          n1 += (acc & 0xFFu) + (acc >> 8);
+        }
+      } else {
+        const size_t* EHH_RESTRICT rp = ra.rp;
+        while (i < n) {
+          const size_t end = std::min(n, i + static_cast<size_t>(255));
+          uint32_t acc = 0;
+          for (; i < end; i++) {
+            uint16_t v = lut[col[rp[i]]];
+            bad |= v;
+            acc += v;
+            std::memcpy(xp + 2 * i, &v, 2);
+          }
+          n1 += (acc & 0xFFu) + (acc >> 8);
+        }
       }
-      return (bad & 0xFEFE) == 0;
+      if ((bad & 0xFEFEu) != 0) return false;
+      al_cnt[1] = static_cast<int>(n1);
+      al_cnt[0] = static_cast<int>(2 * n - n1);
+      al_cnt[2] = 0;
+      return true;
     } else {
-      unsigned char bad = 0;
-      for (size_t i = 0; i < n; i++) {
-        unsigned char g = lutg[col[rp[i]]];
-        bad |= g;
-        xp[i] = g;
+      const uint16_t* EHH_RESTRICT lut = lutg;
+      uint16_t bad = 0;
+      size_t sum = 0, n2 = 0;
+      size_t i = 0;
+      if (ra.contig) {
+        const unsigned char* EHH_RESTRICT c = col + ra.row0;
+        while (i < n) {
+          const size_t end = std::min(n, i + static_cast<size_t>(127));
+          uint32_t acc = 0;
+          for (; i < end; i++) {
+            uint16_t v = lut[c[i]];
+            bad |= v;
+            acc += v;
+            xp[i] = static_cast<unsigned char>(v);
+          }
+          sum += (acc & 0xFFu);
+          n2 += (acc >> 8);
+        }
+      } else {
+        const size_t* EHH_RESTRICT rp = ra.rp;
+        while (i < n) {
+          const size_t end = std::min(n, i + static_cast<size_t>(127));
+          uint32_t acc = 0;
+          for (; i < end; i++) {
+            uint16_t v = lut[col[rp[i]]];
+            bad |= v;
+            acc += v;
+            xp[i] = static_cast<unsigned char>(v);
+          }
+          sum += (acc & 0xFFu);
+          n2 += (acc >> 8);
+        }
       }
-      return (bad & 0xFC) == 0;
+      if ((bad & 0xFEFCu) != 0) return false;
+      al_cnt[2] = static_cast<int>(n2);
+      al_cnt[1] = static_cast<int>(sum - 2 * n2);
+      al_cnt[0] = static_cast<int>(n) - al_cnt[1] - al_cnt[2];
+      return true;
     }
   }
 };
@@ -1169,7 +1224,9 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int n_val = p.phased ? 2 : 4;
   int dir = forward ? 0 : 1; // forward sweep = downstream extension
   if (M == 0) return; // no haplotypes: no core can be scored
+  const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
+  int al_cnt[3];
   BlockCurveWork wk(M);
   DecayCap dcap[3]; // one per block (allele)
   PairCurve cv[3], cc;
@@ -1183,11 +1240,11 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, task.rows, x)) {
+    if (!dec.decode(col, ra, x, al_cnt)) {
       *err = 1;
       return;
     }
-    pb.update(r, x);
+    pb.update(r, x, al_cnt);
     if (!task.is_core[s]) continue;
 
     int q = r;
@@ -1363,7 +1420,9 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int n_val = 2;
   int dir = forward ? 0 : 1;
   if (M == 0) return; // no haplotypes: no core can be scored
+  const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
+  int al_cnt[3];
   std::vector<int> hap_pop(M);
   for (int i = 0; i < n_ind; i++) {
     if (p.phased) {
@@ -1408,11 +1467,11 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, task.rows, x)) {
+    if (!dec.decode(col, ra, x, al_cnt)) {
       *err = 1;
       return;
     }
-    pb.update(r, x);
+    pb.update(r, x, al_cnt);
     if (!task.is_core[s]) continue;
     {
       // a core must segregate in the pooled sample: for unphased data, loci
@@ -1745,7 +1804,9 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
   int M = 2 * n_ind;
   if (M == 0) return; // no haplotypes: no core can be scored
   int dir = forward ? 0 : 1;
+  const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
+  int al_cnt[3];
   Ehh12Work wk(M);
   DecayCap dcap;
   StepFunction sf;
@@ -1753,11 +1814,11 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, task.rows, x)) {
+    if (!dec.decode(col, ra, x, al_cnt)) {
       *err = 1;
       return;
     }
-    pb.update(r, x);
+    pb.update(r, x, al_cnt);
     if (!task.is_core[s]) continue;
     // a core must be polymorphic, as for iHS (EHH12 would be defined at a
     // monomorphic core, but neither tidygensel nor gensel uses such a core,
@@ -2026,7 +2087,9 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
           // the positions and distances of the sweep, shared by its chunks
           auto geo = std::make_shared<const SweepGeometry>(*tp, p, forward);
           Pbwt pb(M, K);
+          const RowAccess ra(tp->rows);
           std::vector<unsigned char> x(M);
+          int al_cnt[3];
           for (int c = 0; c < n_chunks; c++) {
             int r_begin = static_cast<int>(static_cast<long long>(n) * c /
                                            n_chunks);
@@ -2070,8 +2133,8 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
             bool ok = true;
             for (int r = r_begin; r < r_end && ok; r++) {
               int s = forward ? r : n - 1 - r;
-              ok = dec.decode(base + nrow_fbm * tp->cols[s], tp->rows, x);
-              if (ok) pb.update(r, x);
+              ok = dec.decode(base + nrow_fbm * tp->cols[s], ra, x, al_cnt);
+              if (ok) pb.update(r, x, al_cnt);
             }
             if (!ok) {
               ep->store(1, std::memory_order_relaxed);
