@@ -51,7 +51,7 @@ genotypes. `is_phased()` recognises phased data from their `code256`.
 
 ```r
 library(tidygensel)
-x <- example_phased_gt() # 2 populations x 62 individuals, 2000 loci
+x <- example_phased_gt() # 2 populations x 50 individuals, 14,922 loci
 x_grouped <- dplyr::group_by(x, population)
 
 # iHS and nSL, for each population (with standardised scores)
@@ -65,13 +65,13 @@ xpehh <- loci_xpehh(x_grouped, pop_a = "pop1", pop_b = "pop2")
 ihh12 <- loci_ihh12(x_grouped)
 
 # windows enriched in extreme scores
-windows_extreme_scores(nsl, window_size = 50000, min_loci = 5)
+windows_extreme_scores(nsl, n_quantiles = 1)
 
 # unphased versions (selscan 2.0) on the same data
 ihs_unphased <- loci_ihs(x_grouped, phased = FALSE)
 
 # EHH decay around a locus
-decay <- ehh_decay(x, locus = "Locus1000", window = 50000)
+decay <- ehh_decay(x_grouped, locus = "1_1970366", window = 3e5)
 ```
 
 ## Validation

@@ -25,6 +25,13 @@ test_that("ehh_decay matches the reference homozygosity", {
   expect_equal(d$ehh0[i_focal], 1)
   # unphased
   du <- ehh_decay(x, locus = focal, window = 1e5, phased = FALSE)
-  expect_named(du, c("name", "position", "distance", "genetic_distance",
-    "ehh2", "ehh0", "ehh"))
+  expect_named(du, c("name", "chromosome", "position", "distance",
+    "genetic_distance", "ehh2", "ehh0", "ehh"))
+  # the loci columns are those of the loci table (as in loci_ihs())
+  shown <- tidypopgen::show_loci(x)
+  rows <- match(d$name, shown$name)
+  expect_identical(d$chromosome, shown$chromosome[rows])
+  expect_identical(d$position, shown$position[rows])
+  expect_named(d, c("name", "chromosome", "position", "distance",
+    "genetic_distance", "ehh1", "ehh0", "ehh"))
 })
