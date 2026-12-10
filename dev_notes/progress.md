@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (manica01): #28 merged; README's phased encoding as a table (#29)
+
+- **Done:** #28 merged into `main` (`4a7d18e`), with Andrea's edits to the paper's introduction and the README, and the typo fix.
+- **#29** (`docs/readme-phased`, into `main`): Andrea found the README's phased codes incoherent. They match tidypopgen's encoding, but bytes and `code_phased` dosages were two lists in one sentence; now a table (byte, genotype, dosage). Pipes escaped outside code spans: pandoc 3.1.3 prints `\|` inside them; checked with pandoc and GitHub's renderer.
+- `docs/benchmark-article` on origin has one commit after #28's merge (the same README change, carried by #29): delete the branch.
+
 ## 2026-12-10 (manica01): the benchmark article reads one set of results
 
 - **Andrea:** clean up the benchmark article on `main`: no generations of runs, only the latest, with the versions used. #27 (retime4) was merged into `main` first (`57baffb`).
