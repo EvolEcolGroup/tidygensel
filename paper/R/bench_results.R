@@ -296,15 +296,17 @@ fig_bench_scaling <- function(cells, sites) {
     theme_minimal(base_size = 9)
 }
 
-#' Time per core against the mean extension
+#' The extension experiment: time per core against the mean extension
 #'
 #' gensel and tidygensel from the re-timing (retime2s), selscan from
 #' retime3.
 #'
-#' @return a ggplot, or a placeholder if there are no results yet.
+#' @return a data frame with one row per experiment, tool and maximum
+#'   extension: `mean_T_per_dir` (loci) and `us_per_core` (scan time per
+#'   scored core, µs); or NULL if there are no results yet.
 #' @examples
-#' fig_bench_extension()
-fig_bench_extension <- function() {
+#' bench_extension()
+bench_extension <- function() {
   # gensel and tidygensel from retime2s, selscan from retime3 (its runs of
   # December failed)
   timings <- bench_read_retime("extension_timings.tsv")
@@ -312,9 +314,9 @@ fig_bench_extension <- function() {
   tbar <- bench_read("extension_tbar.tsv", retime_dirs[2])
   if (is.null(tbar)) tbar <- bench_read("extension_tbar.tsv")
   if (is.null(timings) || is.null(tbar)) {
-    return(placeholder_fig("Cost against extension", "results pending"))
+    return(NULL)
   }
-  d <- timings |>
+  timings |>
     dplyr::filter(status == "ok") |>
     dplyr::mutate(scan_s = dplyr::if_else(
       startsWith(tool, "selscan"), inner_s - load_s, inner_s
@@ -335,6 +337,40 @@ fig_bench_extension <- function() {
       ),
       us_per_core = 1e6 * scan_s / n_cores_scored
     )
+}
+
+#' How the time per core grows over each extension experiment
+#'
+#' @param d the output of [bench_extension()].
+#' @return a data frame with one row per experiment and tool: `t_ratio`,
+#'   the largest mean extension over the smallest, and `cost_ratio`, the
+#'   time per core at the largest over that at the smallest; or NULL.
+#' @examples
+#' bench_extension_growth()
+bench_extension_growth <- function(d = bench_extension()) {
+  if (is.null(d)) {
+    return(NULL)
+  }
+  d |>
+    dplyr::group_by(experiment, tool) |>
+    dplyr::summarise(
+      t_ratio = max(mean_T_per_dir) / min(mean_T_per_dir),
+      cost_ratio = us_per_core[which.max(mean_T_per_dir)] /
+        us_per_core[which.min(mean_T_per_dir)],
+      .groups = "drop"
+    )
+}
+
+#' Time per core against the mean extension (the figure)
+#'
+#' @param d the output of [bench_extension()].
+#' @return a ggplot, or a placeholder if there are no results yet.
+#' @examples
+#' fig_bench_extension()
+fig_bench_extension <- function(d = bench_extension()) {
+  if (is.null(d)) {
+    return(placeholder_fig("Cost against extension", "results pending"))
+  }
   ggplot(d, aes(mean_T_per_dir, us_per_core, colour = tool)) +
     geom_line() +
     geom_point(size = 1.2) +
@@ -351,7 +387,8 @@ fig_bench_extension <- function() {
 #' The imports of the VCF files into tidypopgen
 #'
 #' The first repeat is dropped when there are at least three, and the
-#' fastest of the others is reported, as for the scans.
+#' fastest of the others is reported, with the largest memory, as for the
+#' scans.
 #'
 #' @param timings the timings of the paper ([bench_timings()]).
 #' @return a data frame: dataset, threads, `time_s` (s), `memory_gb` (GB).
@@ -373,7 +410,8 @@ bench_imports <- function(timings) {
     dplyr::group_by(dataset, threads) |>
     dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
     dplyr::summarise(
-      time_s = min(wall_s), memory_gb = min(anon_kb) / 1024^2,
+      # the sampler can only miss the peak: the largest over the repeats
+      time_s = min(wall_s), memory_gb = max(anon_kb) / 1024^2,
       .groups = "drop"
     )
 }

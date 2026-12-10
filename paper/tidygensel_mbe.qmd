@@ -1179,6 +1179,21 @@ with `--alt` once all haplotypes are distinct.
 ```{r}
 #| label: bench-numbers
 bn <- bench_numbers(bench_cells_all, bench_timings_all)
+# how the time per core grows in the extension experiment (fig-extension)
+bx <- bench_extension_growth()
+bx_of <- function(exp_prefix, tool_id, what = "cost_ratio") {
+  if (is.null(bx)) {
+    return(NA_real_)
+  }
+  bx[[what]][startsWith(bx$experiment, exp_prefix) & bx$tool == tool_id][1]
+}
+bx_fold <- function(x) {
+  fmt <- dplyr::if_else(x < 10, "%.1f", "%.0f")
+  dplyr::if_else(is.na(x), "–", sprintf(fmt, x))
+}
+bx_pct <- function(x) {
+  dplyr::if_else(is.na(x), "–", sprintf("%.0f%%", 100 * (x - 1)))
+}
 ```
 
 We first compare scan times, which leave out reading the input
@@ -1194,7 +1209,7 @@ tidygensel was `r bn$tg_min` to `r bn$tg_max` times faster than that
 of selscan (median `r bn$tg_med`), and that of gensel `r bn$gs_min` to
 `r bn$gs_max` times (median `r bn$gs_med`). The speedups were largest
 on the simulated sweep, where EHH extends over thousands of loci
-(@fig-extension): selscan took `r bn$sw_ss` for phased iHS with eight
+(@tbl-bench-ihs): selscan took `r bn$sw_ss` for phased iHS with eight
 threads, tidygensel `r bn$sw_tg`. They were smallest for nSL and the
 cross-population statistics, whose extensions are short (at most 100 loci
 for nSL and XP-nSL by default). Over the `r bn$n_x` analyses, the speedup
@@ -1202,7 +1217,17 @@ of tidygensel grew with the mean number of loci crossed by an extension in
 each direction, $\bar T$ (@sec-complexity; correlation of their
 logarithms, `r bn$tbar_r`), which ranged from `r bn$tbar_min` loci to
 `r bn$tbar_c19` for phased iHS on chromosome 19 and `r bn$tbar_sw` on the
-simulated sweep. With eight threads, half the scans of
+simulated sweep. When $\bar T$ was varied through the maximum extension
+(@fig-extension), the time per core of selscan grew
+`r bx_fold(bx_of("A", "selscan v3.1.0"))`-fold as $\bar T$ rose
+`r bx_fold(bx_of("A", "selscan v3.1.0", "t_ratio"))`-fold on the window of
+chromosome 19, against `r bx_fold(bx_of("A", "gensel"))`-fold for gensel
+and `r bx_fold(bx_of("A", "tidygensel"))`-fold for tidygensel, which keep
+more edges and scan longer bitsets as the extension grows
+(@sec-complexity). On the simulated sweep, a
+`r bx_fold(bx_of("B", "tidygensel", "t_ratio"))`-fold rise in $\bar T$
+added `r bx_pct(bx_of("B", "gensel"))` to the time per core of gensel and
+`r bx_pct(bx_of("B", "tidygensel"))` to that of tidygensel. With eight threads, half the scans of
 tidygensel took less than `r bn$tg_scan_med`. On the largest datasets, the
 scan of phased iHS with eight threads took `r bn$c1_tg` in tidygensel on
 chromosome 1 (against `r bn$c1_ss` in selscan) and `r bn$nn_tg` on
@@ -1400,7 +1425,7 @@ fig_bench_scaling(bench_cells_all, bench_sites)
 
 ```{r}
 #| label: fig-extension
-#| fig-cap: "Scan time per scored core (one thread) against the mean number of loci crossed by the extension ($\\bar T$), varied through the maximum extension: (A) phased nSL on 5 Mb of chromosome 19, maximum extension 10 to 1,000 loci; (B) phased iHS on the simulated sweep, 50 kb to 5 Mb (tidygensel and gensel only; selscan takes hours per point there at one thread). The cost of extension-based scans grows with $\\bar T$, and that of tidygensel hardly at all (@sec-complexity)."
+#| fig-cap: "Scan time per scored core (one thread) against the mean number of loci crossed by the extension ($\\bar T$), varied through the maximum extension: (A) phased nSL on 5 Mb of chromosome 19, maximum extension 10 to 1,000 loci; (B) phased iHS on the simulated sweep, 50 kb to 5 Mb (tidygensel and gensel only; selscan takes hours per point there at one thread). The time per core of selscan grows about in proportion to $\\bar T$, those of gensel and tidygensel far more slowly (@sec-res-perf)."
 #| fig-width: 6.5
 #| fig-height: 2.6
 fig_bench_extension()
