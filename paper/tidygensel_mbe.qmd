@@ -274,7 +274,7 @@ compare the haplotypes carrying each allele at the core, with unstandardised
 score $\log_{10}(\mathrm{iHH}_1/\mathrm{iHH}_0)$, where $\mathrm{iHH}_a$ 
 integrates the EHH of the haplotypes with allele $a$ (the opposite sign to the 
 $\ln(\mathrm{iHH}_0/\mathrm{iHH}_1)$ of @voight2006); XP-EHH and XP-nSL compare all
-haplotypes of two populations, A and B,with score
+haplotypes of two populations, A and B, with score
 $\log_{10}(\mathrm{iHH}_A/\mathrm{iHH}_B)$ [@sabeti2007; @szpiech2021]. iHH12
 integrates
 $$
@@ -308,7 +308,7 @@ otherwise [@rahman2026].
 
 Scores are standardised by subtracting the mean and dividing by the sample
 standard deviation of the unstandardised scores of a set of loci: for iHS
-and nSL, the scored loci in the same one of 100 bins of width 0.01of the
+and nSL, the scored loci in the same one of 100 bins of width 0.01 of the
 derived allele frequency (the loci of bins with fewer than 20 scores, or
 whose scores are all equal, are not standardised); for XP-EHH, XP-nSL and
 iHH12, all the scored loci of the genome [@voight2006; @rahman2026].
@@ -328,7 +328,7 @@ iHH12, all the scored loci of the genome [@voight2006; @rahman2026].
 
 ## Stopping rules {#sec-rules}
 
-Selscan extends a core one locus at a time; if EHH at the core is already at
+selscan extends a core one locus at a time; if EHH at the core is already at
 or below the cutoff (0.05 by default), no step is taken and the integral is
 0. Otherwise, after each step it adds the trapezoid of each curve still being
 integrated, then stops if the EHH of the stopping curve is at or below the
@@ -447,7 +447,7 @@ All the $p_u$ and $r_u$ (the "all nearest smaller values" of the sequence
 $\ell$; @berkman1993) are found in a single pass over the edges, keeping a
 stack of edges of strictly increasing length: when edge $v$ pops edge $u$
 from the stack (because $\ell_v\le\ell_u$), $r_u = v$, and $p_u$ is the edge
-below $u$ in the stack, because lengths increase up the stack and edges never 
+below $u$ in the stack (lengths increase up the stack); edges never 
 popped have $r_u = m$. Each edge is pushed and popped once, so the pass costs
 $O(m)$. The stack reads the divergence array directly: it compares the
 offsets $\ell_u + 1 = q + 1 - d_q[u]$, which is the same as comparing match
@@ -485,7 +485,7 @@ edge itself. Dropping it, while the edges that are kept retain their
 positions in the order, therefore leaves $p_v$ and $r_v$, and so $w_v$
 (@eq-w), unchanged for every edge $v$ with $\ell_v + 1 \le c$. A first,
 branch-free pass over the block keeps the edges with $\ell_u + 1 \le c$,
-with their positions, and only these go through the stack. The cap is at
+with their positions, and only these are used to build the curve. The cap is at
 most $T_{\max}$, the largest offset that can be reached from the core, set
 by the end of the chromosome ($q$) and by the maximum extension. It is
 usually much smaller, close to the offset where EHH decays (@sec-cap).
