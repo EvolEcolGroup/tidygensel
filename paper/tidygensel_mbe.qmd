@@ -206,7 +206,7 @@ also been used to find maximal perfect haplotype blocks [@alanko2020], a
 pattern proposed for selection scans [@cunha2018]. The information it
 maintains is exactly what EHH needs: EHH at $t$ loci from a core is the
 fraction of pairs of haplotypes whose match, starting at the core, extends
-over at least $t$ loci. Here we provie a complete approach to compute EHH-based
+over at least $t$ loci. Here we provide a complete approach to compute EHH-based
 statistics from the PBWT.
 
 Here we show how to compute EHH-based statistics exactly from the PBWT, and
