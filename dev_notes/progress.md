@@ -4,7 +4,7 @@ Newest entry first. Never rewrite old entries.
 
 ## 2026-12-10 (laptopX1): `main` merged into `dev`
 
-- #27 merged into `main` (Andrea, 08:08), then #28, #29 and Jiaxu's paper commits. Branch `merge/main-into-dev` (from `dev`, 0.1.1.9002 after #26) merges `main`: conflicts only in `progress.md` and `summary.md`, both sides kept. Version 0.1.1.9003 (the README is in the built package). PR #PRNUM into `dev`, for Andrea to merge.
+- #27 merged into `main` (Andrea, 08:08), then #28, #29 and Jiaxu's paper commits. Branch `merge/main-into-dev` (from `dev`, 0.1.1.9002 after #26) merges `main`: conflicts only in `progress.md` and `summary.md`, both sides kept. Version 0.1.1.9003 (the README is in the built package). PR #30 into `dev`, for Andrea to merge.
 
 ## 2026-12-10 (manica01): #28 merged; README's phased encoding as a table (#29)
 

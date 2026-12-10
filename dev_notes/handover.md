@@ -34,7 +34,7 @@ of version. gensel follows the same model: `main` 0.1.0, `dev` 0.1.0.9000
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P1** [review] Merge PR #PRNUM (`merge/main-into-dev`) into `dev`
+### 1. **P1** [review] Merge PR #30 (`merge/main-into-dev`) into `dev`
 
 - `main` merged into `dev`: #27, #28, #29 and Jiaxu's three commits to the
   paper (`ff2abb1`, `3a941a3`, `27f7693`). Conflicts only in
@@ -59,7 +59,7 @@ The next steps of `summary.md`, in the same order and with the same labels.
 ### 2. **P2** [review] #21 stays on `dev` (speed session)
 
 - #21 (open) carries 0.1.1.9001, but `dev` is now 0.1.1.9002 (#26) and
-  0.1.1.9003 after PR #PRNUM: it needs `dev` merged in and the next
+  0.1.1.9003 after PR #30: it needs `dev` merged in and the next
   version. Not re-timed: the paper's numbers are those of 0.1.1.
 
 ### 3. **P2** [decide] Paper TODOs and open decisions
