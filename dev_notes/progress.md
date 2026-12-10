@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1): the benchmark PRs merged; Jiaxu Han an author of the paper
+
+- **Merged (Andrea asked):** #13 (`33abe80`), #15 (`d5ce8e7`), #14 (`5d103eb`), #9 (`9b581af`), then #22 after `main` was merged into it. No version bumps: none changes the package's code (as for #8 and #10). Commits that touch only docs skip CI (`[skip ci]`; Andrea). The website's article and the README now show the final benchmark.
+- **Paper:** Jiaxu Han first author, Andrea Manica last and corresponding (Andrea; first set the other way round, then swapped). Jiaxu Han's affiliation is given as the Department of Zoology, with a TODO to check it.
+- **Notes changed:** `summary.md`, `handover.md` (branches, tasks renumbered).
+
 ## 2026-12-10 (laptopX1): no re-time with integer locus names
 
 - **Decision (Andrea):** no re-time of tidygensel with integer locus names (`names_as_int = TRUE`) or after #21: "the numbers are good enough for the current paper". The paper, article and README keep retime2, retime2s and retime3 (character names, `75184b5`).

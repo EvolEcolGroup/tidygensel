@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-10 (laptopX1; the benchmark is finished and in five PRs).
+Updated 2026-12-10 (laptopX1; the benchmark is finished and merged: #13, #15, #22, #14, #9).
 For the next session: read this and `summary.md` first. History is in
 `progress.md`; the project, its parts and its conventions are in
 `project.md`, and the designs in the topic documents listed in `README.md`.
@@ -11,35 +11,21 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
-| `main` | the package (0.0.0.9007), paper, benchmark scripts | none | yes | n/a |
-| `bench-map-rerun` | #13: the map rerun results (gensel and tidygensel identical in 102/102) | `main` | yes | no: for Andrea |
-| `bench-workflows` | #15: the workflows (`paper/benchmark/10_workflows.sh`), the re-time runner (`dev_notes/benchmark/run_retime.sh`), the results of retime2, retime2s and retime3, and these notes | `main` | yes | no: for Andrea |
-| `paper/benchmark-results` | #22: the paper's Results from the pinned runs, the implementation as benchmarked; carries copies of the results directories of #13 and #15 | `main` | yes | no: for Andrea |
-| `readme-speed` | #14: the README's Speed section | `main` | yes | no: for Andrea |
-| `article-benchmark` | #9: the benchmark article of the website (`vignettes/articles/benchmark.Rmd`, results in `benchmark_results/`) | `main` | yes | no: for Andrea |
+| `main` | the package (0.0.0.9007), paper, benchmark scripts and results | none | yes | n/a |
 | `fix/ehh-decay-int-names` | #20 (speed session): `ehh_decay()` with integer locus names; the vignette teaches `names_as_int` (version 0.0.0.9008) | `main` | yes | no |
-| `perf/group-results` | #21 (speed session): the results of all groups built in one step | `main` | yes | no |
+| `perf/group-results` | #21 (speed session): the results of all groups built in one step; fails to compile on R 4.6 (task 1) | `main` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
-The five benchmark PRs merge in any order without conflicts (checked with
-`git merge-tree` on 10 December: each merged into `main`, then each other
-one into the result). #20 and #21 conflict only in DESCRIPTION and NEWS.md
-(both bump the version).
+Merged on 2026-12-10 (branches still on origin, to delete: task 3):
+`bench-map-rerun` (#13), `bench-workflows` (#15), `paper/benchmark-results`
+(#22), `readme-speed` (#14), `article-benchmark` (#9). #20 and #21 conflict
+only in DESCRIPTION and NEWS.md (both bump the version).
 
 ## Next tasks
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P1** [review] Merge the benchmark PRs: #13, #15, #22, #14, #9
-
-- Any order works. The paper reads its tables from
-  `dev_notes/benchmark/desktop_2026-12*/`, which #22 carries (identical to
-  #13's and #15's copies).
-- **Done when:** `main` renders `paper/tidygensel_mbe.qmd` (`quarto render
-  tidygensel_mbe.qmd --to html` in `paper/`, about 15 s) and the website
-  shows `articles/benchmark.html` (the README links to it).
-
-### 2. **P2** [review] Merge #20 and #21 (speed session)
+### 1. **P2** [review] Merge #20 and #21 (speed session)
 
 - #21 fails CI on R 4.6 (release, devel, macOS, Windows, pkgdown; R 4.5
   passes): `ehh_rep_times_cpp()` in `src/ehh_results_rcpp.cpp:425` calls
@@ -49,16 +35,21 @@ The next steps of `summary.md`, in the same order and with the same labels.
 - Whichever merges second: merge `main` into it and bump the version again
   (DESCRIPTION, NEWS.md heading).
 
-### 3. **P2** [decide] Paper TODOs and open decisions
+### 2. **P2** [decide] Paper TODOs and open decisions
 
-- `paper/tidygensel_mbe.qmd`: affiliations (front matter), the Zenodo DOIs
+- `paper/tidygensel_mbe.qmd`: authors are Jiaxu Han (first) and Andrea
+  Manica (last, corresponding; Andrea, 2026-12-10). Jiaxu Han's
+  affiliation is given as the Department of Zoology, to be checked (TODO in
+  the front matter and the PDF block). Also the Zenodo DOIs
   of the archived versions, and gensel's submodule pinned to the archived
   tidygensel release (Data availability).
 - `dev_notes/decisions.md`: the items marked **[needs you]**.
 
-### 4. **P3** [cleanup] After the merges
+### 3. **P3** [cleanup] After the merges
 
-- Delete the merged branches on origin.
+- Delete the merged branches on origin: `bench-map-rerun`,
+  `bench-workflows`, `paper/benchmark-results`, `readme-speed`,
+  `article-benchmark` (ask Andrea first).
 - Laptop (laptopX1), `/media/andrea/annex/tmp/claude/tidygensel/` (360 MB):
   the worktrees `wt_wf`, `wt_article`, `wt_readme`, `wt_map`, `wt_fix`,
   `paper_review` (`git worktree remove`), and `paper_render`, `vig`,
