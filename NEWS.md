@@ -1,5 +1,16 @@
 # tidygensel (development version)
 
+* faster scans of very large samples (identical results): with 500,000
+  haplotypes the kernel is 1.6x faster on 1 or 4 threads, and about 5%
+  faster with a few thousand. The edges of each EHH curve are picked four
+  at a time (SSE2), and from 32,768 haplotypes the PBWT update reads the
+  alleles from one bit each, so that they stay in the first level cache
+
+* faster preparation of the scans on whole chromosomes (identical results):
+  allele counts 2x faster (SSE2), and the loci, tasks and kernel outputs
+  are handled in C++, so that R spends 2-3x less time in garbage
+  collection
+
 * faster scans (1.4-2x end to end with 4 threads, identical results): a
   cheaper EHH/PBWT kernel (branch-free curve building, SSE2 XP filtering,
   a shortcut for monomorphic loci, parallel sweeps without a serial PBWT

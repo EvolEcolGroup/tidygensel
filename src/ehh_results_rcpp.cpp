@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ehh_results.h"
+#include "ehh_task_output.h"
 
 using namespace Rcpp;
 
@@ -117,18 +118,39 @@ List ehh_results_cpp(List res, List task_loci, double n_loci, std::string stat,
   std::fill(sp, sp + n, st);
   // then the loci of each task
   for (R_xlen_t t = 0; t < res.size(); t++) {
-    List r = res[t];
-    NumericMatrix vals = r["values"];
-    IntegerMatrix kst = r["status"];
+    // the kernel's outputs of the task: R matrices, or kept in C++ memory
+    // (ehh_scan_cpp(external = TRUE))
+    SEXP rt = res[t];
+    NumericMatrix vals;
+    IntegerMatrix kst;
+    const double* pv;
+    const int* ps;
+    R_xlen_t nr_v, nc_v, nr_s, nc_s;
+    if (TYPEOF(rt) == EXTPTRSXP) {
+      XPtr<EhhTaskOutput> o(rt);
+      if (o.get() == nullptr) stop("ehh_results_cpp: invalid task outputs");
+      pv = o->values.data();
+      ps = o->status.data();
+      nr_v = nr_s = static_cast<R_xlen_t>(o->n);
+      nc_v = o->ncol;
+      nc_s = 2;
+    } else {
+      List r(rt);
+      vals = as<NumericMatrix>(r["values"]);
+      kst = as<IntegerMatrix>(r["status"]);
+      pv = vals.begin();
+      ps = kst.begin();
+      nr_v = vals.nrow();
+      nc_v = vals.ncol();
+      nr_s = kst.nrow();
+      nc_s = kst.ncol();
+    }
     IntegerVector li = task_loci[t];
     const R_xlen_t m = li.size();
-    if (vals.nrow() != m || vals.ncol() != 2 * ni || kst.nrow() != m ||
-        kst.ncol() != 2) {
+    if (nr_v != m || nc_v != 2 * ni || nr_s != m || nc_s != 2) {
       stop("ehh_results_cpp: the results of task %d do not match its loci",
            static_cast<int>(t + 1));
     }
-    const double* pv = vals.begin();
-    const int* ps = kst.begin();
     for (R_xlen_t j = 0; j < m; j++) {
       const int l = li[j];
       if (l == NA_INTEGER || l < 1 || l > n) {

@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-08 (laptopX1). For the next session: read this and
+Updated 2026-12-09 (laptopX1gen14; speed review; #17 and #18 merged). For the next session: read this and
 `summary.md` first. History is in `progress.md`; the project, its parts and
 its conventions are in `project.md`, and the designs in the topic documents
 listed in `README.md`.
@@ -14,16 +14,39 @@ v3.1.0) was merged into `main` on 2026-12-08: delete it and its worktree
 commit ahead of origin, **not pushed** (Andrea's request); merge `main`
 into it before more paper work.
 
+Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-clarity`, `perf/scan2`, `perf/speed`, `fix/map-parsing` and `readme-bib` (their later commits are on #13 and #14), gensel's `perf/reader` and `tidygensel-05f3c89`, tidypopgen's `perf/vcf-reader`, and `perf/kernel-large-samples` (#17)., `docs/n-cores-large-samples` (#18) and gensel's `docs/threads-large-samples`. `phased_tibble` and `ccr-b9133e3a-zzy7vf` (superseded; their VCF tests are ported in #19) are deleted too. The local prototype `perf/within-locus` and its worktree are deleted too.
+
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
 | `main` | the package, paper, benchmark scripts, and `dev_notes/paper_review_2026-12.md` | none | yes | n/a |
-| `benchmark` | PR #2 (merged into `main` at `64cc5cc`) | `main` | yes | yes: delete |
-| `phased_tibble` | an earlier move to tidypopgen's phased `gen_tibble`s (superseded on `main`) | `main` | yes | no: check, then delete |
-| `ccr-b9133e3a-zzy7vf` | a cloud review branch | `main` | yes | no: delete |
-| `standalone` | the pure C++ core for gensel | `main` | yes | yes (into `main`): delete |
+| `test/tidypopgen-handover` | tests of scans on VCFs read by tidypopgen, ported from `phased_tibble` (#19, version 0.0.0.9007, CI green) | `main` | yes | no: for Andrea to merge |
+| `article-benchmark` | the benchmark article (another session); its handover has the article's next steps | `main` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
 ## Next tasks
+
+**Speed review, 2026-12-09 (`speed_2026-12.md`): merged and re-timed.**
+tidygensel #16, #17 and #18 (`main` at `653ecd7`, version 0.0.0.9006),
+gensel#5, #6 and #7 (`0e06e7b`; the tidygensel core pinned to `75184b5`,
+which has the same compiled code as `main`; libdeflate 1.27 in
+`external/libdeflate`, so `git submodule update --init`) and
+tidypopgen#281 (`dev` at `0fb0023`, version 1.1.0.9026). The benchmark
+article's session re-timed all three on manica01 (`retime2`: 1 and 8
+threads on the P-cores, cores 0-7, in place of 16 threads, as Andrea asked
+on 2026-12-09): all 116 outputs identical to December's; data in
+`bench-workflows@fb5bf67`, `dev_notes/benchmark/desktop_2026-12_retime2/`
+(`timings.tsv`, `identical.tsv`, `workflows/`). That session carries the
+numbers into the article and the paper.
+
+**Very large samples, 2026-12-09: documented, not capped (Andrea).** Past
+about 300,000 haplotypes the kernel is faster with fewer than 8 threads on
+manica01 (section "Very large samples on manica01" of
+`speed_2026-12.md`; the re-time confirms it: scale_500k phased iHS takes
+4.2 s at 4 threads and 7.2 s at 8, while unphased keeps scaling). The best
+number depends on the machine and the data, so `n_cores` says so (#18) and
+gensel's README too (gensel#7). Other follow-ups: `gt_load()` reading the
+loci table; libdeflate in tidypopgen (half of `gen_tibble()`'s CPU on chr1
+is zlib; Andrea to decide).
 
 **New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
 manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel
@@ -75,5 +98,9 @@ The next steps of `summary.md`, in the same order and with the same labels.
 - Currently active in tmux `tidygensel_bench` on `manica01`: `bash ~/git/tidygensel/dev_notes/benchmark/run_desktop.sh`.
 
 ## Backlog
+
+- Kernel: parallelism within a locus for very many haplotypes (scale_500k: 16 threads slower than 8 in the scan; the PBWT warm-up of independent chunks is limited by memory bandwidth). See `speed_2026-12.md`.
+- tidypopgen `gt_load()`: ~1.1 s on chr19, mostly `readRDS()` of the loci table; factors for the alleles and cheaper names would halve it, and the names cost every R garbage collection in a scan.
+- gensel: fuse BGZF decompression with genotype decoding for records of very many samples (memory bound at 250k samples).
 
 - gensel: options that do not apply to a statistic (errors now; selscan ignores them), and continuous integration (CMake and CTest, with the submodule). When tidygensel's core changes, update gensel's pin and run its tests (`project.md`, section 4).

@@ -61,8 +61,12 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   .check_loci_order(.x, genetic_dist = map == "genetic")
   gpos <- .map_positions(loci, map)
   rows_list <- .group_rows(.x)
-  counts <- .allele_counts(.x, n_cores, rows_list = rows_list, fbm = fbm,
-                           loci = loci)
+  # the frequencies, the loci with missing genotypes, and the tasks of the
+  # loci used to build haplotypes and of the cores (as in .scan_single())
+  sets <- ehh_scan_loci_cpp(fbm, rows_list, loci$big_index, loci$chromosome,
+    "ihh12",
+    maf = maf, keep_low_freq = keep_low_freq, n_cores = n_cores
+  )
   # (iHH12 is phased, without alt: ehh::scan_params())
   params <- list(
     stat = "ihh12", phased = TRUE, cutoff = cutoff, max_extend = max_extend,
@@ -73,32 +77,22 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
   task_group <- integer(0)
   freqs <- list()
   for (k in seq_along(rows_list)) {
-    n_valid <- counts$n_valid[, k]
-    freq <- counts$n_alt[, k] / n_valid
-    n_missing <- 2 * length(rows_list[[k]]) - n_valid
-    freqs[[k]] <- freq
-    # loci used to build haplotypes, and cores (as in .scan_single())
-    role <- ehh_loci_cpp("ihh12", counts$n_alt, counts$n_valid,
-      cols = k,
-      maf = maf, keep_low_freq = keep_low_freq
-    )
-    retained <- role$retained
-    if (any(n_missing[retained] > 0)) {
-      stop(sum(n_missing[retained] > 0), " of the loci used have missing ",
+    freqs[[k]] <- sets[[k]]$freq[[1]]
+    if (sets[[k]]$n_missing_retained > 0) {
+      stop(sets[[k]]$n_missing_retained, " of the loci used have missing ",
         "genotypes; EHH-based statistics require complete data",
         call. = FALSE
       )
     }
-    grp_tasks <- .chromosome_tasks(loci, retained, role$is_core, gpos,
-      rows = rows_list[[k]]
-    )
+    grp_tasks <- .chromosome_tasks(loci, sets[[k]], rows = rows_list[[k]])
+    sets[k] <- list(NULL)
     tasks <- c(tasks, grp_tasks)
     task_group <- c(task_group, rep(k, length(grp_tasks)))
   }
-  rm(counts)
+  rm(sets)
   res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
     params,
-    n_cores = n_cores
+    n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
   )
   # (as in .scan_single(), only the loci of the tasks are needed from now
   # on, and group_output() frees the results of the tasks of each group, and
