@@ -1,4 +1,13 @@
-# tidygensel (development version)
+# tidygensel 0.1.1
+
+* `ehh_decay()` takes the integer name of a locus when the names of the loci
+  are integers (a `gen_tibble` read with `names_as_int = TRUE`); it used to
+  take any number as a row of the loci table, which is not the same locus
+  once loci have been removed. The vignette shows how to read a phased VCF
+  file with `names_as_int = TRUE`, and how to get the names of the loci of
+  interest back with `tidypopgen::gt_lookup_loci()`
+
+# tidygensel 0.1.0
 
 * faster scans of very large samples (identical results): with 500,000
   haplotypes the kernel is 1.6x faster on 1 or 4 threads, and about 5%

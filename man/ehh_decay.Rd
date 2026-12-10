@@ -19,7 +19,9 @@ ehh_decay(
 which case EHH is computed separately for each group).}
 
 \item{locus}{the name of the focal locus (as in \code{show_loci(.x)$name}) or
-its index in the loci table.}
+its index in the loci table. If the names of the loci are integers (a
+\code{gen_tibble} read with \code{names_as_int = TRUE}), a number is taken as a
+name, not as an index.}
 
 \item{window}{the distance (in bp) from the focal locus, in each direction,
 over which to compute EHH.}

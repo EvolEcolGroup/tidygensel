@@ -3,7 +3,6 @@ title: "tidygensel and gensel: exact EHH-based selection scans with the position
 shorttitle: "PBWT-based EHH selection scans"
 author:
   - name: Jiaxu Han
-    # TODO: check the affiliation (University of Cambridge; department?)
     affiliations:
       - ref: zoo
   - name: Andrea Manica
@@ -115,8 +114,7 @@ bench_sites <- bench_read("sites.tsv")
 
 ::: {.content-visible unless-format="html"}
 **Affiliation:** Department of Zoology, University of Cambridge, Downing
-Street, Cambridge CB2 3EJ, United Kingdom. [**TODO:** check Jiaxu Han's
-affiliation (here the same).]{.todo}
+Street, Cambridge CB2 3EJ, United Kingdom.
 
 **Corresponding author:** Andrea Manica (am315@cam.ac.uk).
 
