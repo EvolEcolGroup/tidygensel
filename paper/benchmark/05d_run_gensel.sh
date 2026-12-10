@@ -121,9 +121,8 @@ run_one() {
     "$code" "$timefile" "$load" "$scan" "$n" "$out"
 }
 
-reps=$(reps_of gensel)
 while IFS=$'\t' read -r name stat phasing th; do
-  for rep in $(seq 1 "$reps"); do
+  for rep in $(seq 1 "$(reps_of gensel "$th")"); do
     run_one "$name" "$stat" "$phasing" "$th" "$rep" "$P_TRUNC_OK"
   done
 done < <(grid_cells gensel)

@@ -8,6 +8,8 @@
   rather than 8.5 s, and unphased `loci_ihs(detailed = TRUE)` 6.3 s rather
   than 10.8 s (on a laptop)
 
+# tidygensel 0.1.0
+
 * faster scans of very large samples (identical results): with 500,000
   haplotypes the kernel is 1.6x faster on 1 or 4 threads, and about 5%
   faster with a few thousand. The edges of each EHH curve are picked four

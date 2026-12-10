@@ -55,8 +55,17 @@ read_phased_vcf <- function(vcf, backingfile, quiet = FALSE, ...) {
 # `genetic_dist` column of the loci table, so that selscan and tidygensel
 # integrate over exactly the same distances.
 build_phased_gt <- function(vcf, backingfile, map_file = NULL,
-                            populations = NULL, quiet = FALSE) {
-  x <- read_phased_vcf(vcf, backingfile = backingfile, quiet = quiet)
+                            populations = NULL, quiet = FALSE,
+                            n_cores = NULL) {
+  # n_cores: the cores of tidypopgen's VCF reader (NULL: its default,
+  # tidypopgen_cores()); timed imports pass the cores they are pinned to
+  x <- if (is.null(n_cores)) {
+    read_phased_vcf(vcf, backingfile = backingfile, quiet = quiet)
+  } else {
+    read_phased_vcf(vcf,
+      backingfile = backingfile, quiet = quiet, n_cores = n_cores
+    )
+  }
   x <- add_genetic_map(x, map_file)
   x <- add_populations(x, populations)
   x

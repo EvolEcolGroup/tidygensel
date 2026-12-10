@@ -149,15 +149,22 @@ extension: $(INPUTS)
 mean-extension: $(INPUTS)
 	$(RSCRIPT) $(BENCH_DIR)/09b_mean_extension.R datasets $(DATASETS)
 
+# whole workflows from the VCF (WF_DATASET, default chr19): iHS and nSL in
+# each population, XP-EHH between every pair of continental groups
+workflows:
+	bash $(BENCH_DIR)/10_workflows.sh all
+	$(RSCRIPT) $(BENCH_DIR)/10c_workflow_tables.R
+
 # ------------------------------------------------------------------ checking
 check:
 	for f in 01_download.sh 01b_build_tools.sh 02_filter.sh 05_run_selscan.sh \
-	  05b_run_hapbin.sh 05d_run_gensel.sh 09_extension.sh lib/common.sh lib/impute.sh lib/run_timed.sh lib/dump_config.sh; do \
+	  05b_run_hapbin.sh 05d_run_gensel.sh 09_extension.sh 10_workflows.sh lib/common.sh lib/impute.sh lib/run_timed.sh lib/dump_config.sh; do \
 	  bash -n $(BENCH_DIR)/$$f || exit 1; \
 	done
 	$(PYTHON) -m py_compile $(BENCH_DIR)/04_simulate.py
 	for f in 00_example_data.R 03_genetic_map.R 05c_run_rehh.R 06_run_tidygensel.R \
-	  07_compare_outputs.R 08_tables.R 09b_mean_extension.R lib/bench.R lib/phased_vcf.R; do \
+	  07_compare_outputs.R 08_tables.R 09b_mean_extension.R 10b_workflow_tidygensel.R \
+	  10c_workflow_tables.R lib/bench.R lib/phased_vcf.R lib/scan_call.R; do \
 	  $(RSCRIPT) -e 'invisible(parse("'$(BENCH_DIR)'/'$$f'"))' || exit 1; \
 	done
 	@echo "syntax OK"
