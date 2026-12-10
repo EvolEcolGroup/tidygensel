@@ -90,8 +90,13 @@ tool_supports() { # tool_supports <tool> <stat> <phasing>
 # The largest thread count of THREADS (the paper's "16").
 max_threads() { printf '%s\n' $THREADS | sort -n | tail -1; }
 
-# Repeats of a tool (REPS_<tool>, or REPS).
-reps_of() { local v="REPS_$1"; printf '%s' "${!v:-$REPS}"; }
+# Repeats of a tool (REPS_<tool>, or REPS), or at a thread count when
+# REPS_T<threads> is set (config.sh).
+# reps_of <tool> [threads]
+reps_of() {
+  local v="REPS_$1" t="REPS_T${2:-none}"
+  printf '%s' "${!t:-${!v:-$REPS}}"
+}
 
 # The cells a tool runs, one per line: dataset<TAB>stat<TAB>phasing<TAB>threads
 # restricted to the datasets of the profile (or DATASETS), to STATS and
@@ -104,6 +109,8 @@ reps_of() { local v="REPS_$1"; printf '%s' "${!v:-$REPS}"; }
 #   small  the full factorial on the datasets of SMALL_DATASETS only (the
 #          all-tools comparison)
 # e.g. "paper+max+small" (selscan v3.0.1) or "small" (rehh, hapbin).
+# GRID_THREADS (unset by default), e.g. "1": keep only the cells at these
+# thread counts (selscan's single-threaded cells, with THREADS="1 8").
 grid_cells() {
   local tool=$1 mode_var="GRID_$1"
   local mode=${!mode_var:-full}
@@ -157,6 +164,9 @@ grid_cells() {
       index(names, " " $1 " ") && index(stats, " " $2 " ") &&
         index(phasings, " " $3 " ") && !seen[$0]++' |
     while IFS=$'\t' read -r name stat phasing th; do
+      if [ -n "${GRID_THREADS:-}" ]; then
+        case " $GRID_THREADS " in *" $th "*) ;; *) continue ;; esac
+      fi
       if tool_supports "$tool" "$stat" "$phasing"; then
         printf '%s\t%s\t%s\t%s\n' "$name" "$stat" "$phasing" "$th"
       fi

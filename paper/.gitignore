@@ -13,3 +13,5 @@ tidygensel_mbe.docx
 tidygensel_mbe.html
 tidygensel_mbe.pdf
 tidygensel_mbe.docx
+
+**/*.quarto_ipynb

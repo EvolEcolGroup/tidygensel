@@ -1,0 +1,15 @@
+experiment	tool	version	dataset	stat	phasing	max_extend	threads	rep	status	wall_s	anon_kb	maxrss_kb	load_s	inner_s	n_scored
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	10	1	1	ok	3.14	16288	19704	2.03263	3.13635	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	10	1	2	ok	3.14	16292	19704	2.03449	3.13805	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	25	1	1	ok	4.84	16288	19704	2.03292	4.83861	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	25	1	2	ok	4.84	16288	19896	2.03382	4.84376	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	50	1	1	ok	8.04	16288	19892	2.03447	8.04387	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	50	1	2	ok	8.04	16300	19704	2.03401	8.04236	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	100	1	1	ok	15.04	16312	19704	2.03393	15.044	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	100	1	2	ok	15.04	16308	19704	2.03301	15.0434	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	250	1	1	ok	38.56	16332	19700	2.0334	38.5569	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	250	1	2	ok	38.56	16332	19704	2.03385	38.5582	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	500	1	1	ok	79.38	16328	19700	2.03261	79.381	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	500	1	2	ok	79.28	16332	19896	2.03348	79.2837	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	1000	1	1	ok	150.04	16336	19896	2.03257	150.039	12123
+chr19_small_nsl	selscan3	3.1.0	chr19_small	nsl	phased	1000	1	2	ok	150.34	16332	19700	2.03347	150.343	12123

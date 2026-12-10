@@ -7,6 +7,8 @@
   file with `names_as_int = TRUE`, and how to get the names of the loci of
   interest back with `tidypopgen::gt_lookup_loci()`
 
+# tidygensel 0.1.0
+
 * faster scans of very large samples (identical results): with 500,000
   haplotypes the kernel is 1.6x faster on 1 or 4 threads, and about 5%
   faster with a few thousand. The edges of each EHH curve are picked four

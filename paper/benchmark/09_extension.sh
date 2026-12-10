@@ -77,8 +77,11 @@ run_point() {
       if [ "$MAP_MODE" = physical ]; then args+=(--pmap); else args+=(--map "$map"); fi
     else
       # Pass --cutoff 0 explicitly so that selscan v3.0.1, if run, does not
-      # apply its 0.05 cutoff bug to phased nSL (v3.1.0 has no nSL cutoff).
-      args+=(--nsl --cutoff 0 --max-extend-nsl "$me")
+      # apply its 0.05 cutoff bug to phased nSL. v3.1.0 has no nSL cutoff and
+      # refuses --cutoff 0 ("EHH cut off must be > 0 and < 1"): every one of
+      # its runs failed on 8 December 2026, so it gets no --cutoff.
+      args+=(--nsl --max-extend-nsl "$me")
+      [ "$tool" = selscan3 ] || args+=(--cutoff 0)
     fi
     for rep in $(seq 1 "$EXT_REPS_SELSCAN"); do
       local tag="ext.${exp}.${tool}.me${me}.t${th}"
@@ -99,7 +102,7 @@ run_point() {
   done
 
   # --- gensel ---
-  if [ -x "$GENSEL" ]; then
+  if [ -x "$GENSEL" ] && [[ " $TOOLS " == *" gensel "* ]]; then
     local ver
     ver=$(tool_version gensel)
     local -a gargs=(--vcf "$vcf" --maf "$P_MAF" --gap-scale "$P_GAP_SCALE"
@@ -130,7 +133,7 @@ run_point() {
 
   # --- tidygensel ---
   local gt_file="$GT_DIR/${ds}.gt"
-  if [ -f "$gt_file" ]; then
+  if [ -f "$gt_file" ] && [[ " $TOOLS " == *" tidygensel "* ]]; then
     local tg_ver
     tg_ver=$("$RSCRIPT" -e "if (nzchar('$TG_LIB')) .libPaths(c('$TG_LIB', .libPaths())); cat(as.character(packageVersion('tidygensel')))")
     for rep in $(seq 1 "$EXT_REPS"); do

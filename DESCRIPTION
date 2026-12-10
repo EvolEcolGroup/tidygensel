@@ -1,6 +1,6 @@
 Package: tidygensel
 Title: Tidy Scans for Positive Selection
-Version: 0.0.0.9008
+Version: 0.1.0.9001
 Authors@R: 
     person("Andrea", "Manica", email = "am315@cam.ac.uk",
            role = c("aut", "cre", "cph"),
