@@ -20,6 +20,8 @@ Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-cl
 |---|---|---|---|---|
 | `main` | the package, paper, benchmark scripts, and `dev_notes/paper_review_2026-12.md` | none | yes | n/a |
 | `test/tidypopgen-handover` | tests of scans on VCFs read by tidypopgen, ported from `phased_tibble` (#19, version 0.0.0.9007, CI green) | `main` | yes | no: for Andrea to merge |
+| `perf/group-results` | grouped scans: results of all groups built in one step (#21, version 0.0.0.9009; gensel#8 is its counterpart) | `main` | yes | no: for Andrea to merge |
+| `fix/ehh-decay-int-names` | `ehh_decay()` with integer names, vignette on `names_as_int` (#20, version 0.0.0.9008) | `main` | yes | no: for Andrea to merge |
 | `article-benchmark` | the benchmark article (another session); its handover has the article's next steps | `main` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 

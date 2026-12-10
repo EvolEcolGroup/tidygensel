@@ -18,6 +18,7 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 **Speed review (2026-12-09).** #12 is merged and gensel pinned to it. Three PRs with identical outputs, merged the same day: tidygensel #16 (fewer R garbage collections; `loci_ihs()` on chr19 at 8 threads 1.29 to 0.97 s), gensel#5 (VCF reader with libdeflate 1.27 bundled; chr19 at 8 threads 4.49 to 1.91 s) and tidypopgen#281 (`perf/vcf-reader`) (`gen_tibble()` 2.3x at 1 thread). Details in `dev_notes/speed_2026-12.md`.
 
 **Next steps**
+- [ ] **P2** [review] Merge #21 and gensel#8 (grouped scans 24-30% faster on 8 threads, identical outputs; `speed_2026-12.md`, section "Grouped scans"), and #20 (`ehh_decay()` with integer names; the vignette teaches `names_as_int`).
 - [ ] **P1** [claude] Carry the re-time (`bench-workflows@fb5bf67`, `dev_notes/benchmark/desktop_2026-12_retime2/`) into the article and the paper (the benchmark article's session).
 - [ ] **P2** [review] Merge #19 (tests only, CI green, version 0.0.0.9007): scans of VCFs read by tidypopgen match the matrix of haplotypes and selscan v3.1.0.
 - [ ] **P1** [desktop] Full benchmark rerun on `main` with selscan v3.1.0 only (handover: reinstall, move the old checkpoints aside, `run_desktop.sh`, ~4-5 h for ws): the paper's timings and accuracy.
