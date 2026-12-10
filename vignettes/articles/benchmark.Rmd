@@ -55,8 +55,14 @@ read_results <- function(file) {
 # import pinned at one and eight threads, selscan, rehh and hapbin with one
 # thread, selscan's extension runs, the workflows). The imports of retime2
 # and retime2s were not pinned and are left out. Until retime3 is in, the
-# single-threaded runs of the first run stand in for its own.
-retime_dirs <- file.path(results_dir, c("retime2", "retime2s", "retime3"))
+# single-threaded runs of the first run stand in for its own. retime4
+# re-timed tidygensel 0.1.1 alone, its VCFs read with integer locus names
+# (`names_as_int = TRUE`): when it is in, its tidygensel rows replace those
+# of the earlier runs (gensel, selscan, rehh and hapbin do not read
+# gen_tibbles, and keep theirs).
+retime_dirs <- file.path(
+  results_dir, c("retime2", "retime2s", "retime3", "retime4")
+)
 read_retime <- function(file, drop_unpinned_imports = FALSE) {
   x <- lapply(retime_dirs, function(d) {
     path <- file.path(d, file)
@@ -64,11 +70,17 @@ read_retime <- function(file, drop_unpinned_imports = FALSE) {
       return(NULL)
     }
     y <- utils::read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
-    if (drop_unpinned_imports && basename(d) != "retime3") {
+    if (drop_unpinned_imports && !basename(d) %in% c("retime3", "retime4")) {
       y <- y[y$stat != "build", , drop = FALSE]
     }
     y
   })
+  last <- x[[length(x)]]
+  if (!is.null(last) && "tidygensel" %in% last$tool) {
+    for (i in seq_len(length(x) - 1)) {
+      if (!is.null(x[[i]])) x[[i]] <- x[[i]][x[[i]]$tool != "tidygensel", ]
+    }
+  }
   x <- x[!vapply(x, is.null, logical(1))]
   if (length(x)) do.call(rbind, x) else NULL
 }
@@ -101,6 +113,19 @@ machine <- if (file.exists(file.path(retime_dirs[1], "machine_info.txt"))) {
 # retime3 made them again
 if (have_retime3) {
   machine <- sub(" \\(1 thread: December 2026 runs.*\\)$", "", machine)
+}
+# retime4: tidygensel (and the tidypopgen that imports for it) as re-timed,
+# and how it stores the names of the loci
+machine4_path <- file.path(retime_dirs[4], "machine_info.txt")
+if (length(machine) && file.exists(machine4_path)) {
+  machine4 <- readLines(machine4_path)
+  for (key in c("tidygensel", "tidypopgen")) {
+    new_line <- grep(paste0("^", key, ": "), machine4, value = TRUE)
+    machine[startsWith(machine, paste0(key, ": "))] <- new_line
+  }
+  machine <- c(machine, grep("^tidygensel locus names: ", machine4,
+    value = TRUE
+  ))
 }
 
 pending <- function(what) {
@@ -683,7 +708,8 @@ scan should grow linearly with $\bar T$, and that of tidygensel far more
 slowly, only through the edges it keeps and the bitsets it scans.
 
 ```{r extension-experiment, fig.height = 3.5}
-# gensel and tidygensel from retime2s, selscan from retime3 (its runs of the
+# gensel from retime2s (tidygensel from retime4 when it is in, else
+# retime2s), selscan from retime3 (its runs of the
 # first run failed: selscan v3.1.0 refuses --cutoff 0)
 ext_timings <- read_retime("extension_timings.tsv")
 if (is.null(ext_timings)) ext_timings <- read_results("extension_timings.tsv")
@@ -789,8 +815,9 @@ and scans the grouped `gen_tibble` (one R process per statistic, and one
 for all the pairs).
 
 ```{r workflows}
-# retime3 (tidygensel's import pinned), or retime2
-wf_path <- file.path(retime_dirs[c(3, 1)], "workflows.csv")
+# retime4 (tidygensel 0.1.1, integer locus names), retime3 (tidygensel's
+# import pinned), or retime2
+wf_path <- file.path(retime_dirs[c(4, 3, 1)], "workflows.csv")
 wf_path <- wf_path[file.exists(wf_path)][1]
 if (!is.na(wf_path)) {
   utils::read.csv(wf_path, stringsAsFactors = FALSE) |>
@@ -831,7 +858,8 @@ the tools, runs them and writes the tables, and
 `dev_notes/benchmark/run_retime.sh` re-times gensel and tidygensel (and the
 workflows, with `10_workflows.sh`). The summary files this article reads are
 copied from `dev_notes/benchmark/desktop_2026-12/`, `desktop_2026-12_retime2/`,
-`desktop_2026-12_retime2s/` and `desktop_2026-12_retime3/`.
+`desktop_2026-12_retime2s/`, `desktop_2026-12_retime3/` and
+`desktop_2026-12_retime4/`.
 
 ## References
 
