@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-10 (laptopX1; 0.1.1 released and re-timed; its numbers in a PR into `main`).
+Updated 2026-12-10 (manica01; 0.1.1's numbers on `main` (#27); the benchmark article cleaned up in #28).
 For the next session: read this and `summary.md` first. History is in
 `progress.md`; the project, its parts and its conventions are in
 `project.md`, and the designs in the topic documents listed in `README.md`.
@@ -13,12 +13,12 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 |---|---|---|---|---|
 | `main` | releases: 0.1.1 (`af15dc2`, #25); its website is at the root | none | yes | n/a |
 | `dev` | development: every PR targets `dev`, with one version bump each; 0.1.1.9000 and up; its website is in `dev/` | `main` | yes | n/a |
-| `bench/retime4` | retime4 (tidygensel 0.1.1, integer locus names) and its numbers in the README, the article and the paper; PR into `main` | `main` | yes | no |
+| `docs/benchmark-article` | #28: the benchmark article reads one set of results (`collect_article_results.R`) and names the versions timed; no history of the runs; docs only | `main` | yes | no |
 | `perf/group-results` | #21 (speed session): grouped results built in C++ (new speed-ups); stays on `dev` (Andrea), version to redo as 0.1.1.9001 | `dev` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
 Merged on 2026-12-10 (branches still on origin, to delete: task 4):
-`bench-map-rerun` (#13), `bench-workflows` (#15), `paper/benchmark-results`
+`bench/retime4` (#27, into `main`, `57baffb`), `bench-map-rerun` (#13), `bench-workflows` (#15), `paper/benchmark-results`
 (#22), `readme-speed` (#14), `article-benchmark` (#9), and into `dev`
 `fix/ehh-decay-int-names` (#20, `6534cb1`), `paper/affiliation` (#23,
 `ef636d5`).
@@ -34,20 +34,24 @@ of version. gensel follows the same model: `main` 0.1.0, `dev` 0.1.0.9000
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P1** [review] Merge #27 (`bench/retime4`) into `main`, then `main` into `dev`
+### 1. **P1** [review] Merge #28 (`docs/benchmark-article`) into `main`, then `main` into `dev`
 
-- Andrea (2026-12-10): release 0.1.1, re-time it, update the numbers on
-  `main`. 0.1.1 is released (#25) and re-timed (retime4, 10 December
-  03:58-05:31); `bench/retime4` carries the results, the scripts that read
-  them, and the numbers of the README, the article and the paper.
-- Checked: the article and the paper render; every number of the paper
-  comes from `paper/R/bench_results.R`; the README's tables come from
-  `readme_numbers.R` (session scratchpad; prints them from
-  `bench_results.R`, run from `paper/`).
+- Andrea (2026-12-10): the benchmark article refers only to the latest
+  runs, with the versions used, not to generations of runs. #27 (retime4,
+  0.1.1's numbers in the README, the article and the paper) is merged into
+  `main` (`57baffb`).
+- #28: `dev_notes/benchmark/collect_article_results.R` (run from the root)
+  merges the runs of `dev_notes/benchmark/desktop_2026-12*/` into one set
+  of files in `vignettes/articles/benchmark_results/`; the article reads
+  only those. Checked: every rendered table identical to `main`'s; rerun
+  the script after any new run.
 - After the merge (Andrea merges): merge `main` into `dev` (a PR into
   `dev`, docs and results only, no version bump), and redeploy both sites
   (CI does it on push).
-- **Done when:** `main` and `dev` give 0.1.1's numbers.
+- Not done (not asked): the paper still reads every run through
+  `paper/R/bench_results.R`, and its Methods describe the re-timings.
+- **Done when:** `main` and `dev` give 0.1.1's numbers, and the article
+  names only the versions timed.
 
 ### 2. **P2** [review] #21 stays on `dev` (speed session)
 
@@ -65,11 +69,11 @@ The next steps of `summary.md`, in the same order and with the same labels.
 
 ### 4. **P3** [cleanup] After the merges
 
-- Delete the merged branches on origin: `bench-map-rerun`,
+- Delete the merged branches on origin: `bench/retime4`, `bench-map-rerun`,
   `bench-workflows`, `paper/benchmark-results`, `readme-speed`,
   `article-benchmark`, `release/0.1.0`, `release/0.1.1`,
-  `fix/ehh-decay-int-names`, `paper/affiliation`, and `bench/retime4` once
-  merged (ask Andrea first).
+  `fix/ehh-decay-int-names`, `paper/affiliation`, and
+  `docs/benchmark-article` once merged (ask Andrea first).
 - Laptop (laptopX1), `/media/andrea/annex/tmp/claude/tidygensel/` (360 MB):
   the worktrees `wt_wf`, `wt_article`, `wt_readme`, `wt_map`, `wt_fix`,
   `paper_review` (`git worktree remove`), and `paper_render`, `vig`,

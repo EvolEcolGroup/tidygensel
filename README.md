@@ -37,7 +37,8 @@ branch `main`.
 
 ## Phased data
 
-Phased genotypes are stored in the usual file backed matrix, with one byte
+Phased genotypes are stored in a file backed matrix (the standard format
+of `tidypopgen`), with one byte
 per genotype: `0|0` = 0, `0|1` = 1, `1|1` = 2, missing = 3 and `1|0` = 4.
 Bytes 0 to 3 thus mean the same as in unphased data, and the `code256` of the
 matrix, `code_phased` (`c(0, 1, 2, NA, 1, NA, ...)`), translates bytes into
