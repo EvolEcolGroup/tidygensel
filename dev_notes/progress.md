@@ -2,6 +2,15 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1gen14, manica01): grouped scans faster in tidygensel (#21) and gensel (gensel#8)
+
+- **Asked (Andrea, 9 December evening):** find speed-ups not yet discussed, on examples large enough to matter, test them, ready by 5am.
+- **Found:** with many groups the scan itself was not the limit: on chr19 by population (3,202 individuals, 26 populations, 1.4 million loci) a third of `loci_ihs()` was serial R code binding the 36 million rows of results, and in gensel the rows of the populations were formatted and written one population after the other.
+- **Done:** tidygensel #21 (`perf/group-results`, version 0.0.0.9009): `ehh_results_groups_cpp()` fills the columns of all the groups in parallel. gensel#8 (`perf/parallel-outputs`): the two output loops run in parallel over the populations. Outputs identical (tidygensel: full results of 4 scans; gensel: 26 files byte for byte).
+- **Numbers (manica01, 8 P-cores, chr19 by population):** `loci_ihs()` 4.76 to 3.62 s (first call of a session 6.4 to 4.8 s), `loci_nsl()` 4.16 to 2.97 s; gensel's whole run, iHS 6.19 to 4.63 s, nSL 5.59 to 3.89 s.
+- **Tried and dropped:** compiler flags (AVX2, -O3), allele counts over runs of rows, huge pages for the results. Measured: integer names of loci cut `gt_load()` of chr19 from 1.5 to 0.35 s (laptop).
+- **Notes changed:** `speed_2026-12.md` (section "Grouped scans"), `speed_2026-12/group_results/`.
+
 ## 2026-12-10 (laptopX1): #20 and #23 merged; release 0.1.1; re-time decided
 
 - **Decision (Andrea):** merge #20 and #23 into `dev`, release `dev` to `main` as 0.1.1, then re-time tidygensel 0.1.1 with integer locus names and update the numbers on `main` (this replaces the decision not to re-time); #21 stays on `dev` with the new speed-ups.

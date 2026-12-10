@@ -15,7 +15,7 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 
 **Next steps**
 - [ ] **P1** [claude] Release 0.1.1 (0.1.0 plus #20, #23) to `main`, re-time tidygensel 0.1.1 with integer locus names on manica01 (about 2.5 h; gensel and selscan stand), and update the paper, article and README on `main`: Andrea, 2026-12-10.
-- [ ] **P2** [review] #21 (grouped results in C++) stays on `dev`: after the release it needs `dev` merged in and version 0.1.1.9001.
+- [ ] **P2** [review] Merge #21 into `dev` (grouped results in C++: `loci_ihs()` by population on chr19, 8 threads on manica01, 4.76 to 3.62 s, identical outputs; `dev` merged in, version 0.1.1.9001, CI to check), then gensel#8 (its counterpart: 6.19 to 4.63 s).
 - [ ] **P2** [decide] Paper TODOs: archiving the versions (Zenodo DOIs; pin gensel's submodule to the archived release); and the items of `dev_notes/decisions.md` marked **[needs you]**.
 - [ ] **P3** [cleanup] Delete the merged branches (`bench-map-rerun`, `bench-workflows`, `paper/benchmark-results`, `readme-speed`, `article-benchmark`), and the laptop worktrees. Keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and its checkouts): the benchmark will be updated at some point (Andrea).
 

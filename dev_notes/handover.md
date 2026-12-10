@@ -14,7 +14,7 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 | `main` | releases: 0.1.1 once `release/0.1.1` merges (it carries #24's 0.1.0 commit, so #24 closes with it); its website is at the root | none | yes | n/a |
 | `dev` | development: every PR targets `dev`, with one version bump each; 0.1.1.9000 after the release; its website is in `dev/` | `main` | yes | n/a |
 | `release/0.1.1` | version 0.1.1 (0.1.0 plus #20, #23), into `main` | `dev` | yes | no |
-| `perf/group-results` | #21 (speed session): grouped results built in C++ (new speed-ups); stays on `dev` (Andrea), version to redo as 0.1.1.9001 | `dev` | yes | no |
+| `perf/group-results` | #21 (speed session): grouped results built in C++ (new speed-ups); stays on `dev` (Andrea); `dev` merged in, version 0.1.1.9001 | `dev` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
 Merged on 2026-12-10 (branches still on origin, to delete: task 4):
@@ -49,9 +49,9 @@ The next steps of `summary.md`, in the same order and with the same labels.
 
 ### 2. **P2** [review] #21 stays on `dev` (speed session)
 
-- After the release `dev` is 0.1.1.9000: #21 needs `dev` merged in again
-  and version 0.1.1.9001; its dev notes conflict with these (take `dev`'s
-  and re-add its lines).
+- `dev` (0.1.1.9000) is merged into #21, now version 0.1.1.9001 (its
+  notes: `dev`'s, plus its own progress entry and the section "Grouped
+  scans" of `speed_2026-12.md`). Check CI, then merge; then gensel#8.
 
 ### 3. **P2** [decide] Paper TODOs and open decisions
 
