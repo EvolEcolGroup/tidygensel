@@ -1091,7 +1091,9 @@ that gensel writes). These comparisons were made before the last
 optimisations of the kernel; the final versions, whose timings we report,
 `r if (ident_ok) "gave outputs identical to them" else "did not give outputs identical to them"`
 in all `r ident_n` outputs of gensel and tidygensel that we compared (every
-analysis of the timed datasets, with 1, 4 and 8 threads). Address and undefined-behaviour sanitizers
+analysis of the timed datasets: gensel with 1, 4 and 8 threads, tidygensel
+with one, leaving out the names of the loci, which tidygensel 0.1.1 stores
+as integers). Address and undefined-behaviour sanitizers
 and valgrind found no memory errors in either program on the small
 datasets of the benchmark.
 

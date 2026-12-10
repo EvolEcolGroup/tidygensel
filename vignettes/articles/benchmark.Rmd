@@ -23,8 +23,8 @@ This article is built from the summary files of the benchmark runs on our
 desktop in December 2026 (`benchmark_results/`, next to this file): the
 accuracy comparisons of the first run, on 8 December, and the timings of
 one series of runs on 9 and 10 December, with tidygensel and gensel at
-their final versions (`benchmark_results/retime2/`, `retime2s/` and
-`retime3/`).
+their final versions (`benchmark_results/retime2/`, `retime2s/`,
+`retime3/` and `retime4/`).
 
 This article compares the speed, memory and results of `tidygensel`, of
 `gensel` (its command-line front end, which shares the same C++ code), and
@@ -259,7 +259,9 @@ a cell has three or more runs, the first is dropped; we report the minimum
 of the others. selscan was run with one thread only on `chr19`, `xp_chr1`
 and the small datasets, since its single-threaded runs on the large ones
 take hours. All the runs were made in one series on 9 and 10 December,
-after the last optimisations of tidygensel and gensel. With 500,000
+after the last optimisations of tidygensel and gensel; tidygensel was
+re-timed last, at version 0.1.1, which reads the VCF files with the names
+of the loci stored as integers (`names_as_int = TRUE`). With 500,000
 haplotypes, tidygensel and gensel were also run with four threads (cores
 0-3). Every tool was given the same data and parameters: the selscan defaults
 (`--cutoff 0.05`, `--maf 0.05`, `--max-extend 1000000`, `--max-extend-nsl
@@ -632,9 +634,11 @@ gensel and tidygensel, which share their C++ code, gave identical results
 in `r gensel_same` of the `r gensel_n` comparisons (every dataset, statistic
 and phasing, with 1 and 16 threads, in the first run): the same scored
 loci, and every value equal to the 10 significant digits gensel writes. The
-final versions, re-timed on 9 December, gave outputs identical to those of
-the first run in `r ident_same` of the `r ident_n` outputs compared (every
-analysis of the re-timed datasets, with 1, 4 and 8 threads).
+final versions, re-timed on 9 and 10 December, gave outputs identical to
+those of the first run in `r ident_same` of the `r ident_n` outputs
+compared (every analysis of the re-timed datasets: gensel with 1, 4 and 8
+threads, tidygensel 0.1.1 with one thread, leaving out the names of the
+loci, which it now stores as integers).
 
 ```{r accuracy, results = "asis"}
 if (!is.null(accuracy)) {
