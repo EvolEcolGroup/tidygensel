@@ -2,6 +2,13 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (manica01): the benchmark article reads one set of results
+
+- **Andrea:** clean up the benchmark article on `main`: no generations of runs, only the latest, with the versions used. #27 (retime4) was merged into `main` first (`57baffb`).
+- **Done** on `docs/benchmark-article`, PR #28 into `main` (`544ee10`): `dev_notes/benchmark/collect_article_results.R` merges the runs into one set of files in `vignettes/articles/benchmark_results/` (each cell from the latest run that timed it; stops on two versions of a tool; `versions.tsv`, `machine_info.txt`); the article reads only those, names the versions, and drops the run history and the pending fallbacks.
+- **Checked:** every rendered table identical to `main`'s; 282 timing cells equal; only the legend order of the sample-size figure changed. The paper and the README are unchanged.
+- **Noticed:** an edit to `paper/tidygensel_mbe.qmd` (08:09, staged in the main checkout, not ours; typo "provie") was left as it was, not committed.
+
 ## 2026-12-10 (laptopX1, manica01): retime4 done; the numbers of 0.1.1
 
 - **retime4** ran 03:58-05:31 on manica01 (paused once before any timing, at Andrea's request, to check tidypopgen: `cc72855`, #283, was already the newest `dev`). No failures; tidygensel 0.1.1's 51 outputs identical to December's, the integer `name` aside. Another session's 30 s `zcat` at 04:44 overlapped six chr6 runs: none was an outlier.

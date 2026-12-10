@@ -1,6 +1,6 @@
 # tidygensel: summary
 
-Updated 2026-12-10 (laptopX1). One section: the package's issue in
+Updated 2026-12-10 (manica01). One section: the package's issue in
 dramanica/claude_jobs, with the single list of its tasks. Its first
 paragraph, status and next steps are copied into the issue
 (`scripts/sync_issue.py` of the dev-notes skill).
@@ -9,17 +9,19 @@ paragraph, status and next steps are copied into the issue
 
 tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scale benchmark and the paper.
 
-**Status (2026-12-10).** tidygensel 0.1.1 is released on `main` (#25) and re-timed on manica01 (retime4, VCFs read with integer locus names; its outputs identical to December's): on 38 analyses at 8 threads, its scans were 19 to 820 times faster than selscan v3.1.0's (median 38). Its numbers are in the README, the article and the paper on `bench/retime4`, in a PR into `main` for Andrea to merge, then `main` goes into `dev`; handover: `dev_notes/handover.md`.
+**Status (2026-12-10).** tidygensel 0.1.1 is released and re-timed, and its numbers are on `main` (#27): on 38 analyses at 8 threads, its scans were 19 to 820 times faster than selscan v3.1.0's (median 38). PR #28 into `main` makes the benchmark article read one set of results and name the versions timed, without the history of the runs; after it, `main` goes into `dev`; handover: `dev_notes/handover.md`.
 
 **The benchmark (2026-12-08 to 10).** The first run (8 December, `desktop_2026-12/`) gave the accuracy comparisons, the mean extensions and the map rerun (#13: gensel and tidygensel identical in 102 of 102 comparisons). After the speed review (#12, #16, #17, #18; gensel#5-7; tidypopgen#281), Andrea asked for 1 and 8 threads on the performance cores and for every number to come from one pinned series. retime2 and retime2s re-timed gensel, tidygensel and selscan (8 threads), and retime3 the imports, the single-threaded selscan, rehh and hapbin, selscan's extension runs and the workflows. Details, decisions and numbers: `dev_notes/benchmark_2026-12.md`.
 
 **Next steps**
-- [ ] **P1** [review] Merge PR #27 (`bench/retime4`: tidygensel 0.1.1's numbers in the README, article and paper) into `main`; then Claude merges `main` into `dev`.
+- [ ] **P1** [review] Merge PR #28 (`docs/benchmark-article`: the article reads one set of results, names the versions) into `main`; then Claude merges `main` into `dev`.
 - [ ] **P2** [review] #21 (grouped results in C++) and the speed session's next PRs stay on `dev` (0.1.1.9001 and up); not re-timed.
 - [ ] **P2** [decide] Paper TODOs: archiving the versions (Zenodo DOIs; pin gensel's submodule to the archived release); and the items of `dev_notes/decisions.md` marked **[needs you]**.
-- [ ] **P3** [cleanup] Delete the merged branches (`bench-map-rerun`, `bench-workflows`, `paper/benchmark-results`, `readme-speed`, `article-benchmark`, `release/0.1.0`, `release/0.1.1`, `fix/ehh-decay-int-names`, `paper/affiliation`), and the laptop worktrees. Keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and its checkouts): the benchmark will be updated at some point (Andrea).
+- [ ] **P3** [cleanup] Delete the merged branches (`bench/retime4`, `bench-map-rerun`, `bench-workflows`, `paper/benchmark-results`, `readme-speed`, `article-benchmark`, `release/0.1.0`, `release/0.1.1`, `fix/ehh-decay-int-names`, `paper/affiliation`), and the laptop worktrees. Keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and its checkouts): the benchmark will be updated at some point (Andrea).
 
 **Done**
+- Benchmark article: one set of results (`collect_article_results.R`), the versions named, no run history: #28, 2026-12-10.
+- Merged #27 (retime4's numbers) into `main` (`57baffb`): 2026-12-10.
 - retime4: tidygensel 0.1.1 re-timed with integer locus names (51/51 outputs identical); README, article and paper updated on `bench/retime4`: 2026-12-10.
 - Released 0.1.1 on `main` (#25, `af15dc2`); `dev` at 0.1.1.9000: 2026-12-10.
 - Merged #20 (`ehh_decay()` with integer names) and #23 into `dev`: 2026-12-10.

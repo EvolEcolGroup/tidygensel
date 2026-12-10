@@ -10,7 +10,8 @@ series, plus two workflows of a whole sample. The scripts are in
 `dev_notes/benchmark/` (`run_desktop.sh` for the first run,
 `run_retime.sh` for the re-timings), and the summary files of each run in
 `dev_notes/benchmark/desktop_2026-12*/`. `paper/R/bench_results.R` reads
-them for the paper; the article and the README copy their numbers.
+them for the paper; `collect_article_results.R` collects them into the one
+set of files the article reads; the README copies their numbers.
 
 ## The runs
 
@@ -29,8 +30,16 @@ rows (scans, imports, extension experiment, workflow) come from retime4
 (tidygensel `af15dc2`, 0.1.1, integer locus names; tidypopgen `cc72855`,
 1.1.0.9027), the others from retime2, retime2s and retime3 (gensel
 `9f0ca14`, 0.1.0, the same kernel as tidygensel; selscan v3.1.0, rehh
-3.2.3, hapbin v1.3.0). `bench_results.R` and the article drop the
-tidygensel rows of the earlier runs when retime4 has them.
+3.2.3, hapbin v1.3.0). `bench_results.R` drops the tidygensel rows of
+the earlier runs when retime4 has them. For the article,
+`dev_notes/benchmark/collect_article_results.R` (run from the root) merges
+the runs once into `vignettes/articles/benchmark_results/`: each cell
+(tool, dataset, statistic, phasing, threads) from the latest run that timed
+it, one version per tool (it stops otherwise), plus `versions.tsv` and
+`machine_info.txt`; the accuracy files, `sites.tsv` and
+`mean_extension.tsv` are copied from `desktop_2026-12/`. The article names
+the versions from `versions.tsv` and no longer mentions the runs (Andrea,
+2026-12-10). Rerun the script after a new run.
 
 ## Design decisions
 
@@ -47,6 +56,7 @@ tidygensel rows of the earlier runs when retime4 has them.
 | memory: peak RssAnon sampled every 0.2 s, the largest over the repeats; peak RSS for runs shorter than the interval (gensel at 8 threads on the smallest datasets, sampled near 0) | RSS for all | tidygensel's genotypes are a memory-mapped file, which RSS counts | 2026-12-09 | Claude |
 | selscan's extension runs without `--cutoff 0` | `--cutoff 0` (December, all failed) | selscan v3.1.0 rejects a cutoff of 0 | 2026-12-09 | Claude |
 | release tidygensel 0.1.1 (#20, #23) and re-time it alone, with integer locus names (retime4); gensel, selscan, rehh and hapbin keep their runs | keep the numbers of `75184b5` with character names (decided earlier the same day) | integer names make loading a `gen_tibble` about 4 times as fast; the published numbers should be those of the release; the scan code is unchanged, so the other tools need no re-time | 2026-12-10 | Andrea |
+| the article reads one set of results, each cell from the latest run that timed it (`collect_article_results.R`), and names the versions timed; no history of the runs | read every run at render time and describe them | readers need the numbers and the versions, not the generations of runs | 2026-12-10 | Andrea |
 
 ## How it works
 
@@ -61,7 +71,8 @@ gensel and tidygensel are identical to December's.
 
 The paper, the article and the README read the summary files only;
 `paper/R/bench_results.R` holds the rules (which run each timing comes
-from, the repeats, the memory, the speed summaries).
+from, the repeats, the memory, the speed summaries), and
+`collect_article_results.R` the same choice of runs for the article.
 
 ## Numbers
 
