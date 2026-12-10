@@ -2,6 +2,19 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1): release 0.1.0 and a `dev` branch, in tidygensel and gensel
+
+- **Decision (Andrea):** tidygensel goes to 0.1.0 on `main`, and development moves to a new branch `dev` at 0.1.0.9000; the same for gensel; open PRs target `dev`.
+- **tidygensel:** #24 (`release/0.1.0`): version 0.1.0, NEWS heading, and the pkgdown workflow for `dev` (`dev_branch <- "dev"`, triggers on `dev`; the MAKEFLAGS and Ncpus settings kept). Merging it was refused to Claude by the permission check: for Andrea. `dev` (`8d661aa`) branches from #24's commit with 0.1.0.9000. #20, #21 and #23 retargeted to `dev`; #20 and #21 now conflict in DESCRIPTION and NEWS.md (versions to redo: 0.1.0.9001, 0.1.0.9002).
+- **gensel:** `main` was already 0.1.0 (CMakeLists.txt); `dev` (`c8d9ab6`) at 0.1.0.9000; gensel#8 retargeted to `dev`.
+- **Notes changed:** `summary.md`, `handover.md` (branch model, tasks).
+
+## 2026-12-10 (laptopX1): the paper's affiliations; benchmark files kept
+
+- **Paper:** Jiaxu Han's affiliation is the Department of Zoology, as Andrea's (Andrea); the TODOs removed. Branch `paper/affiliation`.
+- **Decision (Andrea):** keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and the checkouts `~/git/tidygensel_retime`, `~/git/tidygensel_maprerun`): the benchmark will be updated at some point.
+- **Notes changed:** `summary.md`, `handover.md` (versions of #20 and #21: merge #20 first).
+
 ## 2026-12-10 (laptopX1): the benchmark PRs merged; Jiaxu Han an author of the paper
 
 - **Merged (Andrea asked):** #13 (`33abe80`), #15 (`d5ce8e7`), #14 (`5d103eb`), #9 (`9b581af`), then #22 after `main` was merged into it. No version bumps: none changes the package's code (as for #8 and #10). Commits that touch only docs skip CI (`[skip ci]`; Andrea). The website's article and the README now show the final benchmark.
