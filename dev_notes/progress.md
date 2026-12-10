@@ -2,6 +2,11 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1): #20 and #23 merged; release 0.1.1; re-time decided
+
+- **Decision (Andrea):** merge #20 and #23 into `dev`, release `dev` to `main` as 0.1.1, then re-time tidygensel 0.1.1 with integer locus names and update the numbers on `main` (this replaces the decision not to re-time); #21 stays on `dev` with the new speed-ups.
+- **Done:** #20 (`6534cb1`) and #23 (`ef636d5`) merged into `dev`; `release/0.1.1` (version 0.1.1) opened into `main`.
+
 ## 2026-12-10 (laptopX1): release 0.1.0 and a `dev` branch, in tidygensel and gensel
 
 - **Decision (Andrea):** tidygensel goes to 0.1.0 on `main`, and development moves to a new branch `dev` at 0.1.0.9000; the same for gensel; open PRs target `dev`.
