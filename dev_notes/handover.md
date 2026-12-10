@@ -34,7 +34,7 @@ of version. gensel follows the same model: `main` 0.1.0, `dev` 0.1.0.9000
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P1** [review] Merge the PR of `bench/retime4` into `main`, then `main` into `dev`
+### 1. **P1** [review] Merge #27 (`bench/retime4`) into `main`, then `main` into `dev`
 
 - Andrea (2026-12-10): release 0.1.1, re-time it, update the numbers on
   `main`. 0.1.1 is released (#25) and re-timed (retime4, 10 December
