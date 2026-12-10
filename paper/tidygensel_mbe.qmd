@@ -283,7 +283,7 @@ compare the haplotypes carrying each allele at the core, with unstandardised
 score $\log_{10}(\mathrm{iHH}_1/\mathrm{iHH}_0)$, where $\mathrm{iHH}_a$ 
 integrates the EHH of the haplotypes with allele $a$ (the opposite sign to the 
 $\ln(\mathrm{iHH}_0/\mathrm{iHH}_1)$ of @voight2006); XP-EHH and XP-nSL compare all
-haplotypes of two populations, A and B,with score
+haplotypes of two populations, A and B, with score
 $\log_{10}(\mathrm{iHH}_A/\mathrm{iHH}_B)$ [@sabeti2007; @szpiech2021]. iHH12
 integrates
 $$
@@ -317,7 +317,7 @@ otherwise [@rahman2026].
 
 Scores are standardised by subtracting the mean and dividing by the sample
 standard deviation of the unstandardised scores of a set of loci: for iHS
-and nSL, the scored loci in the same one of 100 bins of width 0.01of the
+and nSL, the scored loci in the same one of 100 bins of width 0.01 of the
 derived allele frequency (the loci of bins with fewer than 20 scores, or
 whose scores are all equal, are not standardised); for XP-EHH, XP-nSL and
 iHH12, all the scored loci of the genome [@voight2006; @rahman2026].
@@ -417,7 +417,7 @@ $$ {#eq-ell}
 be the *adjacent match length* of the haplotypes at positions $u-1$ and $u$ of
 $a_q$ (we call the pair of positions $(u-1, u)$ *edge* $u$): the number of
 loci beyond the core over which they match, or $-1$ if they carry different
-alleles at the core  (they are identical at steps $d_q[u],\dots,q$, that is, 
+alleles at the core (they are identical at steps $d_q[u],\dots,q$, that is, 
 at offsets $0,\dots,q-d_q[u]$; $\ell_u = q$ if they match up to the first locus 
 of the sweep). Two properties make the PBWT the right structure for EHH:
 
