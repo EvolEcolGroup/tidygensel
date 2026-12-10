@@ -1,3 +1,5 @@
+# tidygensel (development version)
+
 # tidygensel 0.1.1
 
 * `ehh_decay()` takes the integer name of a locus when the names of the loci
