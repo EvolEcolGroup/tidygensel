@@ -1,0 +1,75 @@
+- Wed 09 Dec 01:26: rerun started on manica01 at commit bcc4aee
+- Wed 09 Dec 01:26: start install
+- Wed 09 Dec 01:26: done install (0 min)
+- Wed 09 Dec 01:26: start backup
+- Wed 09 Dec 01:26: done backup (0 min)
+- Wed 09 Dec 01:26: start build_chr19_small
+- Wed 09 Dec 01:26: FAILED build_chr19_small, see rerun_map/logs/build_chr19_small.log
+- Wed 09 Dec 01:28: rerun started on manica01 at commit 9db3271
+- Wed 09 Dec 01:28: start build_chr19_small
+- Wed 09 Dec 01:28: done build_chr19_small (0 min)
+- Wed 09 Dec 01:28: start rerun_chr19_small
+- Wed 09 Dec 01:29: done rerun_chr19_small (0 min)
+- Wed 09 Dec 01:29: start build_xp_chr1_small
+- Wed 09 Dec 01:29: done build_xp_chr1_small (0 min)
+- Wed 09 Dec 01:29: start rerun_xp_chr1_small
+- Wed 09 Dec 01:29: done rerun_xp_chr1_small (0 min)
+- Wed 09 Dec 01:29: start build_scale_10k
+- Wed 09 Dec 01:29: done build_scale_10k (0 min)
+- Wed 09 Dec 01:29: start rerun_scale_10k
+- Wed 09 Dec 01:29: done rerun_scale_10k (0 min)
+- Wed 09 Dec 01:29: start build_scale_50k
+- Wed 09 Dec 01:29: done build_scale_50k (0 min)
+- Wed 09 Dec 01:29: start rerun_scale_50k
+- Wed 09 Dec 01:29: done rerun_scale_50k (0 min)
+- Wed 09 Dec 01:29: start build_xp_chr1
+- Wed 09 Dec 01:29: done build_xp_chr1 (0 min)
+- Wed 09 Dec 01:29: start rerun_xp_chr1
+- Wed 09 Dec 01:30: done rerun_xp_chr1 (0 min)
+- Wed 09 Dec 01:30: start build_chr19
+- Wed 09 Dec 01:30: done build_chr19 (0 min)
+- Wed 09 Dec 01:30: start rerun_chr19
+- Wed 09 Dec 01:31: done rerun_chr19 (1 min)
+- Wed 09 Dec 01:31: start build_sim_sweep
+- Wed 09 Dec 01:31: done build_sim_sweep (0 min)
+- Wed 09 Dec 01:31: start rerun_sim_sweep
+- Wed 09 Dec 01:32: done rerun_sim_sweep (0 min)
+- Wed 09 Dec 01:32: start prepare_chr10
+- Wed 09 Dec 01:40: done prepare_chr10 (7 min)
+- Wed 09 Dec 01:40: start build_chr10
+- Wed 09 Dec 01:40: done build_chr10 (0 min)
+- Wed 09 Dec 01:40: start rerun_chr10
+- Wed 09 Dec 01:42: done rerun_chr10 (2 min)
+- Wed 09 Dec 01:42: start prepare_chr6
+- Wed 09 Dec 01:54: done prepare_chr6 (11 min)
+- Wed 09 Dec 01:54: start build_chr6
+- Wed 09 Dec 01:55: done build_chr6 (0 min)
+- Wed 09 Dec 01:55: start rerun_chr6
+- Wed 09 Dec 01:58: done rerun_chr6 (2 min)
+- Wed 09 Dec 01:58: start prepare_chr1
+- Wed 09 Dec 02:10: done prepare_chr1 (12 min)
+- Wed 09 Dec 02:10: start build_chr1
+- Wed 09 Dec 02:11: done build_chr1 (0 min)
+- Wed 09 Dec 02:11: start rerun_chr1
+- Wed 09 Dec 02:14: done rerun_chr1 (3 min)
+- Wed 09 Dec 02:14: start prepare_scale_100k
+- Wed 09 Dec 02:17: done prepare_scale_100k (2 min)
+- Wed 09 Dec 02:17: start build_scale_100k
+- Wed 09 Dec 02:17: done build_scale_100k (0 min)
+- Wed 09 Dec 02:17: start rerun_scale_100k
+- Wed 09 Dec 02:17: done rerun_scale_100k (0 min)
+- Wed 09 Dec 02:17: start prepare_scale_500k
+- Wed 09 Dec 02:32: done prepare_scale_500k (15 min)
+- Wed 09 Dec 02:32: start build_scale_500k
+- Wed 09 Dec 02:32: done build_scale_500k (0 min)
+- Wed 09 Dec 02:32: start rerun_scale_500k
+- Wed 09 Dec 02:34: done rerun_scale_500k (1 min)
+- Wed 09 Dec 02:34: start prepare_sim_neutral
+- Wed 09 Dec 02:55: done prepare_sim_neutral (20 min)
+- Wed 09 Dec 02:55: start build_sim_neutral
+- Wed 09 Dec 02:56: done build_sim_neutral (0 min)
+- Wed 09 Dec 02:56: start rerun_sim_neutral
+- Wed 09 Dec 03:01: done rerun_sim_neutral (5 min)
+- Wed 09 Dec 03:01: start tables
+- Wed 09 Dec 03:10: done tables (8 min)
+- Wed 09 Dec 03:10: start sync
