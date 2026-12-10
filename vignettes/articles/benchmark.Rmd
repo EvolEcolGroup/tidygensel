@@ -23,8 +23,8 @@ This article is built from the summary files of the benchmark runs on our
 desktop in December 2026 (`benchmark_results/`, next to this file): the
 accuracy comparisons of the first run, on 8 December, and the timings of
 one series of runs on 9 and 10 December, with tidygensel and gensel at
-their final versions (`benchmark_results/retime2/`, `retime2s/` and
-`retime3/`).
+their final versions (`benchmark_results/retime2/`, `retime2s/`,
+`retime3/` and `retime4/`).
 
 This article compares the speed, memory and results of `tidygensel`, of
 `gensel` (its command-line front end, which shares the same C++ code), and
@@ -55,8 +55,14 @@ read_results <- function(file) {
 # import pinned at one and eight threads, selscan, rehh and hapbin with one
 # thread, selscan's extension runs, the workflows). The imports of retime2
 # and retime2s were not pinned and are left out. Until retime3 is in, the
-# single-threaded runs of the first run stand in for its own.
-retime_dirs <- file.path(results_dir, c("retime2", "retime2s", "retime3"))
+# single-threaded runs of the first run stand in for its own. retime4
+# re-timed tidygensel 0.1.1 alone, its VCFs read with integer locus names
+# (`names_as_int = TRUE`): when it is in, its tidygensel rows replace those
+# of the earlier runs (gensel, selscan, rehh and hapbin do not read
+# gen_tibbles, and keep theirs).
+retime_dirs <- file.path(
+  results_dir, c("retime2", "retime2s", "retime3", "retime4")
+)
 read_retime <- function(file, drop_unpinned_imports = FALSE) {
   x <- lapply(retime_dirs, function(d) {
     path <- file.path(d, file)
@@ -64,11 +70,17 @@ read_retime <- function(file, drop_unpinned_imports = FALSE) {
       return(NULL)
     }
     y <- utils::read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
-    if (drop_unpinned_imports && basename(d) != "retime3") {
+    if (drop_unpinned_imports && !basename(d) %in% c("retime3", "retime4")) {
       y <- y[y$stat != "build", , drop = FALSE]
     }
     y
   })
+  last <- x[[length(x)]]
+  if (!is.null(last) && "tidygensel" %in% last$tool) {
+    for (i in seq_len(length(x) - 1)) {
+      if (!is.null(x[[i]])) x[[i]] <- x[[i]][x[[i]]$tool != "tidygensel", ]
+    }
+  }
   x <- x[!vapply(x, is.null, logical(1))]
   if (length(x)) do.call(rbind, x) else NULL
 }
@@ -101,6 +113,19 @@ machine <- if (file.exists(file.path(retime_dirs[1], "machine_info.txt"))) {
 # retime3 made them again
 if (have_retime3) {
   machine <- sub(" \\(1 thread: December 2026 runs.*\\)$", "", machine)
+}
+# retime4: tidygensel (and the tidypopgen that imports for it) as re-timed,
+# and how it stores the names of the loci
+machine4_path <- file.path(retime_dirs[4], "machine_info.txt")
+if (length(machine) && file.exists(machine4_path)) {
+  machine4 <- readLines(machine4_path)
+  for (key in c("tidygensel", "tidypopgen")) {
+    new_line <- grep(paste0("^", key, ": "), machine4, value = TRUE)
+    machine[startsWith(machine, paste0(key, ": "))] <- new_line
+  }
+  machine <- c(machine, grep("^tidygensel locus names: ", machine4,
+    value = TRUE
+  ))
 }
 
 pending <- function(what) {
@@ -234,7 +259,9 @@ a cell has three or more runs, the first is dropped; we report the minimum
 of the others. selscan was run with one thread only on `chr19`, `xp_chr1`
 and the small datasets, since its single-threaded runs on the large ones
 take hours. All the runs were made in one series on 9 and 10 December,
-after the last optimisations of tidygensel and gensel. With 500,000
+after the last optimisations of tidygensel and gensel; tidygensel was
+re-timed last, at version 0.1.1, which reads the VCF files with the names
+of the loci stored as integers (`names_as_int = TRUE`). With 500,000
 haplotypes, tidygensel and gensel were also run with four threads (cores
 0-3). Every tool was given the same data and parameters: the selscan defaults
 (`--cutoff 0.05`, `--maf 0.05`, `--max-extend 1000000`, `--max-extend-nsl
@@ -607,9 +634,11 @@ gensel and tidygensel, which share their C++ code, gave identical results
 in `r gensel_same` of the `r gensel_n` comparisons (every dataset, statistic
 and phasing, with 1 and 16 threads, in the first run): the same scored
 loci, and every value equal to the 10 significant digits gensel writes. The
-final versions, re-timed on 9 December, gave outputs identical to those of
-the first run in `r ident_same` of the `r ident_n` outputs compared (every
-analysis of the re-timed datasets, with 1, 4 and 8 threads).
+final versions, re-timed on 9 and 10 December, gave outputs identical to
+those of the first run in `r ident_same` of the `r ident_n` outputs
+compared (every analysis of the re-timed datasets: gensel with 1, 4 and 8
+threads, tidygensel 0.1.1 with one thread, leaving out the names of the
+loci, which it now stores as integers).
 
 ```{r accuracy, results = "asis"}
 if (!is.null(accuracy)) {
@@ -683,7 +712,8 @@ scan should grow linearly with $\bar T$, and that of tidygensel far more
 slowly, only through the edges it keeps and the bitsets it scans.
 
 ```{r extension-experiment, fig.height = 3.5}
-# gensel and tidygensel from retime2s, selscan from retime3 (its runs of the
+# gensel from retime2s (tidygensel from retime4 when it is in, else
+# retime2s), selscan from retime3 (its runs of the
 # first run failed: selscan v3.1.0 refuses --cutoff 0)
 ext_timings <- read_retime("extension_timings.tsv")
 if (is.null(ext_timings)) ext_timings <- read_results("extension_timings.tsv")
@@ -789,8 +819,9 @@ and scans the grouped `gen_tibble` (one R process per statistic, and one
 for all the pairs).
 
 ```{r workflows}
-# retime3 (tidygensel's import pinned), or retime2
-wf_path <- file.path(retime_dirs[c(3, 1)], "workflows.csv")
+# retime4 (tidygensel 0.1.1, integer locus names), retime3 (tidygensel's
+# import pinned), or retime2
+wf_path <- file.path(retime_dirs[c(4, 3, 1)], "workflows.csv")
 wf_path <- wf_path[file.exists(wf_path)][1]
 if (!is.na(wf_path)) {
   utils::read.csv(wf_path, stringsAsFactors = FALSE) |>
@@ -831,7 +862,8 @@ the tools, runs them and writes the tables, and
 `dev_notes/benchmark/run_retime.sh` re-times gensel and tidygensel (and the
 workflows, with `10_workflows.sh`). The summary files this article reads are
 copied from `dev_notes/benchmark/desktop_2026-12/`, `desktop_2026-12_retime2/`,
-`desktop_2026-12_retime2s/` and `desktop_2026-12_retime3/`.
+`desktop_2026-12_retime2s/`, `desktop_2026-12_retime3/` and
+`desktop_2026-12_retime4/`.
 
 ## References
 

@@ -2,6 +2,19 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1, manica01): retime4 done; the numbers of 0.1.1
+
+- **retime4** ran 03:58-05:31 on manica01 (paused once before any timing, at Andrea's request, to check tidypopgen: `cc72855`, #283, was already the newest `dev`). No failures; tidygensel 0.1.1's 51 outputs identical to December's, the integer `name` aside. Another session's 30 s `zcat` at 04:44 overlapped six chr6 runs: none was an outlier.
+- **Headline:** tidygensel's scans 19 to 820 times as fast as selscan's at 8 threads (median 38; was 16-690, median 31); import + run 2.7-91x (median 6.7), each further run 7.9-370x (median 25); loading chr1's `gen_tibble` 5.0 s to 1.3 s; workflows 19 s and 22 s (were 26 s and 25 s).
+- **Updated** on `bench/retime4` (`9ae63b3`): README tables, the article (`benchmark_results/retime4/`, text), the paper (renders; every number from `bench_results.R`; the identity sentence), `benchmark_2026-12.md`.
+- **Decision (Andrea):** future benchmarks ask Andrea to close noisy desktop programs (Zoom used ~10% of a core on manica01) and ask other sessions to stay off the machine entirely; added to `~/.claude/CLAUDE.md`.
+
+## 2026-12-10 (laptopX1, manica01): 0.1.1 released; retime4 started
+
+- **Done:** #25 merged (`af15dc2`): `main` is 0.1.1 (#24 closed with it); `dev` fast-forwarded and bumped to 0.1.1.9000 (`9f015e3`).
+- **retime4** (branch `bench/retime4`): tidygensel 0.1.1 alone, VCFs read with `names_as_int = TRUE`, tidypopgen `cc72855` (dev, #283's faster reader); smoke test on chr19_small: integer names, outputs identical to December's apart from the names. Started 03:55 on manica01.
+- **Scripts:** `lib/phased_vcf.R` (NAMES_AS_INT), `run_retime.sh` (RUN_GENSEL, TG_BUILD_PINNED, EXT_TOOLS), `compare_retime.R` (names), `paper/R/bench_results.R` and the article (retime4's tidygensel rows replace the earlier ones).
+
 ## 2026-12-10 (laptopX1): #20 and #23 merged; release 0.1.1; re-time decided
 
 - **Decision (Andrea):** merge #20 and #23 into `dev`, release `dev` to `main` as 0.1.1, then re-time tidygensel 0.1.1 with integer locus names and update the numbers on `main` (this replaces the decision not to re-time); #21 stays on `dev` with the new speed-ups.
