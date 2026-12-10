@@ -3,6 +3,11 @@
 # .collect_groups())
 
 test_that("grouped scans give the scans of each group, in order", {
+  # (n_cores may not exceed getOption("bigstatsr.ncores.max"), by default
+  # the number of cores of the machine: raised so that the test also runs
+  # on machines with fewer cores, as in test-parallel.R)
+  old <- options(bigstatsr.ncores.max = 4)
+  on.exit(options(old), add = TRUE)
   H <- sim_haplotypes(120, 300, seed = 211)
   loci <- sim_loci(300, n_chrom = 3, seed = 212)
   # three groups of different sizes, with rows that are not contiguous
@@ -33,6 +38,8 @@ test_that("grouped scans give the scans of each group, in order", {
 })
 
 test_that("grouped scans repeat the columns of the loci of any type", {
+  old <- options(bigstatsr.ncores.max = 4)
+  on.exit(options(old), add = TRUE)
   H <- sim_haplotypes(60, 90, seed = 213)
   loci <- sim_loci(90, n_chrom = 2, seed = 214)
   pops <- rep(c("a", "b"), each = 15)
