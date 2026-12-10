@@ -37,8 +37,8 @@ The next steps of `summary.md`, in the same order and with the same labels.
 
 ### 2. **P2** [decide] Paper TODOs and open decisions
 
-- `paper/tidygensel_mbe.qmd`: authors are Andrea Manica (first,
-  corresponding) and Jiaxu Han (second; Andrea, 2026-12-10). Jiaxu Han's
+- `paper/tidygensel_mbe.qmd`: authors are Jiaxu Han (first) and Andrea
+  Manica (last, corresponding; Andrea, 2026-12-10). Jiaxu Han's
   affiliation is given as the Department of Zoology, to be checked (TODO in
   the front matter and the PDF block). Also the Zenodo DOIs
   of the archived versions, and gensel's submodule pinned to the archived

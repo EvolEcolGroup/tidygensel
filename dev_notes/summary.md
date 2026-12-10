@@ -19,7 +19,7 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 - [ ] **P3** [cleanup] Delete the merged branches (`bench-map-rerun`, `bench-workflows`, `paper/benchmark-results`, `readme-speed`, `article-benchmark`), the laptop worktrees, `manica01:~/project_temp/claude/tidygensel/bench` (236 GB; the summaries are in `dev_notes/benchmark/`), and the manica01 checkouts `~/git/tidygensel_retime` and `~/git/tidygensel_maprerun`.
 
 **Done**
-- Merged the benchmark PRs #13, #15, #14, #9 and #22; the paper's authors are Andrea Manica (first, corresponding) and Jiaxu Han: 2026-12-10.
+- Merged the benchmark PRs #13, #15, #14, #9 and #22; the paper's authors are Jiaxu Han (first) and Andrea Manica (last, corresponding): 2026-12-10.
 - Decided: no re-time with integer locus names or after #21; the paper's numbers stand (Andrea, 2026-12-10).
 - retime3 (all pinned, one series): imports at 1 and 8 threads, selscan/rehh/hapbin at 1 thread, selscan's extension runs, workflows; carried into #22, #9 and #14: 2026-12-10.
 - Paper: the implementation as benchmarked (75184b5), the mean extensions, the development timings as a short history, the XP check; `main` merged in (Jiaxu's section 2): #22, 2026-12-10.
