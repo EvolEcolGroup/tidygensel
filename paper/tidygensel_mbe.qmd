@@ -8,7 +8,10 @@ author:
     corresponding: true
     affiliations:
       - ref: zoo
-  - name: "[TODO: other authors and affiliations]"
+  - name: Jiaxu Han
+    # TODO: check the affiliation (University of Cambridge; department?)
+    affiliations:
+      - ref: zoo
 affiliations:
   - id: zoo
     name: University of Cambridge
@@ -112,8 +115,8 @@ bench_sites <- bench_read("sites.tsv")
 
 ::: {.content-visible unless-format="html"}
 **Affiliation:** Department of Zoology, University of Cambridge, Downing
-Street, Cambridge CB2 3EJ, United Kingdom. [**TODO:** affiliations of the
-other authors.]{.todo}
+Street, Cambridge CB2 3EJ, United Kingdom. [**TODO:** check Jiaxu Han's
+affiliation (here the same).]{.todo}
 
 **Corresponding author:** Andrea Manica (am315@cam.ac.uk).
 
