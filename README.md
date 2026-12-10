@@ -38,12 +38,22 @@ branch `main`.
 ## Phased data
 
 Phased genotypes are stored in a file backed matrix (the standard format
-of `tidypopgen`), with one byte
-per genotype: `0|0` = 0, `0|1` = 1, `1|1` = 2, missing = 3 and `1|0` = 4.
-Bytes 0 to 3 thus mean the same as in unphased data, and the `code256` of the
-matrix, `code_phased` (`c(0, 1, 2, NA, 1, NA, ...)`), translates bytes into
-dosages, so that all `tidypopgen` functions treat phased data as ordinary
-genotypes. `is_phased()` recognises phased data from their `code256`.
+of `tidypopgen`), with one byte per genotype. Each byte stores a phased
+genotype, and the matrix's `code256`, `code_phased`, gives the dosage that
+`tidypopgen` reads for it:
+
+| byte | genotype | dosage (`code_phased`) |
+|---:|---|---:|
+| 0 | 0\|0 | 0 |
+| 1 | 0\|1 | 1 |
+| 2 | 1\|1 | 2 |
+| 3 | missing | `NA` |
+| 4 | 1\|0 | 1 |
+
+Bytes 0 to 3 mean the same as in unphased data; only the second orientation
+of a heterozygote (`1|0`) needs a new byte. All `tidypopgen` functions
+therefore treat phased data as ordinary genotypes, and `is_phased()`
+recognises phased data from their `code256`.
 
 `tidypopgen::gen_tibble()` with `phased = TRUE` creates a phased
 `gen_tibble` from a phased VCF file or from a matrix of haplotypes.

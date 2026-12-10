@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-10 (manica01; 0.1.1's numbers on `main` (#27); the benchmark article cleaned up in #28).
+Updated 2026-12-10 (manica01; #27 and #28 merged into `main`; #29, the README's phased encoding, open).
 For the next session: read this and `summary.md` first. History is in
 `progress.md`; the project, its parts and its conventions are in
 `project.md`, and the designs in the topic documents listed in `README.md`.
@@ -13,12 +13,12 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 |---|---|---|---|---|
 | `main` | releases: 0.1.1 (`af15dc2`, #25); its website is at the root | none | yes | n/a |
 | `dev` | development: every PR targets `dev`, with one version bump each; 0.1.1.9000 and up; its website is in `dev/` | `main` | yes | n/a |
-| `docs/benchmark-article` | #28: the benchmark article reads one set of results (`collect_article_results.R`) and names the versions timed; no history of the runs; docs only | `main` | yes | no |
+| `docs/readme-phased` | #29: the README's phased encoding as a table (byte, genotype, dosage); docs only | `main` | yes | no |
 | `perf/group-results` | #21 (speed session): grouped results built in C++ (new speed-ups); stays on `dev` (Andrea), version to redo as 0.1.1.9001 | `dev` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
 
 Merged on 2026-12-10 (branches still on origin, to delete: task 4):
-`bench/retime4` (#27, into `main`, `57baffb`), `bench-map-rerun` (#13), `bench-workflows` (#15), `paper/benchmark-results`
+`bench/retime4` (#27, into `main`, `57baffb`), `docs/benchmark-article` (#28, into `main`, `4a7d18e`; one later commit, carried by #29), `bench-map-rerun` (#13), `bench-workflows` (#15), `paper/benchmark-results`
 (#22), `readme-speed` (#14), `article-benchmark` (#9), and into `dev`
 `fix/ehh-decay-int-names` (#20, `6534cb1`), `paper/affiliation` (#23,
 `ef636d5`).
@@ -34,7 +34,9 @@ of version. gensel follows the same model: `main` 0.1.0, `dev` 0.1.0.9000
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P1** [review] Merge #28 (`docs/benchmark-article`) into `main`, then `main` into `dev`
+### 1. **P1** [review] Merge #29 (`docs/readme-phased`) into `main`, then `main` into `dev`
+
+- #29: the README's phased encoding as a table. #28 (below) is merged (`4a7d18e`).
 
 - Andrea (2026-12-10): the benchmark article refers only to the latest
   runs, with the versions used, not to generations of runs. #27 (retime4,
@@ -73,7 +75,7 @@ The next steps of `summary.md`, in the same order and with the same labels.
   `bench-workflows`, `paper/benchmark-results`, `readme-speed`,
   `article-benchmark`, `release/0.1.0`, `release/0.1.1`,
   `fix/ehh-decay-int-names`, `paper/affiliation`, and
-  `docs/benchmark-article` once merged (ask Andrea first).
+  `docs/benchmark-article`, and `docs/readme-phased` once merged (ask Andrea first).
 - Laptop (laptopX1), `/media/andrea/annex/tmp/claude/tidygensel/` (360 MB):
   the worktrees `wt_wf`, `wt_article`, `wt_readme`, `wt_map`, `wt_fix`,
   `paper_review` (`git worktree remove`), and `paper_render`, `vig`,
