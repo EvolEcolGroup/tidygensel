@@ -1,4 +1,4 @@
-# tidygensel (development version)
+# tidygensel 0.1.0
 
 * faster scans of very large samples (identical results): with 500,000
   haplotypes the kernel is 1.6x faster on 1 or 4 threads, and about 5%

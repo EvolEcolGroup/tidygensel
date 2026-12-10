@@ -10,7 +10,7 @@
 #
 # Websites follow the development mode of pkgdown (`development: mode: auto`
 # in _pkgdown.yml): a development version (e.g. 0.1.0.9000) is built from
-# main into dev/, a release (e.g. 0.1.0) from main at
+# dev into dev/, a release (e.g. 0.1.0) from main at
 # the root. Other branches (manual runs) build the website without deploying it.
 #
 # When the repository becomes public, point GitHub Pages at pkgdown-site
@@ -18,9 +18,9 @@
 # Pages on from gh-pages and delete pkgdown-site.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 name: pkgdown
@@ -81,10 +81,10 @@ jobs:
           extra-packages: any::pkgdown, local::.
           needs: website
 
-      # A push to main or main deploys the website:
+      # A push to dev or main deploys the website:
       # into dev/ for a development version, at the root for a release. A
       # development version on main, or a release on
-      # main, would replace the website of the other branch, so it
+      # dev, would replace the website of the other branch, so it
       # stops the workflow instead.
       - name: Check the version against the branch
         id: site
@@ -92,7 +92,7 @@ jobs:
           pkg <- pkgdown::as_pkgdown(".")
           in_dev <- isTRUE(pkg$development$in_dev)
           branch <- Sys.getenv("GITHUB_REF_NAME")
-          dev_branch <- "main"
+          dev_branch <- "dev"
           release_branch <- "main"
           deploy <- Sys.getenv("GITHUB_EVENT_NAME") != "pull_request" &&
             branch %in% c(dev_branch, release_branch)
