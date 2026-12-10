@@ -2,12 +2,41 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1): `main` merged into `dev`
+
+- #27 merged into `main` (Andrea, 08:08), then #28, #29 and Jiaxu's paper commits. Branch `merge/main-into-dev` (from `dev`, 0.1.1.9002 after #26) merges `main`: conflicts only in `progress.md` and `summary.md`, both sides kept. Version 0.1.1.9003 (the README is in the built package). PR #PRNUM into `dev`, for Andrea to merge.
+
+## 2026-12-10 (manica01): #28 merged; README's phased encoding as a table (#29)
+
+- **Done:** #28 merged into `main` (`4a7d18e`), with Andrea's edits to the paper's introduction and the README, and the typo fix.
+- **#29** (`docs/readme-phased`, into `main`): Andrea found the README's phased codes incoherent. They match tidypopgen's encoding, but bytes and `code_phased` dosages were two lists in one sentence; now a table (byte, genotype, dosage). Pipes escaped outside code spans: pandoc 3.1.3 prints `\|` inside them; checked with pandoc and GitHub's renderer.
+- `docs/benchmark-article` on origin has one commit after #28's merge (the same README change, carried by #29): delete the branch.
+
+## 2026-12-10 (manica01): the benchmark article reads one set of results
+
+- **Andrea:** clean up the benchmark article on `main`: no generations of runs, only the latest, with the versions used. #27 (retime4) was merged into `main` first (`57baffb`).
+- **Done** on `docs/benchmark-article`, PR #28 into `main` (`544ee10`): `dev_notes/benchmark/collect_article_results.R` merges the runs into one set of files in `vignettes/articles/benchmark_results/` (each cell from the latest run that timed it; stops on two versions of a tool; `versions.tsv`, `machine_info.txt`); the article reads only those, names the versions, and drops the run history and the pending fallbacks.
+- **Checked:** every rendered table identical to `main`'s; 282 timing cells equal; only the legend order of the sample-size figure changed. The paper and the README are unchanged.
+- **Noticed:** an edit to `paper/tidygensel_mbe.qmd` (08:09, staged in the main checkout, not ours; typo "provie") was left as it was, not committed.
+
 ## 2026-12-10 (laptopX1gen14): new example data with a sweep; `ehh_decay()` returns `chromosome` (#26)
 
 - **Asked (Andrea):** a better dataset for the vignettes, under 5 MB, simulated if needed (the iHS plot was empty: all `ihs_std` NA on selscan's 2,000 loci); `ehh_decay()` should return `chromosome` so that `gt_lookup_loci()` takes it without a warning.
 - **Done:** #26 (`vignette/example-data`, version 0.1.1.9002). msprime 1.3.3: two populations of 50 individuals, split 2,000 generations ago (Ne 10,000), 4 Mb, r 1e-8, mu 1.25e-8, sweep in `pop1` at 2 Mb; 14,922 loci, 225 KB. Each population is simulated alone back to the split (msprime's sweeps need a single population), then together via `initial_state`.
 - **Choice:** 8 settings tried (end frequency 0.6/0.7/0.8/0.9 x s 0.05/0.1, same seed); 0.8 and 0.05 gave the clearest iHS, nSL and XP-EHH peaks and a neutral-looking `pop2` (0.9 had a noisy iHS peak left of the site). Scripts and outputs deleted; rerun with `data-raw/example_data.py` (reproduces byte for byte on laptop and manica01).
 - **Vignettes:** default 100 frequency bins; a 500 kb subset shows when to reduce `n_bins`; windows with `n_quantiles = 1` (40 windows per population); the text notes the top windows of neutral `pop2`.
+## 2026-12-10 (laptopX1, manica01): retime4 done; the numbers of 0.1.1
+
+- **retime4** ran 03:58-05:31 on manica01 (paused once before any timing, at Andrea's request, to check tidypopgen: `cc72855`, #283, was already the newest `dev`). No failures; tidygensel 0.1.1's 51 outputs identical to December's, the integer `name` aside. Another session's 30 s `zcat` at 04:44 overlapped six chr6 runs: none was an outlier.
+- **Headline:** tidygensel's scans 19 to 820 times as fast as selscan's at 8 threads (median 38; was 16-690, median 31); import + run 2.7-91x (median 6.7), each further run 7.9-370x (median 25); loading chr1's `gen_tibble` 5.0 s to 1.3 s; workflows 19 s and 22 s (were 26 s and 25 s).
+- **Updated** on `bench/retime4` (`9ae63b3`): README tables, the article (`benchmark_results/retime4/`, text), the paper (renders; every number from `bench_results.R`; the identity sentence), `benchmark_2026-12.md`.
+- **Decision (Andrea):** future benchmarks ask Andrea to close noisy desktop programs (Zoom used ~10% of a core on manica01) and ask other sessions to stay off the machine entirely; added to `~/.claude/CLAUDE.md`.
+
+## 2026-12-10 (laptopX1, manica01): 0.1.1 released; retime4 started
+
+- **Done:** #25 merged (`af15dc2`): `main` is 0.1.1 (#24 closed with it); `dev` fast-forwarded and bumped to 0.1.1.9000 (`9f015e3`).
+- **retime4** (branch `bench/retime4`): tidygensel 0.1.1 alone, VCFs read with `names_as_int = TRUE`, tidypopgen `cc72855` (dev, #283's faster reader); smoke test on chr19_small: integer names, outputs identical to December's apart from the names. Started 03:55 on manica01.
+- **Scripts:** `lib/phased_vcf.R` (NAMES_AS_INT), `run_retime.sh` (RUN_GENSEL, TG_BUILD_PINNED, EXT_TOOLS), `compare_retime.R` (names), `paper/R/bench_results.R` and the article (retime4's tidygensel rows replace the earlier ones).
 
 ## 2026-12-10 (laptopX1): #20 and #23 merged; release 0.1.1; re-time decided
 

@@ -14,7 +14,13 @@
 #   tidygensel's import pinned at 1 and 8 threads (those of retime2 and
 #   retime2s were not pinned, and are left out), selscan, rehh and hapbin
 #   with one thread, selscan's extension runs, and the workflows with
-#   tidygensel's import pinned.
+#   tidygensel's import pinned;
+# - desktop_2026-12_retime4/ (run_retime.sh, December 2026): tidygensel
+#   0.1.1 alone, its VCFs read with integer locus names (names_as_int =
+#   TRUE): imports pinned at 1 and 8 threads, scans, the extension
+#   experiment and the workflows. When it is in, every tidygensel row of the
+#   earlier re-timings is replaced by its own (tg_from_retime4()); gensel,
+#   selscan, rehh and hapbin keep theirs (they do not read gen_tibbles).
 # Until retime3 is in, the December single-threaded runs of selscan, rehh
 # and hapbin stand in for its own.
 #
@@ -30,8 +36,30 @@ bench_dir <- file.path("..", "dev_notes", "benchmark", "desktop_2026-12")
 retime_dirs <- file.path(
   "..", "dev_notes", "benchmark",
   c("desktop_2026-12_retime2", "desktop_2026-12_retime2s",
-    "desktop_2026-12_retime3")
+    "desktop_2026-12_retime3", "desktop_2026-12_retime4")
 )
+
+#' Take tidygensel's rows from retime4 when it has them
+#'
+#' @param parts a list of data frames (or NULL), one per element of
+#'   `retime_dirs`, each with a `tool` column.
+#' @return `parts`, without the tidygensel rows of the earlier re-timings if
+#'   retime4 (the last element) has tidygensel rows.
+#' @examples
+#' parts <- lapply(retime_dirs, function(d) bench_read("timings.tsv", d))
+#' tg_from_retime4(parts)
+tg_from_retime4 <- function(parts) {
+  last <- parts[[length(parts)]]
+  if (is.null(last) || !"tidygensel" %in% last$tool) {
+    return(parts)
+  }
+  for (i in seq_len(length(parts) - 1)) {
+    if (!is.null(parts[[i]])) {
+      parts[[i]] <- parts[[i]][parts[[i]]$tool != "tidygensel", , drop = FALSE]
+    }
+  }
+  parts
+}
 # the thread count of the multi-threaded runs
 bench_threads <- 8
 
@@ -57,7 +85,7 @@ bench_read <- function(file, dir = bench_dir) {
 #' @examples
 #' bench_read_retime("timings.tsv")
 bench_read_retime <- function(file) {
-  x <- lapply(retime_dirs, function(d) bench_read(file, d))
+  x <- tg_from_retime4(lapply(retime_dirs, function(d) bench_read(file, d)))
   x <- x[!vapply(x, is.null, logical(1))]
   if (!length(x)) {
     return(NULL)
@@ -78,12 +106,13 @@ bench_timings <- function() {
   parts <- lapply(retime_dirs, function(d) {
     x <- bench_read("timings.tsv", d)
     # the imports of retime2 and retime2s were not pinned
-    if (!is.null(x) && !endsWith(d, "retime3")) {
+    if (!is.null(x) && !endsWith(d, "retime3") && !endsWith(d, "retime4")) {
       x <- x[x$stat != "build", , drop = FALSE]
     }
     x
   })
   have_retime3 <- !is.null(parts[[3]])
+  parts <- tg_from_retime4(parts)
   parts <- parts[!vapply(parts, is.null, logical(1))]
   if (!length(parts)) {
     return(NULL)
@@ -648,10 +677,11 @@ bench_numbers <- function(cells, timings) {
 #' @examples
 #' bench_workflows()
 bench_workflows <- function() {
-  # retime3: tidygensel's import pinned (with retime2's selscan and gensel
-  # steps); before it, retime2
+  # retime4: tidygensel 0.1.1 with integer locus names; else retime3:
+  # tidygensel's import pinned (both with retime2's selscan and gensel
+  # steps); before them, retime2
   paths <- file.path(
-    retime_dirs[c(3, 1)], "workflows", "tables", "workflows.csv"
+    retime_dirs[c(4, 3, 1)], "workflows", "tables", "workflows.csv"
   )
   paths <- paths[file.exists(paths)]
   if (!length(paths)) {
