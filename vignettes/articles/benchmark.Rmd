@@ -97,6 +97,11 @@ machine <- if (file.exists(file.path(retime_dirs[1], "machine_info.txt"))) {
 } else {
   character(0)
 }
+# retime2 planned to take selscan's single-threaded runs from the first run;
+# retime3 made them again
+if (have_retime3) {
+  machine <- sub(" \\(1 thread: December 2026 runs.*\\)$", "", machine)
+}
 
 pending <- function(what) {
   cat("*Results pending:", what, "are not in the results yet.*\n")
@@ -538,7 +543,8 @@ if (!is.null(timings)) {
     dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
     dplyr::summarise(
       time = format_time(min(wall_s)),
-      memory = sprintf("%.2f GB", min(anon_kb) / 1024^2),
+      # the memory sampler can only miss the peak: the largest of the repeats
+      memory = sprintf("%.2f GB", max(anon_kb) / 1024^2),
       .groups = "drop"
     ) |>
     tidyr::pivot_wider(
@@ -673,8 +679,8 @@ extension $\bar T$, on one dataset at one thread: phased nSL on
 `chr19_small` (10 to 1,000 loci, every tool) and phased iHS on `sim_sweep`
 (50 kb to 5 Mb, tidygensel and gensel only, since selscan takes hours per
 point there at one thread). The time per scored core of an extension-based
-scan should grow linearly with $\bar T$, and that of tidygensel hardly at
-all.
+scan should grow linearly with $\bar T$, and that of tidygensel far more
+slowly, only through the edges it keeps and the bitsets it scans.
 
 ```{r extension-experiment, fig.height = 3.5}
 # gensel and tidygensel from retime2s, selscan from retime3 (its runs of the
@@ -722,6 +728,50 @@ if (!is.null(ext_timings) && !is.null(ext_tbar)) {
   pending("the extension experiment")
 }
 ```
+
+```{r extension-growth, include = FALSE}
+# how much the time per core grows from the shortest to the longest
+# maximum extension, in each experiment
+ext_growth <- if (exists("ext")) {
+  ext |>
+    dplyr::group_by(experiment, tool) |>
+    dplyr::summarise(
+      t_ratio = max(mean_T_per_dir) / min(mean_T_per_dir),
+      cost_ratio = us_per_core[which.max(mean_T_per_dir)] /
+        us_per_core[which.min(mean_T_per_dir)],
+      .groups = "drop"
+    )
+} else {
+  NULL
+}
+growth_of <- function(exp_id, tool_id, what = "cost_ratio") {
+  if (is.null(ext_growth)) {
+    return(NA_real_)
+  }
+  ext_growth[[what]][
+    ext_growth$experiment == exp_id & ext_growth$tool == tool_id
+  ][1]
+}
+fold <- function(x) {
+  if (is.na(x)) "–" else sprintf(if (x < 10) "%.1f" else "%.0f", x)
+}
+pct <- function(x) {
+  if (is.na(x)) "–" else sprintf("%.0f%%", 100 * (x - 1))
+}
+```
+
+On `chr19_small`, as $\bar T$ rose
+`r fold(growth_of("chr19_small_nsl", "selscan3", "t_ratio"))`-fold, the
+time per core of selscan grew
+`r fold(growth_of("chr19_small_nsl", "selscan3"))`-fold, that of gensel
+`r fold(growth_of("chr19_small_nsl", "gensel"))`-fold and that of
+tidygensel `r fold(growth_of("chr19_small_nsl", "tidygensel"))`-fold: nSL
+has no EHH cutoff, so the share of edges that tidygensel keeps grows with
+the maximum extension. On `sim_sweep`, a
+`r fold(growth_of("sim_sweep_ihs", "tidygensel", "t_ratio"))`-fold rise in
+$\bar T$ added `r pct(growth_of("sim_sweep_ihs", "gensel"))` to the time
+per core of gensel and `r pct(growth_of("sim_sweep_ihs", "tidygensel"))`
+to that of tidygensel.
 
 ## Whole workflows
 
