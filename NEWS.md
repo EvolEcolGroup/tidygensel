@@ -1,3 +1,5 @@
+# tidygensel (development version)
+
 # tidygensel 0.1.0
 
 * faster scans of very large samples (identical results): with 500,000
