@@ -49,3 +49,8 @@
 - Thu 10 Dec 00:03: done ext_build_ss (0 min, free 549G)
 - Thu 10 Dec 00:03: start ext_selscan (load 0.44 0.90 1.02, free 549G)
 - Thu 10 Dec 00:13: done ext_selscan (10 min, free 549G)
+- Thu 10 Dec 00:13: pushed selscan's extension runs: bench-workflows@8192b6b
+- Thu 10 Dec 00:14: start wf_tidygensel (load 0.39 0.87 0.98, free 549G)
+- Thu 10 Dec 00:16: done wf_tidygensel (1 min, free 545G)
+- Thu 10 Dec 00:18: start wf_merge (load 0.68 1.36 1.20, free 545G)
+- Thu 10 Dec 00:18: done wf_merge (0 min, free 545G)
