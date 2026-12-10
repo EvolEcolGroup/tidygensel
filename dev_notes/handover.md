@@ -32,16 +32,15 @@ The next steps of `summary.md`, in the same order and with the same labels.
   `DATAPTR()`, which R 4.6 no longer declares. Use `REAL()`, `INTEGER()`
   or `LOGICAL()` by type (and `REAL_RO()` etc. for the source), then
   check that CI passes.
-- Whichever merges second: merge `main` into it and bump the version again
-  (DESCRIPTION, NEWS.md heading).
+- `main` is 0.0.0.9007; #20 is 0.0.0.9008 and #21 already 0.0.0.9009.
+  Merge #20 first: #21 then needs `main` merged in (DESCRIPTION and NEWS.md
+  conflict), keeping 0.0.0.9009. The other order needs both bumps redone.
 
 ### 2. **P2** [decide] Paper TODOs and open decisions
 
 - `paper/tidygensel_mbe.qmd`: authors are Jiaxu Han (first) and Andrea
-  Manica (last, corresponding; Andrea, 2026-12-10). Jiaxu Han's
-  affiliation is given as the Department of Zoology, to be checked (TODO in
-  the front matter and the PDF block). Also the Zenodo DOIs
-  of the archived versions, and gensel's submodule pinned to the archived
+  Manica (last, corresponding), both of the Department of Zoology (Andrea,
+  2026-12-10). Still open: the Zenodo DOIs of the archived versions, and gensel's submodule pinned to the archived
   tidygensel release (Data availability).
 - `dev_notes/decisions.md`: the items marked **[needs you]**.
 
@@ -55,9 +54,10 @@ The next steps of `summary.md`, in the same order and with the same labels.
   `paper_review` (`git worktree remove`), and `paper_render`, `vig`,
   `bench_test`, `wf_test*`, `exttest`, `lib*`, `chk`, `src_main`, logs;
   the agent worktrees under `.claude/worktrees/` of the main checkout.
-- manica01: `~/project_temp/claude/tidygensel/bench` (236 GB: the inputs,
-  `results*`, `gt_*`; the summaries are in `dev_notes/benchmark/`), and the
-  checkouts `~/git/tidygensel_retime` and `~/git/tidygensel_maprerun`.
+- Keep on manica01 (Andrea, 2026-12-10: the benchmark will be updated at
+  some point): `~/project_temp/claude/tidygensel/bench` (236 GB: the
+  inputs, `results*`, `gt_*`) and the checkouts `~/git/tidygensel_retime`
+  and `~/git/tidygensel_maprerun`.
 
 ## Desktop queue
 
