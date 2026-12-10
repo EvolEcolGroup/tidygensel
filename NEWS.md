@@ -12,6 +12,9 @@
   that `tidypopgen::gt_lookup_loci()` takes its output to find the
   original names of loci read with `names_as_int = TRUE`
 
+* the README and the benchmark article report the timings of tidygensel
+  0.1.1, which reads the VCF files with integer locus names
+
 # tidygensel 0.1.1
 
 * `ehh_decay()` takes the integer name of a locus when the names of the loci
