@@ -688,144 +688,46 @@ integrated as above.
 
 ## Implementation {#sec-implementation}
 
-**Shared C++ code.** The method is implemented in C++17, with no dependency
-other than the standard library and, optionally, OpenMP. The code has two
-parts. The kernel holds everything described above: the PBWT sweeps, the
-EHH curves, the integrals with selscan's rules, and the parallelism. The
-results layer holds the rules applied around the kernel, which both programs
-need to give the same answers:
+**Shared code.** The method is implemented in C++17 and depends only on the
+standard library and, optionally, on OpenMP (supplementary text S1,
+Supplementary Material online). The code has two parts. The kernel holds
+everything described above, namely the PBWT sweeps, the EHH curves, the
+integrals with selscan's rules, and the parallelism. The results layer holds
+the rules applied around the kernel. These rules are the kernel parameters
+fixed by each statistic, the choice of the loci used to build haplotypes and
+of the core loci from the allele counts of each population, the status of each
+locus, and the scores and their standardisation. By default the loci used to
+build haplotypes have a minor allele frequency of at least 0.05, as in
+selscan, and all of them are cores. XP statistics use all the loci that
+segregate in the pooled sample. The kernel reads a matrix with one byte per
+diploid genotype, stored by locus, and works on a list of tasks, one per
+population (or pair of populations) and chromosome. While it decodes a locus,
+the kernel counts the haplotypes that carry each allele, and a missing
+genotype at a locus that is used stops the scan with an error. These counts
+suffice to check that a core does not have too many heterozygotes and has
+enough haplotypes in each class (@sec-rules), so these checks are made before
+any curve is built. The kernel returns the integrals and a status for each
+core and direction.
 
-- the kernel parameters fixed by each statistic, for instance no cutoff for
-  nSL and no frequency filter for XP statistics;
-- the choice of the loci used to build haplotypes and of the core loci,
-  from the allele counts of each population;
-- the status of each locus, and how the statuses of the two directions
-  combine;
-- the scores computed from the integrals, and their standardisation.
-
-The kernel's input is a column-major matrix of bytes, one byte per diploid
-genotype (the layout of tidypopgen's file-backed matrices,
-described below), with a table giving the alleles or the dosage encoded by
-each of the 256 byte values. The work is described as a list of tasks, one
-per population (or pair of populations) and chromosome. Each task gives the
-rows and columns of the matrix to read, the physical and genetic positions,
-which loci are cores, and output arrays allocated by the caller. The kernel
-returns, for each core and direction, the integrals and a status code. Both
-front ends, tidygensel and gensel, compile the kernel and the results layer
-unchanged. Each adds only its own input, options and output, and tests
-compare the outputs of the two programs (@sec-validation).
-
-**Kernel.** For each locus of a sweep, the kernel reads the bytes of the
-individuals of the task from the column of that locus, which is contiguous
-in memory. A single table look-up per byte gives the alleles of both
-haplotypes as one 16-bit value (phased data), or the genotype (unphased
-data). The same pass counts the haplotypes that carry each allele, and
-detects missing genotypes once per locus, from the bitwise OR of the decoded
-values; a missing genotype stops the scan with an error. The sweep thus reads the 
-matrix sequentially, forwards or backwards. The PBWT update fills the block of
-each allele through its own pointer, starting at the offset given by the
-counts. The branch on the allele is well predicted, since the haplotypes
-that carry each allele come in runs in the sorted order. At a monomorphic
-locus the order of the haplotypes does not change, and the update is
-skipped. From 32,768 haplotypes, the alleles are first packed into one bit
-each: the update reads them in the sorted order, that is at random, and
-packed they stay in the first-level cache. The counts are also the sizes of
-the blocks of each allele at a core. The checks that a core is polymorphic, does
-not have too many heterozygotes and has enough haplotypes in each class therefore 
-need no separate pass, and are made before any curve is built.
-
-**Parallelism.** Each task has two independent sweeps, one per direction, run
-as OpenMP tasks [@dagum1998]. When there are fewer than two sweeps per thread,
-for instance for one population on one chromosome, each sweep is also split into
-chunks of at least 2,000 consecutive loci, which compute their
-cores in parallel. No core of a chunk extends beyond the maximum extension
-from it, so a chunk does not need the order of the haplotypes over the whole
-sweep before it. Each chunk starts its own PBWT, with all its divergences
-equal, at the first locus within the maximum extension of its first core,
-and advances it to that core with updates only (its warm-up), without computing 
-anything at the cores. The order it reaches differs from that of a single pass 
-only in matches that start before that locus, which no core of the chunk uses, so
-all the chunks can start at once. A sweep has one
-chunk per thread, or two if these warm-ups then add at most a third of its
-loci. When the maximum extension does not bound the warm-ups, for instance when it
-is unlimited, the thread that owns a sweep instead advances a PBWT through
-the loci of each chunk with updates only, and launches the next chunk (up to
-$\lceil 4\times\text{threads}/\text{sweeps}\rceil$ chunks), with a copy of
-the PBWT, as soon as its exact starting state is known. Each chunk starts
-its decay caps afresh, which changes only the work done (@sec-cap). Results
-are therefore identical for any number of threads or chunks. The cumulative distances and gap
-positions of a sweep are computed once and shared, read-only, by its chunks.
-Each locus has its own row in the output arrays, so threads never write to
-the same memory, and no R object is touched in the parallel region.
-Exceptions raised inside the parallel region, such as a failed memory
-allocation, are caught there and rethrown after it. Without OpenMP tasks
-(OpenMP 3.0), for instance with the OpenMP 2.0 of Microsoft's compiler, the
-sweeps run in a parallel loop without chunks, with the same results.
-
-**tidygensel.** tidygensel works on `gen_tibble` objects of the R package
-tidypopgen [@carter2026], which store genotypes in a file-backed matrix of
-bigstatsr [@prive2018]: one byte per diploid genotype, stored by locus
-(column-major) in a file that is memory-mapped, with a vector of 256 values
-(`code256`) translating bytes into dosages. Selecting individuals or loci
-never rewrites the file. tidypopgen stores phased genotypes in the same
-matrix, as $0|0 = 0$, $0|1 = 1$, $1|1 = 2$, missing $= 3$ and $1|0 = 4$,
-with a `code256` that maps byte 4 to dosage 1, and reads them directly from
-phased VCF files (`gen_tibble(..., phased = TRUE)`). Bytes 0 to 3 thus mean
-the same as in unphased data, so every tidypopgen function treats phased
-data as ordinary genotypes, and tidygensel recognises phased data from
-their `code256`. The functions `loci_ihs()`, `loci_nsl()`, `loci_xpehh()`,
-`loci_xpnsl()` and `loci_ihh12()` take a `gen_tibble`, grouped by population
-with `dplyr::group_by()` for per-population or cross-population scans.
-They first check that loci are sorted within chromosomes, without
-duplicated positions, and that a genetic map is available when needed.
-They then count alleles in each population in one multithreaded pass of
-tidypopgen, which gives the allele frequencies and the missing genotypes;
-a missing genotype at a locus that is used stops the scan with an error.
-From these counts, the results layer selects the loci used to build
-haplotypes (minor allele frequency at least a threshold, 0.05 by default,
-as in selscan; for XP statistics, the loci that segregate in the pooled
-sample) and the core loci. The functions
-build the tasks, and pass the kernel the address of the memory-mapped file,
-obtained from bigstatsr through Rcpp [@eddelbuettel2011], so that the
-genotype matrix is never copied into memory. After the scan, they return a
-tibble with one row per locus (and population), aligned with the loci
-table. It holds the integrals, the unstandardised and standardised scores,
-and a status that explains why a locus has no score: not a core, chromosome
-end, gap, too many heterozygotes, too few haplotypes for EHH to be defined,
-or a null integral. `standardise_by_freq()`, `windows_extreme_scores()`
-(windows enriched in extreme scores, as selscan's `norm --bp-win`;
-@rahman2026) and `ehh_decay()` (EHH around a focal locus) complete the
-workflow.
-
-**gensel.** gensel is a command-line program
-(`gensel ihs|nsl|ihh12|xpehh|xpnsl [options]`) that reads VCF files
-directly, plain, gzipped or bgzipped, one chromosome at a time
-[@gensel_github]. Its streaming parser is adapted from the VCF parser of
-tidypopgen. Only biallelic SNPs are used, and the other sites are skipped
-and counted in a log. The data are treated as phased only if every genotype, 
-homozygous ones included, is written with `|`. A single genotype written with `/` 
-therefore makes the data unphased, and the unphased statistics are then computed. 
-Allele counts are computed per population while a
-chromosome is read, and the genotypes of the sites used by at least one
-population are stored in memory, in the same one-byte encoding as
-tidygensel. Only one chromosome is held at a time, and no intermediate file
-is written. Populations are given by a file of sample labels. XP statistics
-take two populations of one VCF file, or two VCF files with the same sites.
-Genetic maps are read in selscan's format, or physical distances are used
-instead. A missing genotype at a site that is used stops the run with an
-error naming the site; an option drops such sites instead. The raw scores
-of all chromosomes are kept, and standardised across the whole run at the
-end. They are written as tab-separated files with the same columns as the
-corresponding tidygensel functions, with a log of the parameters and of the
-number of sites read, skipped, retained and scored, and of the loci left
-without a score, by reason. gensel is built with CMake, and includes
-tidygensel as a git submodule pinned to a given commit, from which it
-compiles the shared C++ code. On x86-64 processors, it builds with the
-assembler's mitigation for the Intel "jump conditional code" erratum
-(`-Wa,-mbranches-within-32B-boundaries`). On the processor we tested, this
-avoided changes in speed of up to 8% that depended only on where the linker
-placed the kernel's hot loops. An R package cannot set this option
-portably. @tbl-frontends compares the two front ends.
+**Front ends.** Both front ends, tidygensel and gensel, compile the kernel and
+the results layer unchanged, and each adds only its own input, options and
+output (@tbl-frontends). tidygensel works on `gen_tibble` objects of the R
+package tidypopgen [@carter2026], which store phased or unphased genotypes in
+a memory-mapped, file-backed matrix of bigstatsr [@prive2018]. The functions
+`loci_ihs()`, `loci_nsl()`, `loci_xpehh()`, `loci_xpnsl()` and `loci_ihh12()`
+take a `gen_tibble` grouped by population. They pass the kernel the address of
+the memory-mapped file through Rcpp [@eddelbuettel2011], so that the genotype
+matrix is never copied into memory. They return a tibble with one row per
+locus (and population), aligned with the loci table, which holds the
+integrals, the unstandardised and standardised scores, and a status that
+explains why a locus has no score. Other functions standardise scores, find
+windows enriched in extreme scores and compute the decay of EHH around a focal
+locus. gensel is a command-line program that reads VCF files directly, one
+chromosome at a time [@gensel_github]. It keeps in memory the genotypes of the
+biallelic SNPs used by at least one population, in the same one-byte encoding
+as tidygensel. It standardises the scores across all the chromosomes of a run
+and writes them as tab-separated files with the same columns as the tidygensel
+functions, together with a log.
 
 | | tidygensel (R package) | gensel (command line) |
 |:--|:--|:--|
@@ -839,52 +741,49 @@ portably. @tbl-frontends compares the two front ends.
 
 : The two front ends of the shared C++ code. Both compute iHS, nSL, iHH12, XP-EHH and XP-nSL, phased and unphased (iHH12 phased only), with the same parameters, defaults, loci, scores, statuses and standardisation. {#tbl-frontends tbl-colwidths="[20,40,40]"}
 
+**Parallelism.** Each task has two independent sweeps, one per direction,
+which run as OpenMP tasks [@dagum1998]. When there are fewer than two sweeps
+per thread, for instance for one population on one chromosome, each sweep is
+also split into chunks of at least 2,000 consecutive loci, which compute their
+cores in parallel. No core extends beyond the maximum extension, so a chunk
+does not need the order of the haplotypes over the whole sweep before it. Each
+chunk therefore starts its own PBWT, with all its divergences equal, at the
+locus where the maximum extension of its first core is reached, and advances
+it to that core with updates only (its warm-up). The order that the chunk
+reaches differs from that of a single pass only in matches that start before
+the warm-up, which no core of the chunk uses. When the maximum extension does
+not bound the warm-ups, for instance when it is unlimited, the thread that
+owns a sweep instead advances a single PBWT. This thread launches each chunk
+from a copy of that PBWT, in its exact starting state. Results are therefore
+identical for any number of threads or chunks.
+
+
 ## Complexity {#sec-complexity}
 
-A sweep costs $O(M)$ per locus for decoding the genotypes and updating the
-PBWT. At a core, the offset of the maximum extension is found by binary
-search in $O(\log L)$, and the pass that selects the edges at or below the
-cap $c$ costs $O(M)$. The stack pass then costs $O(K)$, where $K\le M-1$ is
-the number of edges kept, reading the events $O(K + c/64)$, and finding the
-stopping offsets and the integrals $O(K)$, since a curve has at most $K$
-steps. For the curves whose cap is a bound (XP statistics and iHH12;
-@sec-cap), a single attempt always suffices, so a scan costs
-$O(L(M + \bar c/64 + \log L))$ per direction, where $\bar c$ is the mean cap
-over cores. For iHS, whose cap is a guess, each failed attempt repeats the
-$O(M)$ selection pass with a cap of $4c + 64$, at most $O(\log T_{\max})$
-times (the scans of the bitset form a geometric series, whose total is of
-the order of the last one). In practice the mean number of attempts is
-close to 1 (about 1.2 on our synthetic data), and the cost is again
-$O(L(M + \bar c/64))$ per direction, against $O(M L \bar T)$ for
-extension-based methods [@rahman2025]. The ratio between the two is of the
-order of the mean number of loci over which EHH is followed, $\bar T$, which
-can reach hundreds or thousands of loci in sequence data with the default
-maximum extension of 1 Mb (in our benchmark, $\bar T$ ranged from 56 loci,
-for unphased XP-nSL, to more than 5,000, for phased iHS on the simulated
-sweep; @tbl-bench-ihs, @tbl-bench-other). For iHH12, building and merging the groups of a core costs
-$O(M + c)$ when the cap $c \le 8M + 64$ (counting sort), and
-$O(M \log M)$ otherwise (comparison sort). Reading the second largest group
-adds, at each of the $S \le \min(M, c+1)$ steps of the curve, a scan of
-the bitset of group sizes, of at most $M/64$ words: $O(SM/64)$ in the worst
-case, when one common haplotype coexists with many small groups that merge
-at different offsets.
-
-Memory per sweep is $O(M)$ for the PBWT (the order, the divergence array and
-the two scratch arrays of the update, 16 bytes per haplotype), the decoded
-locus, and the edges and stack of a core. A sweep also holds $O(L)$
-per-locus arrays: the cumulative physical and scaled distances and the
-position of the last long gap before each locus (20 bytes per locus). These
-are computed once per sweep and shared by the chunks of the sweep. The event
-accumulators (one per active sweep or chunk) grow on demand by doubling to
-cover the largest cap used, at 8 bytes plus 1 bit per offset (32 bytes plus
-1 bit for XP statistics). Each chunk of a sweep has its own PBWT, and with
-an unlimited maximum extension a chunk waiting to start holds its own copy
-of the order and divergences. The output arrays, allocated by the caller, hold a
-few values per locus and direction. In tidygensel, the genotypes remain in
-the memory-mapped file, whose pages are read sequentially by each sweep.
-gensel holds the genotypes of one chromosome in memory, one byte per
-genotype, much as extension-based tools hold the haplotype matrix (as
-bitsets in selscan 2.1; @rahman2025).
+A sweep costs $O(M)$ per locus to decode the genotypes
+and update the PBWT (supplementary text S2, Supplementary Material online).
+The update is skipped at monomorphic loci and, from 32,768 phased haplotypes,
+reads alleles packed into one bit each. At a core, finding the offset of the
+maximum extension costs $O(\log L)$, and selecting the edges at or below the
+cap $c$ costs $O(M)$. Building and reading a curve from the $K\le M-1$ edges
+kept then costs $O(K + c/64)$, where $c/64$ is the scan of a bitset. A scan of
+$L$ loci therefore costs $O(L(M + \bar c/64 + \log L))$ per direction, where
+$\bar c$ is the mean cap over cores, when one attempt per curve suffices. One
+attempt always suffices for XP statistics, whose cap is a bound (@sec-cap).
+The cap of the iHS curves is a guess, and a failed attempt repeats the $O(M)$
+selection pass with a larger cap. In our benchmark, 17 to 58% of the cores and
+directions of iHS needed more than one attempt, so the cost keeps the same
+order in practice. iHH12 costs $O(M + c)$ per core with a counting sort when
+$c \le 8M + 64$, and $O(M \log M)$ otherwise. Extension-based methods cost up
+to $O(ML\bar T)$ [@rahman2025]. The gain can therefore reach the order of
+$\bar T$, which ranged in our benchmark from 56 loci, for unphased XP-nSL, to
+more than 5,000 loci, for phased iHS on the simulated sweep (@tbl-bench-ihs,
+@tbl-bench-other). Memory per sweep is linear in the numbers of haplotypes and
+loci. Each chunk that runs at once has its own PBWT (16 bytes per haplotype),
+and a sweep holds the cumulative distances and the gap positions of its loci
+(20 bytes per locus). The genotypes stay in the memory-mapped file in
+tidygensel, whereas gensel holds those of one chromosome in memory, one byte
+per genotype.
 
 ## Validation {#sec-validation}
 
@@ -1094,14 +993,13 @@ these shifts changed the last digits of some scores in nine of the 51 analyses,
 at loci where the genetic map is nearly flat and the integrals are tiny: at most 
 80 scores in an analysis (of 1.3 million, for unphased XP-EHH on chromosome 1), 
 with relative differences below $3 \times 10^{-6}$).  With the positions read by
-`strtod()`, gensel and tidygensel `r if (gs_identical) "gave identical results" 
-else "did not give identical results"`in all `r gs_runs` comparisons (every 
+`strtod()`, gensel and tidygensel `r if (gs_identical) "gave identical results" else "did not give identical results"`in all `r gs_runs` comparisons (every 
 analysis of the first runs of benchmark, made with 1 and 16 threads: 
 the same scored loci, and every value equal to the 10 
 significant digits that gensel writes). These comparisons were made before the last
 optimisations of the kernel; the final versions, whose timings we report,
-`r if (ident_ok) "gave outputs identical to them" else "did not give outputs 
-identical to them" in all `r ident_n` outputs of gensel and tidygensel that we 
+``r if (ident_ok) "gave outputs identical to them" else "did not give outputs identical to them"`
+in all `r ident_n` outputs of gensel and tidygensel that we 
 compared (every analysis of the timed datasets: gensel with 1, 4 and 8 threads, 
 tidygensel with one, leaving out the names of the loci, which tidygensel 0.1.1 
 stores as integers). Address and undefined-behaviour sanitizers
