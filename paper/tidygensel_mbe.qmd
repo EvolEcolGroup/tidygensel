@@ -2,9 +2,11 @@
 title: "tidygensel and gensel: exact EHH-based selection scans with the positional Burrows–Wheeler transform"
 shorttitle: "PBWT-based EHH selection scans"
 author:
-  - name: Jiaxu Han
+  - name: Jia-Xu Han
+    orcid: 0000-0002-6230-2325
     affiliations:
       - ref: zoo
+      - ref: jinan
   - name: Andrea Manica
     orcid: 0000-0003-1895-450X
     email: am315@cam.ac.uk
@@ -19,6 +21,13 @@ affiliations:
     city: Cambridge
     postal-code: CB2 3EJ
     country: United Kingdom
+  - id: jinan
+    name: Jinan University
+    department: The First Affiliated Hospital
+    address: No. 601, West Huangpu Avenue
+    city: Guangzhou
+    postal-code: 510632
+    country: China
 date: last-modified
 abstract: |
   Statistics based on extended haplotype homozygosity (EHH), including iHS,
@@ -1624,7 +1633,9 @@ documentation and its example data freely available; the description of
 selscan 3 by @rahman2026 was the reference for the definitions, and the
 selscan example data were used for validation. The VCF reader of gensel is
 adapted from the VCF parser of tidypopgen (for which AM is the maintainer).
-AM is supported by UK Research and Innovation (grant no. UKRI6329).
+AM is supported by UK Research and Innovation (grant no. UKRI6329). JH is supported
+by National Natural Science Foundation of China (32602128) and China Scholarship 
+Council (202506290172).
 
 
 # References {.unnumbered}
