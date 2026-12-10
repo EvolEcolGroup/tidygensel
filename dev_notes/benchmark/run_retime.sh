@@ -200,17 +200,21 @@ versions() {
     echo "tidygensel: $TG_REF ($(Rscript -e "cat(as.character(packageVersion('tidygensel', lib.loc = '$RLIB')))" 2>/dev/null))"
     echo "tidypopgen: $TP_REF ($(Rscript -e "cat(as.character(packageVersion('tidypopgen', lib.loc = '$RLIB')))" 2>/dev/null))"
     echo "gensel: $GENSEL_REF ($("$GENSEL" --version 2>/dev/null))"
-    echo "selscan: $("$WORK/bin/selscan-3.1.0" --help 2>&1 | grep -m1 -i 'selscan v' || echo 3.1.0) at 8 threads (1 thread: December 2026 runs, results/timings.tsv)"
+    # the single-threaded runs of selscan, rehh and hapbin come from the
+    # December run unless this one makes them (RUN_ONE_THREAD)
+    local one_note=" (1 thread: December 2026 runs, results/timings.tsv)"
+    [ "$RUN_ONE_THREAD" = 1 ] && one_note=""
+    [ "$RUN_SELSCAN" = 1 ] && echo "selscan: $("$WORK/bin/selscan-3.1.0" --help 2>&1 | grep -m1 -i 'selscan v' || echo 3.1.0) at 8 threads$one_note"
     echo "cpu: $(lscpu | grep 'Model name' | head -1)"
     echo "gcc: $(g++ --version | head -1)"
     echo "R: $(Rscript --version 2>&1 | head -1)"
     echo "threads: $THREADS (1: core $PIN_CPUS_1; 8: cores $PIN_CPUS_8${EXTRA_T4:+; 4, for $EXTRA_T4: cores $PIN_CPUS_4})"
     echo "datasets: $HEADLINE"
     if [ "$RUN_OTHERS" = 1 ]; then
-      echo "rehh: $(Rscript -e "cat(as.character(packageVersion('rehh', lib.loc = '$REHH_LIB')))" 2>/dev/null) at 8 threads (1 thread: December 2026 runs)"
-      echo "hapbin: $(. "$BENCH/config.sh" && echo "$HAPBIN_TAG") at 8 threads (1 thread: December 2026 runs)"
+      echo "rehh: $(Rscript -e "cat(as.character(packageVersion('rehh', lib.loc = '$REHH_LIB')))" 2>/dev/null) at 8 threads$one_note"
+      echo "hapbin: $(. "$BENCH/config.sh" && echo "$HAPBIN_TAG") at 8 threads$one_note"
     fi
-    [ "$RUN_EXTENSION" = 1 ] && echo "extension experiment: gensel and tidygensel at 1 thread (selscan: December 2026 runs)"
+    [ "$RUN_EXTENSION" = 1 ] && echo "extension experiment: gensel and tidygensel at 1 thread$([ "$RUN_EXT_SELSCAN" = 1 ] || echo " (selscan: a separate run with RUN_EXT_SELSCAN=1)")"
     [ "$RUN_IMPORT" = 1 ] && echo "import (tidygensel build): pinned at each of $THREADS threads, n_cores as many, on $IMPORT_DATASETS"
     [ "$RUN_WF_TIDYGENSEL" = 1 ] && echo "workflows: tidygensel rerun (import pinned), selscan and gensel steps from $WF_BASE"
     if [ "$RUN_ONE_THREAD" = 1 ]; then
