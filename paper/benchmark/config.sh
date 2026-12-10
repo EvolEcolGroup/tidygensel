@@ -123,6 +123,9 @@ REPS_selscan3=${REPS_selscan3:-2}
 REPS_gensel=${REPS_gensel:-2}    # it parses the VCF on every run, as selscan
 REPS_rehh=${REPS_rehh:-1}
 REPS_hapbin=${REPS_hapbin:-1}
+# REPS_T<threads> (unset by default), e.g. REPS_T16=5: the repeats of every
+# tool at that thread count, in place of REPS and REPS_<tool>. Runs on cores
+# 0-15 of manica01 (P- and E-cores) vary more than runs on one core.
 # Statistics; "unphased" versions are a separate axis.
 STATS=${STATS:-"ihs nsl ihh12 xpehh xpnsl"}
 PHASINGS=${PHASINGS:-"phased unphased"}

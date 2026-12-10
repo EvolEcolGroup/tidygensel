@@ -1,0 +1,11 @@
+date: 2026-12-09T06:35:27+00:00
+host: manica01
+benchmark scripts: 0bb640dad2b7ab60135958b1283ec05ff1fd65e8
+tidygensel: e584e721590ea6e3bae09037b2d9d88ac1899927 (0.0.0.9004)
+tidypopgen: 0fb0023018b3efc3472743ac051f7d117ff5736a (1.1.0.9026)
+gensel: 1446bca09a132c93d13d1e1bef6dda2e814a6e84 (gensel 0.1.0 (tidygensel core e584e72159; BGZF blocks decompressed with libdeflate 1.27))
+selscan: not re-timed (December 2026 runs, results/timings.tsv)
+cpu: Model name:                              13th Gen Intel(R) Core(TM) i9-13900
+gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+R: Rscript (R) version 4.5.2 (2025-10-31)
+threads: 1 16 (1: core 2; 16: cores 0-15)
