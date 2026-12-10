@@ -164,3 +164,45 @@ test_that("phased gen_tibbles written to VCF by tidypopgen are read back", {
   expect_identical(show_haplotypes(x), show_haplotypes(pop_mat))
   expect_same_scan(loci_ihs(x), loci_ihs(pop_mat))
 })
+
+test_that("integer names of loci are kept, looked up and used by ehh_decay", {
+  x <- tidypopgen::gen_tibble(pop_vcf,
+    backingfile = tempfile(), phased = TRUE, names_as_int = TRUE,
+    quiet = TRUE
+  )
+  loci <- tidypopgen::show_loci(x)
+  loci$genetic_dist <- fix$pop$map$gpos
+  tidypopgen::show_loci(x) <- loci
+  expect_type(tidypopgen::show_loci(x)$name, "integer")
+  # the scan is the same, with integer names
+  ihs <- loci_ihs(x)
+  ihs_chr <- loci_ihs(pop_mat)
+  expect_type(ihs$name, "integer")
+  expect_identical(ihs$name, seq_len(nrow(ihs)))
+  expect_same_scan(
+    ihs[, names(ihs) != "name"],
+    ihs_chr[, names(ihs_chr) != "name"]
+  )
+  # the names of the highest scores come back from the sidecar
+  top <- order(-abs(ihs$ihs))[1:5]
+  expect_false(anyNA(ihs$ihs[top]))
+  hits <- tidypopgen::gt_lookup_loci(x, ihs[top, ])
+  expect_identical(hits$name, ihs_chr$name[top])
+  expect_identical(hits$ihs, ihs$ihs[top])
+  # once loci are removed, integer names are no longer row numbers:
+  # ehh_decay() takes a number as a name
+  x_sub <- tidypopgen::select_loci(x, 1001:3000)
+  d <- ehh_decay(x_sub, locus = 2001L, window = 50000)
+  d_chr <- ehh_decay(pop_mat, locus = "Locus2000", window = 50000)
+  expect_type(d$name, "integer")
+  expect_identical(
+    tidypopgen::gt_lookup_loci(x, data.frame(name = d$name))$name,
+    d_chr$name
+  )
+  expect_identical(d[, names(d) != "name"], d_chr[, names(d_chr) != "name"])
+  expect_error(ehh_decay(x_sub, locus = 5L, window = 50000), "not found")
+  expect_error(
+    ehh_decay(x_sub, locus = "Locus2000", window = 50000),
+    "names are integers"
+  )
+})
