@@ -54,3 +54,6 @@
 - Thu 10 Dec 00:16: done wf_tidygensel (1 min, free 545G)
 - Thu 10 Dec 00:18: start wf_merge (load 0.68 1.36 1.20, free 545G)
 - Thu 10 Dec 00:18: done wf_merge (0 min, free 545G)
+- Thu 10 Dec 00:18: pushed tidygensel's workflows: bench-workflows@ef6051a
+- Thu 10 Dec 00:18: all phases finished
+- Thu 10 Dec 00:18: reporting (free 549G)
