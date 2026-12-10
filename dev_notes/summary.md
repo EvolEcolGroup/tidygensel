@@ -15,12 +15,12 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 
 **Next steps**
 - [ ] **P1** [review] Merge #13 (map rerun), #15 (runner, results and these notes), #22 (paper), #14 (README) and #9 (article; it goes on the website), in that order or any other: the paper and the website then report the final benchmark.
-- [ ] **P2** [review] Merge #20 (`ehh_decay()` with integer locus names) and #21 (grouped results in C++), from the speed session; whichever merges second needs its version bump redone (they conflict only in DESCRIPTION and NEWS.md).
-- [ ] **P2** [decide] Re-time tidygensel with integer locus names (`gen_tibble(names_as_int = TRUE)`, taught by #20's vignette; `gt_load()` of chr19 0.35 s instead of 1.5 s on the laptop), and its workflows after #21? Recommended: yes, once both are merged (manica01, about 1 h; handover, task 3).
+- [ ] **P2** [review] Merge #20 (`ehh_decay()` with integer locus names) and #21 (grouped results in C++), from the speed session. #21 fails to compile on R 4.6 (`DATAPTR` is no longer in R's API, `src/ehh_results_rcpp.cpp:425`; a two-line fix) and must be fixed first. Whichever merges second needs its version bump redone (they conflict only in DESCRIPTION and NEWS.md).
 - [ ] **P2** [decide] Paper TODOs: affiliations, and archiving the versions (Zenodo DOIs; pin gensel's submodule to the archived release); and the items of `dev_notes/decisions.md` marked **[needs you]**.
 - [ ] **P3** [cleanup] After the merges: delete the merged branches, the laptop worktrees, `manica01:~/project_temp/claude/tidygensel/bench` (236 GB; the summaries are in `dev_notes/benchmark/`), and the manica01 checkouts `~/git/tidygensel_retime` and `~/git/tidygensel_maprerun`.
 
 **Done**
+- Decided: no re-time with integer locus names or after #21; the paper's numbers stand (Andrea, 2026-12-10).
 - retime3 (all pinned, one series): imports at 1 and 8 threads, selscan/rehh/hapbin at 1 thread, selscan's extension runs, workflows; carried into #22, #9 and #14: 2026-12-10.
 - Paper: the implementation as benchmarked (75184b5), the mean extensions, the development timings as a short history, the XP check; `main` merged in (Jiaxu's section 2): #22, 2026-12-10.
 - retime2 and retime2s (1 and 8 threads, pinned; 155/155 outputs identical): `bench-workflows`, 2026-12-09.

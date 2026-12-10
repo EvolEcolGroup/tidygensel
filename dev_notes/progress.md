@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1): no re-time with integer locus names
+
+- **Decision (Andrea):** no re-time of tidygensel with integer locus names (`names_as_int = TRUE`) or after #21: "the numbers are good enough for the current paper". The paper, article and README keep retime2, retime2s and retime3 (character names, `75184b5`).
+- **Found:** #21 fails to compile on R 4.6 (`DATAPTR()` in `src/ehh_results_rcpp.cpp:425` is no longer in R's API; R 4.5 and manica01's R 4.5.2 compile it). Noted in the handover (task 2); the speed session told.
+- **Notes changed:** `summary.md`, `handover.md`, `benchmark_2026-12.md` (open questions).
+
 ## 2026-12-10 (laptopX1, manica01): retime3, and the benchmark in the paper (#22), the article (#9) and the README (#14)
 
 - **Done:** retime3 on manica01 (22:07 to 00:18, no failed phase): tidygensel's import pinned at 1 and 8 threads on 13 datasets, selscan, rehh and hapbin at 1 thread, selscan's extension runs, tidygensel's part of the workflows with the import pinned. Every timing of the paper, article and README now comes from retime2, retime2s and retime3 (one pinned series, 9 and 10 December).

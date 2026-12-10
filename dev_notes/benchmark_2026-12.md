@@ -117,12 +117,13 @@ idle machine); retime2 7 h 30 min (12:43 to 20:16), retime2s 1 h (21:03 to
   integer names (`names_as_int = TRUE`, taught by the vignette in #20),
   `gt_load()` of chr19 takes 0.35 s instead of 1.5 s (laptop, speed
   session): the whole runs and workflows of tidygensel would be faster.
-  Re-time them with integer names? (Andrea)
+  Decided (Andrea, 2026-12-10): no re-time; the numbers are good enough
+  for the current paper, which times character names throughout.
 - #21 (`perf/group-results`, speed session) builds the grouped results in
-  C++; if it is merged, the grouped workflow of tidygensel gets faster
-  (laptop: per-population iHS on chr19 8.5 to 6.7 s): re-time tidygensel's
-  part of the workflows (`run_retime.sh` with `RUN_WF_TIDYGENSEL=1` only,
-  about 10 minutes) to keep the paper on the latest code.
+  C++, which makes the grouped workflow of tidygensel faster (laptop:
+  per-population iHS on chr19 8.5 to 6.7 s). Not re-timed either (same
+  decision): the paper's workflows time `75184b5`. A later re-time would
+  use `run_retime.sh` with `RUN_WF_TIDYGENSEL=1`.
 - `machine_info.txt` of retime2 and retime2s says that selscan's (and
   rehh's and hapbin's) single-threaded runs come from December: that was
   the plan when they ran; retime3 replaced them (the script now writes
