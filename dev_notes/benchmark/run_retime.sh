@@ -7,8 +7,9 @@
 # P-cores 0-7, for every program; no E-cores (16 threads on cores 0-15 mixed
 # P- and E-cores, varied from run to run and, from 200,000 haplotypes up,
 # ran slower than 8). selscan is re-timed at 8 threads (the same cells as
-# its December 16-thread runs, GRID_selscan3=max); its December 1-thread runs,
-# on the same machine and inputs, stand. scale_500k is also timed at 4
+# its December 16-thread runs, GRID_selscan3=max); its 1-thread runs, and
+# those of rehh and hapbin, are re-timed by retime3 (RUN_ONE_THREAD=1, below),
+# so that every timing comes from one series. scale_500k is also timed at 4
 # threads (cores 0-3) for gensel and tidygensel: past ~300,000 haplotypes
 # the kernel is fastest there.
 #

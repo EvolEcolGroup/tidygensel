@@ -1,106 +1,99 @@
 # tidygensel: handover
 
-Updated 2026-12-09 (laptopX1gen14; speed review; #17 and #18 merged). For the next session: read this and
-`summary.md` first. History is in `progress.md`; the project, its parts and
-its conventions are in `project.md`, and the designs in the topic documents
-listed in `README.md`.
+Updated 2026-12-10 (laptopX1; the benchmark is finished and in five PRs).
+For the next session: read this and `summary.md` first. History is in
+`progress.md`; the project, its parts and its conventions are in
+`project.md`, and the designs in the topic documents listed in `README.md`.
+The benchmark (which run each number comes from, the decisions, the
+headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 
 ## Branches
 
-`selscan-3.1` (the kernel follows selscan v3.1.0, the benchmark runs only
-v3.1.0) was merged into `main` on 2026-12-08: delete it and its worktree
-`/media/andrea/annex/tmp/claude/tidygensel/wt_selscan31` (laptopX1).
-`paper/math-and-clarity` has the matching paper update (`7c3eab0`), one
-commit ahead of origin, **not pushed** (Andrea's request); merge `main`
-into it before more paper work.
-
-Merged branches deleted on origin on 2026-12-09: `benchmark`, `paper/math-and-clarity`, `perf/scan2`, `perf/speed`, `fix/map-parsing` and `readme-bib` (their later commits are on #13 and #14), gensel's `perf/reader` and `tidygensel-05f3c89`, tidypopgen's `perf/vcf-reader`, and `perf/kernel-large-samples` (#17)., `docs/n-cores-large-samples` (#18) and gensel's `docs/threads-large-samples`. `phased_tibble` and `ccr-b9133e3a-zzy7vf` (superseded; their VCF tests are ported in #19) are deleted too. The local prototype `perf/within-locus` and its worktree are deleted too.
-
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
-| `main` | the package, paper, benchmark scripts, and `dev_notes/paper_review_2026-12.md` | none | yes | n/a |
-| `test/tidypopgen-handover` | tests of scans on VCFs read by tidypopgen, ported from `phased_tibble` (#19, version 0.0.0.9007, CI green) | `main` | yes | no: for Andrea to merge |
-| `article-benchmark` | the benchmark article (another session); its handover has the article's next steps | `main` | yes | no |
+| `main` | the package (0.0.0.9007), paper, benchmark scripts | none | yes | n/a |
+| `bench-map-rerun` | #13: the map rerun results (gensel and tidygensel identical in 102/102) | `main` | yes | no: for Andrea |
+| `bench-workflows` | #15: the workflows (`paper/benchmark/10_workflows.sh`), the re-time runner (`dev_notes/benchmark/run_retime.sh`), the results of retime2, retime2s and retime3, and these notes | `main` | yes | no: for Andrea |
+| `paper/benchmark-results` | #22: the paper's Results from the pinned runs, the implementation as benchmarked; carries copies of the results directories of #13 and #15 | `main` | yes | no: for Andrea |
+| `readme-speed` | #14: the README's Speed section | `main` | yes | no: for Andrea |
+| `article-benchmark` | #9: the benchmark article of the website (`vignettes/articles/benchmark.Rmd`, results in `benchmark_results/`) | `main` | yes | no: for Andrea |
+| `fix/ehh-decay-int-names` | #20 (speed session): `ehh_decay()` with integer locus names; the vignette teaches `names_as_int` (version 0.0.0.9008) | `main` | yes | no |
+| `perf/group-results` | #21 (speed session): the results of all groups built in one step | `main` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
+
+The five benchmark PRs merge in any order without conflicts (checked with
+`git merge-tree` on 10 December: each merged into `main`, then each other
+one into the result). #20 and #21 conflict only in DESCRIPTION and NEWS.md
+(both bump the version).
 
 ## Next tasks
 
-**Speed review, 2026-12-09 (`speed_2026-12.md`): merged and re-timed.**
-tidygensel #16, #17 and #18 (`main` at `653ecd7`, version 0.0.0.9006),
-gensel#5, #6 and #7 (`0e06e7b`; the tidygensel core pinned to `75184b5`,
-which has the same compiled code as `main`; libdeflate 1.27 in
-`external/libdeflate`, so `git submodule update --init`) and
-tidypopgen#281 (`dev` at `0fb0023`, version 1.1.0.9026). The benchmark
-article's session re-timed all three on manica01 (`retime2`: 1 and 8
-threads on the P-cores, cores 0-7, in place of 16 threads, as Andrea asked
-on 2026-12-09): all 116 outputs identical to December's; data in
-`bench-workflows@fb5bf67`, `dev_notes/benchmark/desktop_2026-12_retime2/`
-(`timings.tsv`, `identical.tsv`, `workflows/`). That session carries the
-numbers into the article and the paper.
-
-**Very large samples, 2026-12-09: documented, not capped (Andrea).** Past
-about 300,000 haplotypes the kernel is faster with fewer than 8 threads on
-manica01 (section "Very large samples on manica01" of
-`speed_2026-12.md`; the re-time confirms it: scale_500k phased iHS takes
-4.2 s at 4 threads and 7.2 s at 8, while unphased keeps scaling). The best
-number depends on the machine and the data, so `n_cores` says so (#18) and
-gensel's README too (gensel#7). Other follow-ups: `gt_load()` reading the
-loci table; libdeflate in tidypopgen (half of `gen_tibble()`'s CPU on chr1
-is zlib; Andrea to decide).
-
-**New, 2026-12-08: the full benchmark with selscan v3.1.0 only.** On
-manica01: `git pull` `main` in `~/git/tidygensel`; reinstall tidygensel
-from it into `RLIB` (`R CMD INSTALL -l ~/project_temp/claude/tidygensel/rlib
-.`, -O2); `make tools` rebuilds gensel against `GENSEL_CORE_DIR=$REPO/src`;
-`bash paper/benchmark/01_download.sh selscan` fetches and unpacks v3.1.0.
-The earlier run's checkpoints are in `~/project_temp/claude/tidygensel/bench/done/`
-and its outputs in `results/`: move both aside (the tidygensel, gensel and
-accuracy outputs all change; rehh and hapbin timings can be kept) before
-`bash dev_notes/benchmark/run_desktop.sh` (in tmux). Without selscan v2.1
-and v3.0.1 the ws profile should take about 4-5 hours (7 December: selscan
-v2.1 + v3.0.1 took 3 h 20 min of its 6.5 h). Accuracy expectations are in
-`paper/benchmark/07_compare_outputs.R` (`EXPECT_V31`): any FAILURE is a
-real difference to look at. Re-run the version comparison with
-`data-raw/selscan/run_selscan.sh <dir> v2=... v3=... v31=...` then
-`Rscript data-raw/selscan/compare_versions.R <dir>`.
-
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P2** [desktop] Monitor and collect the `manica01` benchmark + $\bar{T}$ experiment results
+### 1. **P1** [review] Merge the benchmark PRs: #13, #15, #22, #14, #9
 
-- **Where:** `manica01`, tmux session `tidygensel_bench`, work dir `~/project_temp/claude/tidygensel/bench`.
-- **Script:** `dev_notes/benchmark/run_desktop.sh` (`THREADS="1 16"`, pinned `PIN_CPUS_1=2`, `PIN_CPUS_16=0-15`, `OMP_PROC_BIND=close`).
-- **Status file:** `~/project_temp/claude/tidygensel/bench/status.md` (and phase logs in `~/project_temp/claude/tidygensel/bench/logs/desktop/`).
-- **What it runs:**
-  1. Waits until `tidypopgen`'s overnight P-core benchmark (`overnight_dec6`) finishes and 5-min load < 1.0 for 15 min.
-  2. `PROFILE=ws` (`chr19`, `xp_chr1`, `chr19_small`, `xp_chr1_small`, `sim_sweep`, `scale_10k`, `scale_50k`) across all 6 tools (`tidygensel`, `gensel`, `selscan` v2.1.1 & v3.0.1, `hapbin`, `rehh`), exact $\bar{T}$ + decay-cap stats (`09b_mean_extension.R`), and the cost-vs-$\bar{T}$ experiment (`09_extension.sh`), then pushes an interim snapshot to `dev_notes/benchmark/desktop_2026-12/`.
-  3. Remaining `PROFILE=full` datasets (`scale_100k`, `scale_500k`, `chr10`, `chr6`, `chr1`, `sim_neutral`) one at a time (deleting each large `.gt`/`.bk` and raw VCF after finishing its runs so disk stays under `manica01`'s ~54 GB free space), then pushes final summaries and posts a comment to `dramanica/claude_jobs#6`.
-- **Done when:** `dev_notes/benchmark/desktop_2026-12/` has `timings.tsv`, `extension_timings.tsv`, `extension_tbar.tsv`, `mean_extension.tsv`, `accuracy*.tsv`, and `tables/` for all datasets.
+- Any order works. The paper reads its tables from
+  `dev_notes/benchmark/desktop_2026-12*/`, which #22 carries (identical to
+  #13's and #15's copies).
+- **Done when:** `main` renders `paper/tidygensel_mbe.qmd` (`quarto render
+  tidygensel_mbe.qmd --to html` in `paper/`, about 15 s) and the website
+  shows `articles/benchmark.html` (the README links to it).
 
-### 2. **P2** [claude] Apply paper review edits and plug in benchmark results
+### 2. **P2** [review] Merge #20 and #21 (speed session)
 
-- **Read first:** `dev_notes/paper_review_2026-12.md`, `paper/tidygensel_mbe.qmd`, `paper/R/fig_schematic.R`, and `dev_notes/benchmark/desktop_2026-12/`.
-- **Do:** Apply all mathematical, Table 1, Table 2 (including the confirmed 2,200/2,200 full-dataset unphased iHS check), Figure 1, `tidypopgen` phased-VCF, and MBE editorial edits listed in `dev_notes/paper_review_2026-12.md`; replace the preliminary timings and placeholder tables/figures with the `manica01` results; render `quarto render paper/tidygensel_mbe.qmd` to verify HTML, PDF, and docx.
-- **Done when:** `paper/tidygensel_mbe.qmd` renders cleanly with no unresolved technical TODOs.
+- Whichever merges second: merge `main` into it and bump the version again
+  (DESCRIPTION, NEWS.md heading).
 
-### 3. **P2** [decide] Decisions and paper submission metadata
+### 3. **P2** [decide] Re-time tidygensel with integer locus names, after #20 and #21
 
-- Remaining items in `dev_notes/decisions.md` marked **[needs you]** (selscan reference, function names, missing data, `group` column, reporting selscan v3's VCF XP bug).
-- Paper metadata TODOs: co-authors & affiliations, funding/compute acknowledgements, Zenodo DOIs and `gensel` submodule pin, final future-directions list.
+- **Why:** the benchmark imports the VCF files with character locus names.
+  With `gen_tibble(names_as_int = TRUE)` (#20's vignette), `gt_load()` of
+  chr19 takes 0.35 s instead of 1.5 s (laptop), which shortens every whole
+  run of tidygensel; #21 makes the grouped workflow faster (laptop:
+  per-population iHS on chr19, 8.5 to 6.7 s).
+- **How:** on manica01, in `~/git/tidygensel_retime` (a checkout of
+  `bench-workflows`, or of `main` once #15 is merged). Import with integer
+  names in `paper/benchmark/` (the `gen_tibble()` call of the import, and
+  that of `10_workflows.sh`). Then re-time tidygensel's imports, whole runs
+  and workflow part with `run_retime.sh`, `TG_REF` set to the new `main`
+  and a new `TAG`. Its phases time gensel and tidygensel together: add a
+  flag for tidygensel alone, or re-time both with `RUN_SELSCAN=0`.
+  `RUN_IMPORT=1` and `RUN_WF_TIDYGENSEL=1` (about 10 minutes) are as in
+  retime3 (command in `benchmark_2026-12.md`). Then add the new directory to
+  `retime_dirs` in `paper/R/bench_results.R` and in the article
+  (`vignettes/articles/benchmark.Rmd`, which needs a copy of its files in
+  `benchmark_results/`), and update the README.
+- **Done when:** the paper, article and README give the new whole-run and
+  workflow times, and `benchmark_2026-12.md` lists the run.
 
-### 4. **P3** [cleanup] Branches and scratch files
+### 4. **P2** [decide] Paper TODOs and open decisions
 
-- Delete merged/superseded branches (`benchmark`, `standalone`, `ccr-b9133e3a-zzy7vf`, `phased_tibble`).
-- After benchmarks finish and summaries are committed, prune `manica01:~/project_temp/claude/tidygensel/`.
+- `paper/tidygensel_mbe.qmd`: affiliations (front matter), the Zenodo DOIs
+  of the archived versions, and gensel's submodule pinned to the archived
+  tidygensel release (Data availability).
+- `dev_notes/decisions.md`: the items marked **[needs you]**.
+
+### 5. **P3** [cleanup] After the merges
+
+- Delete the merged branches on origin.
+- Laptop (laptopX1), `/media/andrea/annex/tmp/claude/tidygensel/` (360 MB):
+  the worktrees `wt_wf`, `wt_article`, `wt_readme`, `wt_map`, `wt_fix`,
+  `paper_review` (`git worktree remove`), and `paper_render`, `vig`,
+  `bench_test`, `wf_test*`, `exttest`, `lib*`, `chk`, `src_main`, logs;
+  the agent worktrees under `.claude/worktrees/` of the main checkout.
+- manica01: `~/project_temp/claude/tidygensel/bench` (236 GB: the inputs,
+  `results*`, `gt_*`; the summaries are in `dev_notes/benchmark/`), and the
+  checkouts `~/git/tidygensel_retime` and `~/git/tidygensel_maprerun`.
 
 ## Desktop queue
 
-- Currently active in tmux `tidygensel_bench` on `manica01`: `bash ~/git/tidygensel/dev_notes/benchmark/run_desktop.sh`.
+- Nothing running (retime3 finished on 2026-12-10 at 00:18; manica01 is free).
+- The re-time with integer locus names (task 3), if Andrea agrees.
 
 ## Backlog
 
-- Kernel: parallelism within a locus for very many haplotypes (scale_500k: 16 threads slower than 8 in the scan; the PBWT warm-up of independent chunks is limited by memory bandwidth). See `speed_2026-12.md`.
-- tidypopgen `gt_load()`: ~1.1 s on chr19, mostly `readRDS()` of the loci table; factors for the alleles and cheaper names would halve it, and the names cost every R garbage collection in a scan.
+- Kernel: parallelism within a locus for very many haplotypes (with 500,000 haplotypes the PBWTs of 8 chunks outgrow the L3 cache; 4 threads are faster). See `speed_2026-12.md`.
+- tidypopgen `gt_load()`: mostly `readRDS()` of the loci table; factors for the alleles and integer names would halve it (integer names: #20).
+- tidypopgen: libdeflate in `gen_tibble()` (half of its CPU on chr1 is zlib; Andrea to decide).
 - gensel: fuse BGZF decompression with genotype decoding for records of very many samples (memory bound at 250k samples).
-
 - gensel: options that do not apply to a statistic (errors now; selscan ignores them), and continuous integration (CMake and CTest, with the submodule). When tidygensel's core changes, update gensel's pin and run its tests (`project.md`, section 4).

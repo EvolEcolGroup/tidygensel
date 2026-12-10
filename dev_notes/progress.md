@@ -2,6 +2,16 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1, manica01): retime3, and the benchmark in the paper (#22), the article (#9) and the README (#14)
+
+- **Done:** retime3 on manica01 (22:07 to 00:18, no failed phase): tidygensel's import pinned at 1 and 8 threads on 13 datasets, selscan, rehh and hapbin at 1 thread, selscan's extension runs, tidygensel's part of the workflows with the import pinned. Every timing of the paper, article and README now comes from retime2, retime2s and retime3 (one pinned series, 9 and 10 December).
+- **Where:** results in `dev_notes/benchmark/desktop_2026-12_retime3/` (#15); paper #22 (opened: Results, the implementation as benchmarked at `75184b5`, the mean extensions, the development history, the XP check); article #9 (ready for review); README #14. All five benchmark PRs merge in any order.
+- **Headline:** scans at 8 threads over 38 analyses: tidygensel 16-690x faster than selscan (median 31), gensel 15-1,700x (median 59); tidygensel's import of chr1 23 s at 8 threads (47 s at 1); a single analysis, import included, 2.0-77x faster (median 5.0).
+- **Found:** the extension figure's caption ("tidygensel hardly at all") was wrong for nSL: over a 96-fold range of T bar, its time per core grows 3.1-fold (selscan 134-fold); now given in numbers. retime3's `machine_info.txt` misdescribed selscan's runs (fixed, `e3bd98c`).
+- **Merged `main` into #22:** Jiaxu's edits to section 2 (`702e960`) conflicted in the Parallelism paragraph (they described the earlier serial pass); kept the 75184b5 description, with their detail of equal divergences.
+- **Decisions (Andrea, 2026-12-09):** every number pinned and from one series of runs.
+- **Notes changed:** `benchmark_2026-12.md` (new), `implementation.md` (2.8: independent warm-up chunks), `summary.md`, `handover.md`, `README.md`.
+
 ## 2026-12-09 (laptopX1gen14): tests of the handover from tidypopgen's VCF reader (#19, open); old branches deleted
 
 - **Done:** Ported the tests of the unmerged branch `phased_tibble` (November 2026) to `gen_tibble(phased = TRUE)`: `tests/testthat/test-tidypopgen_handover.R` (25 expectations): a phased VCF read by tidypopgen, the same VCF read unphased, two VCFs merged with `rbind()` and a `gt_as_vcf()` round trip give the same scans as the matrix of haplotypes, and match selscan v3.1.0. Until now no test read a VCF.
