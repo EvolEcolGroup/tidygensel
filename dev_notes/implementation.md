@@ -450,19 +450,48 @@ linkage disequilibrium (and with `max_extend`).
 Each task (population or pair of populations, times chromosome) has two
 independent sweeps (one per direction), which run as OpenMP tasks
 (`n_cores`). When there are fewer than `2 x n_cores` sweeps (e.g. one
-population and one chromosome: 2 sweeps), each sweep is also split into up
-to `ceiling(4 n_cores / n_sweeps)` chunks of at least `min_chunk` loci
-(R option `tidygensel.min_chunk`, default 2000), processed in parallel. The
-PBWT state at the start of a chunk is exact: it is obtained by a pass of
-PBWT updates only over the preceding loci, which launches each chunk as
-soon as its starting state is known and then processes the last chunk
-itself. This pass is serial within a sweep, and decodes and updates the
-loci before the last chunk a second time: with several threads and a
-single task, it is the main limit to the speed-up. Each chunk starts its
-decay caps afresh (section 2.6), which changes only the work done. The
-results therefore do not depend on the number of threads or chunks
-(`test-parallel.R`). The geometry of a sweep is built once, inside the
-OpenMP task of the sweep, and shared read-only by its chunks through a
+population and one chromosome: 2 sweeps), each sweep is also split into
+chunks of consecutive loci, of at least `min_chunk` loci (R option
+`tidygensel.min_chunk`, default 2000), processed in parallel.
+
+**Independent warm-up chunks** (#16, December 2026; `run_scan()` in
+`src/ehh_core.cpp`). No core extends beyond its maximum extension, and the
+distances are non-decreasing along a sweep, so no core at or after the
+first locus `r_begin` of a chunk uses a match that started before
+`r_warm = r_begin - T_m`, where `T_m` is the offset of the maximum extension
+of the core `r_begin` (`SweepGeometry::first_max_extend()`). Each chunk
+therefore starts its own PBWT at `r_warm` with all its divergences equal to
+`r_warm` (every haplotype matching), advances it to `r_begin` with PBWT
+updates only (the warm-up: no curves, no integrals), then scans its cores.
+Its order differs from that of a single pass only in matches that start
+before `r_warm`, which none of its cores uses, so the results are
+bit-identical and all the chunks start at once. With `t =
+ceiling(n_cores / n_sweeps)` threads per sweep, a sweep has `2 t` chunks if
+their warm-ups add at most `n / 3` loci (`n`: the loci of the sweep), else
+`t` if they add at most `n`, else as many chunks of `min_chunk` loci as fit
+if that is fewer than `t`. Chunk 0, which needs no warm-up, is made longer
+by 0.45 times the warm-up of a chunk in mid-sweep (a warm-up locus costs
+about 0.45 of a scanned one), so that the chunks finish together.
+
+**Fallback: serial pre-pass.** When the warm-ups would be too long, in
+particular when `max_extend` is unbounded (`T_m` infinite) or exceeds the
+chromosome, the earlier scheme runs: up to `ceiling(4 n_cores / n_sweeps)`
+chunks, whose exact starting states come from a serial pass of PBWT updates
+over the preceding loci, which launches each chunk (with a copy of the
+PBWT) as soon as its state is known and then processes the last chunk
+itself. This pass decodes and updates the loci before the last chunk a
+second time, and limits the speed-up with a single task.
+
+Each chunk has its own PBWT, of 16 bytes per haplotype (the order, the
+divergences and the two scratch arrays of the update). With 500,000
+haplotypes, those of eight chunks running at once exceed the 36 MB L3 cache
+of manica01's i9-13900, and phased iHS is faster with four threads than
+with eight (`speed_2026-12.md`; the help of the scans says so since #18).
+
+Each chunk starts its decay caps afresh (section 2.6), which changes only
+the work done. The results therefore do not depend on the number of threads
+or chunks (`test-parallel.R`). The geometry of a sweep is built once, inside
+the OpenMP task of the sweep, and shared read-only by its chunks through a
 `std::shared_ptr`. Results are written into preallocated matrices, one row
 per locus and one column per direction and quantity, so threads never write
 to the same memory; no R object is touched inside the parallel region.

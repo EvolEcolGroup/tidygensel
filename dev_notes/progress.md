@@ -2,6 +2,72 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (manica01): #28 merged; README's phased encoding as a table (#29)
+
+- **Done:** #28 merged into `main` (`4a7d18e`), with Andrea's edits to the paper's introduction and the README, and the typo fix.
+- **#29** (`docs/readme-phased`, into `main`): Andrea found the README's phased codes incoherent. They match tidypopgen's encoding, but bytes and `code_phased` dosages were two lists in one sentence; now a table (byte, genotype, dosage). Pipes escaped outside code spans: pandoc 3.1.3 prints `\|` inside them; checked with pandoc and GitHub's renderer.
+- `docs/benchmark-article` on origin has one commit after #28's merge (the same README change, carried by #29): delete the branch.
+
+## 2026-12-10 (manica01): the benchmark article reads one set of results
+
+- **Andrea:** clean up the benchmark article on `main`: no generations of runs, only the latest, with the versions used. #27 (retime4) was merged into `main` first (`57baffb`).
+- **Done** on `docs/benchmark-article`, PR #28 into `main` (`544ee10`): `dev_notes/benchmark/collect_article_results.R` merges the runs into one set of files in `vignettes/articles/benchmark_results/` (each cell from the latest run that timed it; stops on two versions of a tool; `versions.tsv`, `machine_info.txt`); the article reads only those, names the versions, and drops the run history and the pending fallbacks.
+- **Checked:** every rendered table identical to `main`'s; 282 timing cells equal; only the legend order of the sample-size figure changed. The paper and the README are unchanged.
+- **Noticed:** an edit to `paper/tidygensel_mbe.qmd` (08:09, staged in the main checkout, not ours; typo "provie") was left as it was, not committed.
+
+## 2026-12-10 (laptopX1, manica01): retime4 done; the numbers of 0.1.1
+
+- **retime4** ran 03:58-05:31 on manica01 (paused once before any timing, at Andrea's request, to check tidypopgen: `cc72855`, #283, was already the newest `dev`). No failures; tidygensel 0.1.1's 51 outputs identical to December's, the integer `name` aside. Another session's 30 s `zcat` at 04:44 overlapped six chr6 runs: none was an outlier.
+- **Headline:** tidygensel's scans 19 to 820 times as fast as selscan's at 8 threads (median 38; was 16-690, median 31); import + run 2.7-91x (median 6.7), each further run 7.9-370x (median 25); loading chr1's `gen_tibble` 5.0 s to 1.3 s; workflows 19 s and 22 s (were 26 s and 25 s).
+- **Updated** on `bench/retime4` (`9ae63b3`): README tables, the article (`benchmark_results/retime4/`, text), the paper (renders; every number from `bench_results.R`; the identity sentence), `benchmark_2026-12.md`.
+- **Decision (Andrea):** future benchmarks ask Andrea to close noisy desktop programs (Zoom used ~10% of a core on manica01) and ask other sessions to stay off the machine entirely; added to `~/.claude/CLAUDE.md`.
+
+## 2026-12-10 (laptopX1, manica01): 0.1.1 released; retime4 started
+
+- **Done:** #25 merged (`af15dc2`): `main` is 0.1.1 (#24 closed with it); `dev` fast-forwarded and bumped to 0.1.1.9000 (`9f015e3`).
+- **retime4** (branch `bench/retime4`): tidygensel 0.1.1 alone, VCFs read with `names_as_int = TRUE`, tidypopgen `cc72855` (dev, #283's faster reader); smoke test on chr19_small: integer names, outputs identical to December's apart from the names. Started 03:55 on manica01.
+- **Scripts:** `lib/phased_vcf.R` (NAMES_AS_INT), `run_retime.sh` (RUN_GENSEL, TG_BUILD_PINNED, EXT_TOOLS), `compare_retime.R` (names), `paper/R/bench_results.R` and the article (retime4's tidygensel rows replace the earlier ones).
+
+## 2026-12-10 (laptopX1): #20 and #23 merged; release 0.1.1; re-time decided
+
+- **Decision (Andrea):** merge #20 and #23 into `dev`, release `dev` to `main` as 0.1.1, then re-time tidygensel 0.1.1 with integer locus names and update the numbers on `main` (this replaces the decision not to re-time); #21 stays on `dev` with the new speed-ups.
+- **Done:** #20 (`6534cb1`) and #23 (`ef636d5`) merged into `dev`; `release/0.1.1` (version 0.1.1) opened into `main`.
+
+## 2026-12-10 (laptopX1): release 0.1.0 and a `dev` branch, in tidygensel and gensel
+
+- **Decision (Andrea):** tidygensel goes to 0.1.0 on `main`, and development moves to a new branch `dev` at 0.1.0.9000; the same for gensel; open PRs target `dev`.
+- **tidygensel:** #24 (`release/0.1.0`): version 0.1.0, NEWS heading, and the pkgdown workflow for `dev` (`dev_branch <- "dev"`, triggers on `dev`; the MAKEFLAGS and Ncpus settings kept). Merging it was refused to Claude by the permission check: for Andrea. `dev` (`8d661aa`) branches from #24's commit with 0.1.0.9000. #20, #21 and #23 retargeted to `dev`; #20 and #21 now conflict in DESCRIPTION and NEWS.md (versions to redo: 0.1.0.9001, 0.1.0.9002).
+- **gensel:** `main` was already 0.1.0 (CMakeLists.txt); `dev` (`c8d9ab6`) at 0.1.0.9000; gensel#8 retargeted to `dev`.
+- **Notes changed:** `summary.md`, `handover.md` (branch model, tasks).
+
+## 2026-12-10 (laptopX1): the paper's affiliations; benchmark files kept
+
+- **Paper:** Jiaxu Han's affiliation is the Department of Zoology, as Andrea's (Andrea); the TODOs removed. Branch `paper/affiliation`.
+- **Decision (Andrea):** keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and the checkouts `~/git/tidygensel_retime`, `~/git/tidygensel_maprerun`): the benchmark will be updated at some point.
+- **Notes changed:** `summary.md`, `handover.md` (versions of #20 and #21: merge #20 first).
+
+## 2026-12-10 (laptopX1): the benchmark PRs merged; Jiaxu Han an author of the paper
+
+- **Merged (Andrea asked):** #13 (`33abe80`), #15 (`d5ce8e7`), #14 (`5d103eb`), #9 (`9b581af`), then #22 after `main` was merged into it. No version bumps: none changes the package's code (as for #8 and #10). Commits that touch only docs skip CI (`[skip ci]`; Andrea). The website's article and the README now show the final benchmark.
+- **Paper:** Jiaxu Han first author, Andrea Manica last and corresponding (Andrea; first set the other way round, then swapped). Jiaxu Han's affiliation is given as the Department of Zoology, with a TODO to check it.
+- **Notes changed:** `summary.md`, `handover.md` (branches, tasks renumbered).
+
+## 2026-12-10 (laptopX1): no re-time with integer locus names
+
+- **Decision (Andrea):** no re-time of tidygensel with integer locus names (`names_as_int = TRUE`) or after #21: "the numbers are good enough for the current paper". The paper, article and README keep retime2, retime2s and retime3 (character names, `75184b5`).
+- **Found:** #21 fails to compile on R 4.6 (`DATAPTR()` in `src/ehh_results_rcpp.cpp:425` is no longer in R's API; R 4.5 and manica01's R 4.5.2 compile it). Noted in the handover (task 2); the speed session told.
+- **Notes changed:** `summary.md`, `handover.md`, `benchmark_2026-12.md` (open questions).
+
+## 2026-12-10 (laptopX1, manica01): retime3, and the benchmark in the paper (#22), the article (#9) and the README (#14)
+
+- **Done:** retime3 on manica01 (22:07 to 00:18, no failed phase): tidygensel's import pinned at 1 and 8 threads on 13 datasets, selscan, rehh and hapbin at 1 thread, selscan's extension runs, tidygensel's part of the workflows with the import pinned. Every timing of the paper, article and README now comes from retime2, retime2s and retime3 (one pinned series, 9 and 10 December).
+- **Where:** results in `dev_notes/benchmark/desktop_2026-12_retime3/` (#15); paper #22 (opened: Results, the implementation as benchmarked at `75184b5`, the mean extensions, the development history, the XP check); article #9 (ready for review); README #14. All five benchmark PRs merge in any order.
+- **Headline:** scans at 8 threads over 38 analyses: tidygensel 16-690x faster than selscan (median 31), gensel 15-1,700x (median 59); tidygensel's import of chr1 23 s at 8 threads (47 s at 1); a single analysis, import included, 2.0-77x faster (median 5.0).
+- **Found:** the extension figure's caption ("tidygensel hardly at all") was wrong for nSL: over a 96-fold range of T bar, its time per core grows 3.1-fold (selscan 134-fold); now given in numbers. retime3's `machine_info.txt` misdescribed selscan's runs (fixed, `e3bd98c`).
+- **Merged `main` into #22:** Jiaxu's edits to section 2 (`702e960`) conflicted in the Parallelism paragraph (they described the earlier serial pass); kept the 75184b5 description, with their detail of equal divergences.
+- **Decisions (Andrea, 2026-12-09):** every number pinned and from one series of runs.
+- **Notes changed:** `benchmark_2026-12.md` (new), `implementation.md` (2.8: independent warm-up chunks), `summary.md`, `handover.md`, `README.md`.
+
 ## 2026-12-09 (laptopX1gen14): tests of the handover from tidypopgen's VCF reader (#19, open); old branches deleted
 
 - **Done:** Ported the tests of the unmerged branch `phased_tibble` (November 2026) to `gen_tibble(phased = TRUE)`: `tests/testthat/test-tidypopgen_handover.R` (25 expectations): a phased VCF read by tidypopgen, the same VCF read unphased, two VCFs merged with `rbind()` and a `gt_as_vcf()` round trip give the same scans as the matrix of haplotypes, and match selscan v3.1.0. Until now no test read a VCF.

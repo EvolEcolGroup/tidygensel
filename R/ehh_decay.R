@@ -24,7 +24,9 @@
 #' @param .x a [`tidypopgen::gen_tibble`], possibly grouped by population (in
 #'   which case EHH is computed separately for each group).
 #' @param locus the name of the focal locus (as in `show_loci(.x)$name`) or
-#'   its index in the loci table.
+#'   its index in the loci table. If the names of the loci are integers (a
+#'   `gen_tibble` read with `names_as_int = TRUE`), a number is taken as a
+#'   name, not as an index.
 #' @param window the distance (in bp) from the focal locus, in each direction,
 #'   over which to compute EHH.
 #' @inheritParams loci_ihs
@@ -64,11 +66,22 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
   focal <- NA_integer_
   if (is.character(locus)) {
     focal <- match(locus, loci$name)
+  } else if (is.numeric(locus) && is.numeric(loci$name)) {
+    # integer names (names_as_int = TRUE) are not row numbers once loci have
+    # been removed or reordered: a number is a name
+    focal <- match(locus, loci$name)
   } else if (is.numeric(locus) && !is.na(locus) && locus == round(locus) &&
     locus >= 1 && locus <= nrow(loci)) {
     focal <- as.integer(locus)
   }
   if (is.na(focal)) {
+    if (is.character(locus) && is.numeric(loci$name)) {
+      stop(
+        "`locus` not found in the loci of `.x`, whose names are integers ",
+        "(names_as_int = TRUE): give the integer name of the locus",
+        call. = FALSE
+      )
+    }
     stop("`locus` not found in the loci of `.x`", call. = FALSE)
   }
   chrom <- as.character(loci$chromosome)

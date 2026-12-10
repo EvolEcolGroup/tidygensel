@@ -1,0 +1,7 @@
+dates: 2026-12-09 to 2026-12-10
+host: manica01
+cpu: 13th Gen Intel(R) Core(TM) i9-13900
+gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+R: Rscript (R) version 4.5.2 (2025-10-31)
+threads: 1 8 (1: core 2; 8: cores 0-7; 4, for scale_500k: cores 0-3)
+tidygensel locus names: integer (names_as_int = TRUE)

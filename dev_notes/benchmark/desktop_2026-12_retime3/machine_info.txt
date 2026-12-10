@@ -1,0 +1,15 @@
+date: 2026-12-09T22:09:37+00:00
+host: manica01
+benchmark scripts: 950c2390230bfd4f23d0a091d6e1c5e00b41c4db
+tidygensel: 75184b5506873d34bb7ba02324bb369e1e2ae45c (0.0.0.9005)
+tidypopgen: 0fb0023018b3efc3472743ac051f7d117ff5736a (1.1.0.9026)
+gensel: 9f0ca14c52498411611e393be3b9e46a296df4a1 (gensel 0.1.0 (tidygensel core 75184b5506; BGZF blocks decompressed with libdeflate 1.27))
+cpu: Model name:                              13th Gen Intel(R) Core(TM) i9-13900
+gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+R: Rscript (R) version 4.5.2 (2025-10-31)
+threads: 1 8 (1: core 2; 8: cores 0-7)
+datasets: 
+import (tidygensel build): pinned at each of 1 8 threads, n_cores as many, on chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral chr19_small xp_chr1_small scale_10k scale_50k
+workflows: tidygensel rerun (import pinned), selscan and gensel steps from /home/andrea/project_temp/claude/tidygensel/bench/results_retime2/workflows/timings.tsv
+one thread: selscan selscan v3.1.0 on chr19 xp_chr1 chr19_small xp_chr1_small; rehh 3.2.3 and hapbin on the windows
+extension experiment: selscan v3.1.0 on chr19_small (nSL) at 1 thread

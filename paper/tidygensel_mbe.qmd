@@ -2,13 +2,15 @@
 title: "tidygensel and gensel: exact EHH-based selection scans with the positional Burrows–Wheeler transform"
 shorttitle: "PBWT-based EHH selection scans"
 author:
+  - name: Jiaxu Han
+    affiliations:
+      - ref: zoo
   - name: Andrea Manica
     orcid: 0000-0003-1895-450X
     email: am315@cam.ac.uk
     corresponding: true
     affiliations:
       - ref: zoo
-  - name: "[TODO: other authors and affiliations]"
 affiliations:
   - id: zoo
     name: University of Cambridge
@@ -40,10 +42,10 @@ abstract: |
   method is implemented in a dependency-free C++ library with two front
   ends, the R package tidygensel (on tidypopgen file-backed matrices) and
   the command-line tool gensel (on VCF files). Both run in parallel and
-  reproduce selscan v3.1.0 at every core where EHH is defined. In preliminary single-threaded tests, tidygensel was 8 to 160
-  times faster than selscan v3.0.1.
-  [**TODO:** replace the last sentence with the results of the formal
-  benchmark.]{.todo}
+  reproduce selscan v3.1.0 at every core where EHH is defined. On whole
+  human chromosomes and simulated data, their scans were much faster than
+  those of selscan, and tidygensel remained faster when the import of the
+  VCF file is included.
 keywords:
   - positive selection
   - extended haplotype homozygosity
@@ -104,12 +106,15 @@ format:
 #| label: setup
 source("R/fig_schematic.R")
 source("R/fig_placeholders.R")
+source("R/bench_results.R")
+bench_timings_all <- bench_timings()
+bench_cells_all <- bench_cells(bench_timings_all)
+bench_sites <- bench_read("sites.tsv")
 ```
 
 ::: {.content-visible unless-format="html"}
 **Affiliation:** Department of Zoology, University of Cambridge, Downing
-Street, Cambridge CB2 3EJ, United Kingdom. [**TODO:** affiliations of the
-other authors.]{.todo}
+Street, Cambridge CB2 3EJ, United Kingdom.
 
 **Corresponding author:** Andrea Manica (am315@cam.ac.uk).
 
@@ -121,14 +126,20 @@ XP-EHH; positional Burrows–Wheeler transform; R package; command-line tool.
 
 <!--
 Notes for the authors
-- Text in [TODO: ...] needs your input or the results of the formal
-  benchmark (paper/benchmark/); text flagged PRELIMINARY uses timings
-  measured during development, to be replaced.
+- Text in [TODO: ...] needs your input. Every timing of the Results comes
+  from the benchmark runs of 9 and 10 December 2026 (paper/R/bench_results.R
+  reads them from dev_notes/benchmark/); the history of the optimisations,
+  at the end of the Performance section, quotes development measurements.
 - Every technical statement about the algorithm was checked against
   src/ehh_core.cpp, src/ehh_results.cpp and dev_notes/implementation.md
   (re-verified at main commit 921b964 on 7 December 2026: src/ and R/ are
   unchanged since c67cd4e), and the statements about gensel against gensel
-  commit ae07eae (same kernel and results layer).
+  commit ae07eae (same kernel and results layer). The paragraphs Kernel and
+  Parallelism of the Implementation, and the memory of the chunks, were
+  updated to commit 75184b5 (speed PRs #12, #16 and #17) on 9 December
+  2026. tidygensel was benchmarked at its release 0.1.1 (main af15dc2, 10
+  December 2026; its kernel and scans are those of 75184b5), with
+  integer locus names (retime4).
 - The comparisons with selscan are with v2.0.0, v3.0.1 and v3.1.0 (13
   November 2026), on selscan's example data, made on 7 December 2026 with
   tidygensel at commit 236a0bf of branch selscan-3.1 (not yet merged), which
@@ -137,7 +148,8 @@ Notes for the authors
   unphased nSL are integrated until all individuals are distinct
   (dev_notes/decisions.md, section 2). The technical statements below
   describe that commit. Scripts: data-raw/selscan/ (run_selscan.sh,
-  compare_versions.R). gensel must be updated to the same commit.
+  compare_versions.R). gensel 0.1.0 (commit 9f0ca14), benchmarked, has the
+  kernel of tidygensel 75184b5.
 - Render from the repository root with
   quarto render paper/tidygensel_mbe.qmd
   (HTML, PDF and docx; Figure 1 is drawn by paper/R/fig_schematic.R).
@@ -194,7 +206,7 @@ also been used to find maximal perfect haplotype blocks [@alanko2020], a
 pattern proposed for selection scans [@cunha2018]. The information it
 maintains is exactly what EHH needs: EHH at $t$ loci from a core is the
 fraction of pairs of haplotypes whose match, starting at the core, extends
-over at least $t$ loci. To our knowledge, no published method computes EHH-based
+over at least $t$ loci. Here we provide a complete approach to compute EHH-based
 statistics from the PBWT.
 
 Here we show how to compute EHH-based statistics exactly from the PBWT, and
@@ -408,7 +420,7 @@ $$ {#eq-ell}
 be the *adjacent match length* of the haplotypes at positions $u-1$ and $u$ of
 $a_q$ (we call the pair of positions $(u-1, u)$ *edge* $u$): the number of
 loci beyond the core over which they match, or $-1$ if they carry different
-alleles at the core  (they are identical at steps $d_q[u],\dots,q$, that is, 
+alleles at the core (they are identical at steps $d_q[u],\dots,q$, that is, 
 at offsets $0,\dots,q-d_q[u]$; $\ell_u = q$ if they match up to the first locus 
 of the sweep). Two properties make the PBWT the right structure for EHH:
 
@@ -697,32 +709,41 @@ compare the outputs of the two programs (@sec-validation).
 individuals of the task from the column of that locus, which is contiguous
 in memory. A single table look-up per byte gives the alleles of both
 haplotypes as one 16-bit value (phased data), or the genotype (unphased
-data). Missing genotypes are detected once per locus, from the bitwise OR of
-the decoded values, and stop the scan with an error. The sweep thus reads
-the matrix sequentially, forwards or backwards. The PBWT update first counts
-the haplotypes that carry each allele, eight at a time in a 64-bit word, so
-that each bucket is filled through its own pointer. The branch on the
-allele is well predicted, since the haplotypes that carry each allele come
-in runs in the sorted order. The counts are also the sizes of the blocks of
-each allele at a core. The checks that a core is polymorphic, has not too
+data). The same pass counts the haplotypes that carry each allele, and
+detects missing genotypes once per locus, from the bitwise OR of the decoded
+values; they stop the scan with an error. The sweep thus reads the matrix
+sequentially, forwards or backwards. The PBWT update fills the block of
+each allele through its own pointer, starting at the offset given by the
+counts. The branch on the allele is well predicted, since the haplotypes
+that carry each allele come in runs in the sorted order. At a monomorphic
+locus the order of the haplotypes does not change, and the update is
+skipped. From 32,768 haplotypes, the alleles are first packed into one bit
+each: the update reads them in the sorted order, that is at random, and
+packed they stay in the first-level cache. The counts are also the sizes of
+the blocks of each allele at a core. The checks that a core is polymorphic, has not too
 many heterozygotes and has enough haplotypes in each class therefore need no
 separate pass, and are made before any curve is built.
 
 **Parallelism.** Each task has two independent sweeps, one per direction, run
 as OpenMP tasks [@dagum1998]. When there are fewer than two sweeps per thread,
 for instance for one population on one chromosome, each sweep is also split into
-chunks of consecutive loci (one or two per thread, or up to 
-$\lceil 4\times\text{threads}/\text{sweeps}\rceil$
-chunks of at least 2,000 loci). Each chunk starts its PBWT, with equal 
-divergences, $T_m$ loci before its first core, $T_m$ being the maximum 
-extension: no core of the chunk uses an earlier match, so the chunks run at 
-once with exact results.The thread that owns a sweep advances a PBWT
-through the loci of each chunk with updates only, without computing anything
-at the cores. It launches the next chunk, with a copy of the PBWT, as soon as
-its starting state is known, and the chunks then compute their cores in
-parallel from exact PBWT states. Each chunk starts its decay caps afresh,
-which changes only the work done (@sec-cap). Results are therefore identical
-for any number of threads or chunks. The cumulative distances and gap
+chunks of consecutive loci (of at least 2,000 loci), which compute their
+cores in parallel. No core of a chunk extends beyond the maximum extension
+from it, so a chunk does not need the order of the haplotypes over the whole
+sweep before it. Each chunk starts its own PBWT, with all its divergences
+equal, at the first locus within the maximum extension of its first core,
+and advances it to that core with updates only, without computing anything at
+the cores. The order it reaches differs from that of a single pass only in
+matches that start before that locus, which no core of the chunk uses, so
+all the chunks start at once and the results are the same. A sweep has one
+chunk per thread, or two if these warm-ups then add at most a third of its
+loci. When the maximum extension does not bound them, for instance when it
+is unlimited, the thread that owns a sweep instead advances a PBWT through
+the loci of each chunk with updates only, and launches the next chunk (up to
+$\lceil 4\times\text{threads}/\text{sweeps}\rceil$ chunks), with a copy of
+the PBWT, as soon as its exact starting state is known. Each chunk starts
+its decay caps afresh, which changes only the work done (@sec-cap). Results
+are therefore identical for any number of threads or chunks. The cumulative distances and gap
 positions of a sweep are computed once and shared, read-only, by its chunks.
 Each locus has its own row in the output arrays, so threads never write to
 the same memory, and no R object is touched in the parallel region.
@@ -827,9 +848,9 @@ $O(L(M + \bar c/64))$ per direction, against $O(M L \bar T)$ for
 extension-based methods [@rahman2025]. The ratio between the two is of the
 order of the mean number of loci over which EHH is followed, $\bar T$, which
 can reach hundreds or thousands of loci in sequence data with the default
-maximum extension of 1 Mb. [**TODO:** report $\bar T$ (mean number of loci
-crossed per core) for each benchmark dataset, to relate speedups to
-it.]{.todo} For iHH12, building and merging the groups of a core costs
+maximum extension of 1 Mb (in our benchmark, $\bar T$ ranged from 56 loci,
+for unphased XP-nSL, to more than 5,000, for phased iHS on the simulated
+sweep; @tbl-bench-ihs, @tbl-bench-other). For iHH12, building and merging the groups of a core costs
 $O(M + c)$ when the cap $c \le 8M + 64$ (counting sort), and
 $O(M \log M)$ otherwise (comparison sort). Reading the second largest group
 adds, at each of the $S \le \min(M, c+1)$ steps of the curve, a scan of
@@ -845,8 +866,9 @@ position of the last long gap before each locus (20 bytes per locus). These
 are computed once per sweep and shared by its chunks. The event
 accumulators (one per active sweep or chunk) grow on demand by doubling to
 cover the largest cap used, at 8 bytes plus 1 bit per offset (32 bytes plus
-1 bit for XP statistics). A chunk waiting to start holds its own copy of the
-order and divergences. The output arrays, allocated by the caller, hold a
+1 bit for XP statistics). Each chunk of a sweep has its own PBWT, and with
+an unlimited maximum extension a chunk waiting to start holds its own copy
+of the order and divergences. The output arrays, allocated by the caller, hold a
 few values per locus and direction. In tidygensel, the genotypes remain in
 the memory-mapped file, whose pages are read sequentially by each sweep.
 gensel holds the genotypes of one chromosome in memory, one byte per
@@ -897,17 +919,12 @@ chunks.
 
 ## Benchmarks {#sec-bench-methods}
 
-[**TODO:** this section describes the planned design of the formal benchmark
-(paper/benchmark/); fill in the results when it has been run. selscan
-v3.1.0, released on 13 November 2026, reports VCF loading 13 to 24 times
-faster, iHS 3 to 5 times faster and nSL about 7 times faster than v3.0.x:
-add it to the benchmark, or the speed-ups will be measured against a
-superseded version. It is now also the accuracy reference: tidygensel
-follows its rules (@sec-res-valid), so the benchmark's accuracy checks
-should compare with v3.1.0 rather than v3.0.1 on `--thap` input, and use
-the tidygensel commit that follows v3.1.0.]{.todo} The
+The
 benchmark replicates the design of @rahman2025 and compares tidygensel and
-gensel with selscan v2.1.1 (the version of @rahman2025) and v3.0.1: phased
+gensel with selscan v3.1.0, the version whose rules they follow
+(@sec-res-valid), which is reported to load VCF files 13 to 24 times
+faster than v3.0.x and to compute iHS 3 to 5 times and nSL about 7 times
+faster: phased
 iHS on chromosomes 19, 10, 6 and 1 of the 1000 Genomes Project
 [@auton2015; @lowygallego2019; @byrskabishop2022], pooling all samples to
 create large samples as in @rahman2025; XP-EHH and XP-nSL between CEU and
@@ -915,31 +932,76 @@ CHB on chromosome 1, without filtering on allele frequency; neutral and
 sweep simulations with msprime [@kelleher2016; @baumdicker2022]; and the
 scaling of run time and memory with sample size (10,000 to 500,000
 haplotypes). The other statistics, and the unphased statistics, are run on
-the same data. Each analysis is run with 1 and 16 threads, recording
-wall-clock time and peak resident memory, and each is repeated, the first
-repeat being discarded as a warm-up.
+the same data. tidygensel and gensel run every analysis with 1 and 8
+threads. selscan runs every analysis with 8 threads, and with 1 thread
+only for the single-threaded analyses of @rahman2025 on the two smaller
+real datasets (phased iHS on chromosome 19, phased XP-nSL on chromosome 1)
+and on the small windows below: on the larger datasets a single-threaded
+selscan run takes from hours to more than half a day. We record
+wall-clock time and peak allocated memory. Each analysis is repeated two
+to five times (rehh and hapbin once); when there are three or more repeats
+the first is discarded as a warm-up, and we report the fastest of the
+others.
 
-The two front ends are timed differently on purpose. gensel reads the same
-VCF files as selscan, and parses them on every run as selscan does, so its
-total time is the end-to-end comparison; tidygensel reads an existing
-`gen_tibble`, so the time to import each VCF into tidypopgen is reported
-separately, and its scan time is the comparison of the kernels. Since the two
-programs share the kernel, the pair also measures what importing once buys
-when several statistics are computed from the same data. We check on every
-analysis that their outputs are identical, which extends the validation of
-@sec-validation to gensel.
+We report two times for every analysis. The scan time leaves out reading
+the input: for selscan, the time it reports for the whole program minus
+the time it reports for loading the input; for gensel, the time it reports
+for the scan of each chromosome, which starts once the chromosome has been
+read; and for tidygensel, the call of the scan function on a `gen_tibble`
+already loaded. selscan's scan time also includes writing its output, and
+tidygensel's the standardisation of the scores, both of which gensel's
+leaves out. The total time is the wall-clock time of the whole run. selscan
+and gensel read the same VCF files, and parse them on every run, so their
+total times include parsing them; the total time of tidygensel includes
+starting R and loading the `gen_tibble`, and the one-off import of each
+VCF file into tidypopgen is timed separately. A single analysis from the
+VCF file therefore costs tidygensel its import plus its total time, and
+each further analysis of the same data only its total time. We also time
+two analyses of a whole sample as users run them, from the VCF file of
+chromosome 19 with 8 threads: iHS and nSL in each of the 26 populations of
+the 1000 Genomes Project (74 to 179 individuals each), and XP-EHH between
+every pair of its five continental groups (490 to 893 individuals each).
+selscan reads one population per VCF file, so this workflow first writes
+one file per population or group (`bcftools +split`, in one pass), then
+runs selscan for each population or pair and statistic, and `selscan norm`
+on each output, to standardise the scores as the other two programs do.
+gensel scans all the populations of a sample file in one run per
+statistic, and each pair in one run. tidygensel imports the data once,
+with the population and group of each individual, and scans the grouped
+`gen_tibble` in one R process per statistic (one for all the pairs).
+Since gensel
+and tidygensel share the kernel, the pair also measures what importing
+once buys when several statistics are computed from the same data. We
+check on every analysis that their outputs are identical, which extends
+the validation of @sec-validation to gensel. The speed summaries cover the
+analyses that are a real computational challenge, on the whole chromosomes
+and the samples of at least 100,000 haplotypes; the windows, made so that
+rehh and hapbin can run, and the smaller samples of the scaling series, on
+which selscan takes seconds, are reported in the tables only.
 
 We also compare two other implementations, rehh [@gautier2017] and hapbin
 [@maclean2015], as @rahman2025 do. Both are one to several orders of
 magnitude slower than selscan, and several of their analyses in @rahman2025
-did not finish within 48 hours. We therefore time all six programs on two
+did not finish within 48 hours. We therefore time all five programs, with 1
+and 8 threads, on two
 windows of the real data: 5 Mb of chromosome 19 with all 3,202 individuals,
 and 50 Mb of chromosome 1 for CEU against CHB, the wider window compensating
-for the sixteen-fold smaller sample. This places the six relative to one
+for the sixteen-fold smaller sample. This places the five relative to one
 another at a cost of hours rather than node-weeks, and we compare only the
-fast programs on the full-size data. [**TODO:** hardware, compiler and flags
-(tidygensel built with default optimisation, not a debug build; gensel's
-release build).]{.todo}
+fast programs on the full-size data. All runs were made on one
+otherwise idle desktop computer (Intel Core i9-13900, 8 performance and 16
+efficiency cores, 125 GB of memory, Ubuntu 24.04, GCC 13.3, R 4.5.2), with
+single-threaded runs pinned to one performance core and 8-thread runs to the
+eight performance cores; we did not use the efficiency cores, on which run
+times varied from run to run. tidygensel reads each VCF file into a
+`gen_tibble` with tidypopgen, storing the names of the loci as integers
+(`names_as_int = TRUE`, as recommended for whole chromosomes), and this
+import is timed in the same way, with 1 and 8 threads. tidygensel (0.1.1)
+and tidypopgen (1.1.0.9027) were installed with R's default optimisation
+(`-O2`), gensel (0.1.0) was built in CMake's release mode (`-O2`), and
+selscan, rehh and hapbin are their release versions. All the runs were made
+on 9 and 10 December 2026, after the last optimisations of the kernel,
+which tidygensel 0.1.1 and gensel 0.1.0 share.
 
 # Results
 
@@ -966,6 +1028,74 @@ nSL cores, at which it matched v3.1.0 exactly. v3.1.0 scores 3,346 and
 in a class (with `--alt`, which defines EHH for a single homozygous
 individual, tidygensel scored 3,175 unphased iHS and 3,283 nSL cores, all
 identical to v3.1.0).
+
+```{r}
+#| label: bench-accuracy
+acc <- bench_read("accuracy.tsv")
+acc <- if (is.null(acc)) NULL else acc[acc$ref == "selscan3", ]
+acc_n <- if (is.null(acc)) "–" else format(sum(acc$n_common), big.mark = ",")
+acc_runs <- if (is.null(acc)) "–" else nrow(acc)
+acc_diff <- if (is.null(acc)) {
+  "–"
+} else {
+  format(sum(acc$n_common - acc$n_identical), big.mark = ",")
+}
+acc_only_ss <- if (is.null(acc)) {
+  "–"
+} else {
+  format(sum(acc$n_only_selscan), big.mark = ",")
+}
+# gensel against tidygensel: every analysis, at 1 and 16 threads
+acc_gs <- bench_read("accuracy_gensel.tsv")
+gs_runs <- if (is.null(acc_gs)) "–" else nrow(acc_gs)
+gs_identical <- !is.null(acc_gs) && all(startsWith(acc_gs$verdict, "OK")) &&
+  all(acc_gs$n_values_differ == 0) &&
+  all(acc_gs$n_only_gensel + acc_gs$n_only_tidygensel == 0)
+# the outputs of the final versions (the re-timings) against these
+ident <- bench_read_retime("identical.tsv")
+ident_n <- if (is.null(ident)) "–" else nrow(ident)
+ident_ok <- !is.null(ident) && all(startsWith(ident$verdict, "identical"))
+```
+
+The same held on the benchmark data (@sec-bench-methods). Over
+`r acc_runs` comparisons (every dataset, statistic and phasing, with and
+without `--trunc-ok`), tidygensel and selscan v3.1.0 scored the same loci,
+except `r acc_only_ss` unphased cores where EHH is undefined, and gave
+identical integrals and scores at all but `r acc_diff` of the
+`r acc_n` loci they shared. At these, the scores differed in the last
+printed digit (relative difference below $5 \times 10^{-6}$, except
+$6 \times 10^{-5}$ on an unphased XP-EHH score of $-5 \times 10^{-7}$);
+for XP-EHH on chromosome 1, which accounts for almost all of them, we
+checked that the integrals were identical, so that the differences are
+roundings of the logarithm of a ratio close to one.
+gensel and tidygensel gave identical results, at either number of
+threads, once they read the same genetic positions. R's conversion of
+decimal text to numbers (used by `as.numeric()`, `read.table()` and
+`data.table::fread()`) passes through an 80-bit extended-precision number
+before rounding to a double, and this double rounding read about 0.03% of
+the genetic positions of the map files one unit in the last place away
+from the value that gensel and selscan obtain with the C library's
+`strtod()` (for example, 1,622 of the 5,795,045 positions of chromosome 1,
+but none of chromosome 19). tidygensel therefore adds genetic maps with
+`gt_add_genetic_dist()`, which converts the positions with `strtod()`, and
+tidypopgen's `gen_tibble()` reads the genetic distances of PLINK and
+EIGENSTRAT files in the same way. With the maps read by R's conversion,
+these shifts changed the last digits of at most 80 scores in an analysis
+(of 1.3 million, for unphased XP-EHH on chromosome 1; relative difference
+below $3 \times 10^{-6}$), in nine of the 51 analyses, where the genetic
+map is nearly flat and the integrals are tiny. With the positions read by
+`strtod()`, gensel and tidygensel `r if (gs_identical) "gave identical results" else "did not give identical results"`
+in all `r gs_runs` comparisons (every analysis, with 1 and 16 threads:
+the same scored loci, and every value equal to the 10 significant digits
+that gensel writes). These comparisons were made before the last
+optimisations of the kernel; the final versions, whose timings we report,
+`r if (ident_ok) "gave outputs identical to them" else "did not give outputs identical to them"`
+in all `r ident_n` outputs of gensel and tidygensel that we compared (every
+analysis of the timed datasets: gensel with 1, 4 and 8 threads, tidygensel
+with one, leaving out the names of the loci, which tidygensel 0.1.1 stores
+as integers). Address and undefined-behaviour sanitizers
+and valgrind found no memory errors in either program on the small
+datasets of the benchmark.
 
 The earlier versions differ from v3.1.0, and from tidygensel, where v3.1.0
 changed selscan's rules (@tbl-differences). Phased iHS matched v3.0.1 at
@@ -1077,114 +1207,259 @@ with `--alt` once all haplotypes are distinct.
 
 ## Performance {#sec-res-perf}
 
-[**PRELIMINARY.** The timings in @tbl-prelim were measured with one thread
-during development (machines not recorded), and are not the formal benchmark;
-they will be replaced by the results of @sec-bench-methods.]{.prelim} On
-selscan's example data, tidygensel was 30 to 150 times faster than selscan
-v3.0.1 for iHS and nSL, and 8 to 12 times faster for XP-EHH and XP-nSL,
-although its timings predate the optimisations of the kernel described below,
-and selscan's include reading its text input files. On a larger synthetic
-dataset (two populations of 1,000 haplotypes and 100,000 loci on one
-chromosome), the optimised kernel computed iHS in 1.2 s, nSL in 1.1 s, XP-EHH
-in 7.4 s and XP-nSL in about 7.4 s, against 159, 176, 195 and 185 s for
-selscan v3.0.1: 130, 160, 26 and 25 times faster. The optimisations, each of
-which left the results bit-identical, were the single stack pass of
-@sec-curves (an earlier version made separate passes for the two bounds of
-each edge), the accumulation of events in a bitset instead of sorting them at
-each core, the single stack pass for the three curves of a cross-population
-core (@sec-xp), and a change to the PBWT update. Together they reduced
-the time of tidygensel on these data from 4.6 to 1.2 s for iHS and from 53
-to 7.4 s for XP-EHH. A second round of optimisations followed these
-timings, again leaving the outputs bit-identical. Its main change was to
-discard the edges beyond the decay of EHH (@sec-cap). The others took the
-allele counts at a core from the PBWT, selected the edges of a
-cross-population core and carried their prefix counts in a single pass
-(@sec-xp), counted alleles eight at a time in the PBWT update, decoded both
-haplotypes of a genotype with one table look-up, and set up the iHH12 groups
-at the last offset directly (@sec-ihh12). On the synthetic dataset, these
-changes reduced the processor cycles of the kernel alone (one thread,
-hardware performance counters) by 34% for iHS and nSL, 57% for iHH12, 75%
-for XP-EHH and 67% for XP-nSL. For unphased data, the reductions were 26%
-for iHS, 16% for nSL, 70% for XP-EHH and 69% for XP-nSL. Moving the code into
-the shared library, between the two rounds, did not change its speed. XP statistics are slower than iHS because they use
-all segregating loci (no filter on allele frequency), every locus that segregates in the
-pooled sample is a core, and the sample has twice as many haplotypes. [**TODO:** the timings of the optimised kernel on
-the synthetic data come from the commit messages of the optimisations
-(measured on a development machine), and predate the second round of
-optimisations, whose effect was measured in processor cycles; re-measure
-all wall-clock times in one session, for tidygensel and gensel, including
-selscan's iHH12.]{.todo}
-
 ```{r}
-#| label: tbl-prelim
-#| tbl-colwidths: [12, 34, 14, 14, 13, 13]
-#| tbl-cap: "PRELIMINARY timings (wall-clock seconds, one thread), measured during development. Example data: the selscan example data of @tbl-validation; selscan times include reading its text input, tidygensel times start from an existing `gen_tibble` and were measured before the latest kernel optimisations. Synthetic data: two populations of 1,000 haplotypes and 100,000 loci (one chromosome), built as mosaics of the haplotypes of the selscan example data in a copying model [@li2003] (switch probability $1 - \\exp(-\\Delta/10^5)$ between loci $\\Delta$ bp apart, allele flips with probability 0.001; `benchmarks/make_data.R`); single-population statistics use one population (500 diploid individuals), and unphased statistics the genotypes of the same individuals. Before optimisation: kernel at commit 2dcad68; optimised: after commits 1af877a to 6050519 (^a^measured before a change to the two-allele PBWT update). The second round of optimisations described in the text (commits 570b423 to 487a460) is not included. TODO: missing values to be measured."
-prelim <- data.frame(
-  Data = c(rep("selscan example", 5), rep("synthetic", 7)),
-  Analysis = c("iHS, 50 haplotypes × 8,324 loci", "iHS, 124 haplotypes × 12,920 loci",
-    "nSL, 50 haplotypes × 8,324 loci", "XP-EHH, 124 + 124 haplotypes × 12,920 loci",
-    "XP-nSL, 124 + 124 haplotypes × 12,920 loci",
-    "iHS, 1,000 haplotypes × 100,000 loci", "nSL, 1,000 × 100,000",
-    "iHH12, 1,000 × 100,000", "unphased iHS, 500 individuals × 100,000",
-    "XP-EHH, 1,000 + 1,000 × 100,000", "XP-nSL, 1,000 + 1,000 × 100,000",
-    "unphased XP-EHH, 500 + 500 individuals × 100,000"),
-  `tidygensel (before optimisation)` = c("0.043", "0.074", "0.04", "0.54", "0.33",
-    "4.6", "3.7", "12.1", "3.0", "53", "29", "25"),
-  `tidygensel (optimised)` = c("TODO", "TODO", "TODO", "TODO", "TODO",
-    "1.2", "1.1", "2.4", "0.9", "7.4", "7.4^a^", "4.5"),
-  `selscan v3.0.1` = c("5.5", "10.8", "1.2", "4.1", "4.1",
-    "159", "176", "TODO", "TODO", "195", "185", "TODO"),
-  `selscan v2.0.0` = c("29", "82", "7.3", "96", "87", rep("", 7)),
-  check.names = FALSE
-)
-knitr::kable(prelim, align = "llrrrr")
+#| label: bench-numbers
+bn <- bench_numbers(bench_cells_all, bench_timings_all)
+# how the time per core grows in the extension experiment (fig-extension)
+bx <- bench_extension_growth()
+bx_of <- function(exp_prefix, tool_id, what = "cost_ratio") {
+  if (is.null(bx)) {
+    return(NA_real_)
+  }
+  bx[[what]][startsWith(bx$experiment, exp_prefix) & bx$tool == tool_id][1]
+}
+bx_fold <- function(x) {
+  fmt <- dplyr::if_else(x < 10, "%.1f", "%.0f")
+  dplyr::if_else(is.na(x), "–", sprintf(fmt, x))
+}
+bx_pct <- function(x) {
+  dplyr::if_else(is.na(x), "–", sprintf("%.0f%%", 100 * (x - 1)))
+}
 ```
 
-[**TODO:** formal benchmark. The planned tables and figures follow, with the
-structure of @rahman2025; all values are to be filled from
-paper/benchmark/.]{.todo}
+We first compare scan times, which leave out reading the input
+(@sec-bench-methods), and then whole runs from the VCF file. In the formal
+benchmark (@tbl-bench-ihs, @tbl-bench-other), the scan of phased iHS on
+chromosome 19 (6,404 haplotypes, `r bn$c19_loci` loci) took
+`r bn$c19_tg1` with one thread and `r bn$c19_tg` with eight in tidygensel,
+against `r bn$c19_ss1` and `r bn$c19_ss` in selscan v3.1.0:
+`r bn$c19_x1` and `r bn$c19_x` times faster. Over the
+`r bn$n_x` analyses of whole chromosomes and of samples of at least
+100,000 haplotypes that both programs ran with eight threads, the scan of
+tidygensel was `r bn$tg_min` to `r bn$tg_max` times faster than that
+of selscan (median `r bn$tg_med`), and that of gensel `r bn$gs_min` to
+`r bn$gs_max` times (median `r bn$gs_med`). The speedups were largest
+on the simulated sweep, where EHH extends over thousands of loci
+(@tbl-bench-ihs): selscan took `r bn$sw_ss` for phased iHS with eight
+threads, tidygensel `r bn$sw_tg`. They were smallest for nSL and the
+cross-population statistics, whose extensions are short (at most 100 loci
+for nSL and XP-nSL by default). Over the `r bn$n_x` analyses, the speedup
+of tidygensel grew with the mean number of loci crossed by an extension in
+each direction, $\bar T$ (@sec-complexity; correlation of their
+logarithms, `r bn$tbar_r`), which ranged from `r bn$tbar_min` loci to
+`r bn$tbar_c19` for phased iHS on chromosome 19 and `r bn$tbar_sw` on the
+simulated sweep. When $\bar T$ was varied through the maximum extension
+(@fig-extension), the time per core of selscan grew
+`r bx_fold(bx_of("A", "selscan v3.1.0"))`-fold as $\bar T$ rose
+`r bx_fold(bx_of("A", "selscan v3.1.0", "t_ratio"))`-fold on the window of
+chromosome 19, against `r bx_fold(bx_of("A", "gensel"))`-fold for gensel
+and `r bx_fold(bx_of("A", "tidygensel"))`-fold for tidygensel, which keep
+more edges and scan longer bitsets as the extension grows
+(@sec-complexity). On the simulated sweep, a
+`r bx_fold(bx_of("B", "tidygensel", "t_ratio"))`-fold rise in $\bar T$
+added `r bx_pct(bx_of("B", "gensel"))` to the time per core of gensel and
+`r bx_pct(bx_of("B", "tidygensel"))` to that of tidygensel. With eight threads, half the scans of
+tidygensel took less than `r bn$tg_scan_med`. On the largest datasets, the
+scan of phased iHS with eight threads took `r bn$c1_tg` in tidygensel on
+chromosome 1 (against `r bn$c1_ss` in selscan) and `r bn$nn_tg` on
+the 1 Gb neutral simulation (against `r bn$nn_ss`). With 500,000
+haplotypes, phased iHS was faster with four threads than with eight, in
+tidygensel (`r bn$p500_tg4` against `r bn$p500_tg`) as in gensel
+(`r bn$p500_gs4` against `r bn$p500_gs`), whereas unphased iHS, on the
+250,000 genotypes, still gained from eight threads (`r bn$u500_tg4` and
+`r bn$u500_tg` in tidygensel). Each chunk of a sweep has its own PBWT, of
+16 bytes per haplotype (@sec-complexity): with 500,000 haplotypes, those of
+eight chunks running at once no longer fit in the 36 MB cache of the
+processor, whereas those of four do, and so do those of the unphased scans,
+on half as many genotypes.
 
-| Dataset | Haplotypes | Sites (MAF $\ge$ 0.05) | Threads | tidygensel (scan / total, mem) | gensel (scan / total, mem) | selscan v2.1.1 (scan / total, mem) | selscan v3.0.1 (scan / total, mem) |
-|:--|--:|--:|--:|--:|--:|--:|--:|
-| 1000 Genomes chr19 | 6,404 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| 1000 Genomes chr10 | 5,008 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| 1000 Genomes chr6 | 6,404 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| 1000 Genomes chr1 | 5,008 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| msprime, sweep | 20,000 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
-| msprime, neutral | 10,000 | TBD | 1 / 16 | TBD | TBD | TBD | TBD |
+Whole runs from the VCF file add the reading of the input. selscan and
+gensel parse the VCF file on every run: with eight threads, selscan read
+that of chromosome 1 in `r bn$c1_ss_read`, and gensel, which decompresses
+and parses it in parallel, in `r bn$c1_gs_read` (`r bn$c1_gs_read1` with
+one thread). tidygensel imports each VCF file into a `gen_tibble` once
+(with eight threads, `r bn$c19_build` for chromosome 19 and `r bn$c1_build`
+for chromosome 1, against `r bn$c1_build1` with one; @tbl-bench-build), and
+every analysis then starts from it. On chromosome 1,
+loading the `gen_tibble` took `r bn$c1_load` per analysis, and the scans of
+the `r bn$c1_n` analyses took `r bn$c1_tg_scans` together with eight
+threads (`r bn$c1_tg_scans1` with one): the import, made once, cost about
+as much as all the scans with eight threads. A whole run of phased iHS on
+chromosome 19, including starting R and loading the `gen_tibble`, took
+`r bn$c19_tg_total` in tidygensel and `r bn$c19_gs_total` in gensel,
+against `r bn$c19_ss_total` for selscan. Over the same `r bn$n_x`
+analyses, a whole run of gensel was `r bn$gsrun_min` to `r bn$gsrun_max`
+times as fast as one of selscan (median `r bn$gsrun_med`). A single
+analysis in tidygensel, import included, was `r bn$once_min` to
+`r bn$once_max` times as fast (median `r bn$once_med`), and each further
+analysis of the same data `r bn$run_min` to `r bn$run_max` times (median
+`r bn$run_med`).
 
-: [PLACEHOLDER] Time (scan / total) and allocated memory for phased iHS across tidygensel, gensel, selscan v2.1.1 and selscan v3.0.1, with the datasets of @rahman2025 (their Table 1, which lists 6,404 and 5,008 haplotypes for the two releases of the 1000 Genomes data used). Import times into tidypopgen and the six-tool small-window comparison (including rehh and hapbin) will be reported alongside. {#tbl-bench-ihs tbl-colwidths="[16,8,10,7,15,15,15,14]"}
+```{r}
+#| label: bench-workflows
+wf <- bench_workflows()
+wf_time <- function(workflow_id, tool_id) {
+  if (is.null(wf)) {
+    return("–")
+  }
+  bench_time(wf$total_s[wf$workflow == workflow_id & wf$tool == tool_id])
+}
+wf_same <- !is.null(wf) && all(
+  tapply(wf$loci, wf$workflow, function(x) length(unique(x)) == 1)
+)
+```
 
-| Analysis | Threads | tidygensel (scan / total, mem) | gensel (scan / total, mem) | selscan v2.1.1 (scan / total, mem) | selscan v3.0.1 (scan / total, mem) |
-|:--|--:|--:|--:|--:|--:|
-| XP-EHH, CEU (198) vs CHB (206), chr1, all sites | 1 / 16 | TBD | TBD | TBD | TBD |
-| XP-nSL, CEU vs CHB, chr1, all sites | 1 / 16 | TBD | TBD | TBD | TBD |
-| nSL, chr1 | 1 / 16 | TBD | TBD | TBD | TBD |
-| iHH12, chr1 | 1 / 16 | TBD | TBD | TBD | TBD |
-| unphased iHS, chr19 | 1 / 16 | TBD | TBD | TBD | TBD |
+Analysing a sample population by population, as is usual, multiplies the
+runs of selscan (@tbl-workflows). From the VCF file of chromosome 19, iHS and nSL in
+each of the 26 populations took `r wf_time("pop_chr19", "selscan3")` with
+selscan, of which most went into writing one VCF file per population, against
+`r wf_time("pop_chr19", "gensel")` with gensel and
+`r wf_time("pop_chr19", "tidygensel")` with tidygensel, import included.
+XP-EHH between the ten pairs of continental groups took
+`r wf_time("xp_chr19", "selscan3")` with selscan, against
+`r wf_time("xp_chr19", "gensel")` with gensel and
+`r wf_time("xp_chr19", "tidygensel")` with tidygensel, which keeps the data
+in memory across the pairs.
+`r if (wf_same) "The three programs scored the same loci in both workflows." else "The programs did not score the same loci in both workflows."`
 
-: [PLACEHOLDER] Time and allocated memory for the other statistics across tidygensel, gensel, selscan v2.1.1 and selscan v3.0.1. {#tbl-bench-other tbl-colwidths="[28,8,16,16,16,16]"}
+On the small windows, the whole runs of rehh and hapbin took
+`r bn$small_min` to `r bn$small_max` times as long as those of tidygensel
+from an existing `gen_tibble`, with one thread (@tbl-bench-small). On the real
+chromosomes, tidygensel and gensel used more memory than selscan for
+single-population statistics (up to `r bn$mem_tg` GB for tidygensel and
+`r bn$mem_gs` GB for gensel,
+against `r bn$mem_ss` GB on chromosome 1), and less for the
+cross-population statistics. On the neutral simulation, whose 10,000
+haplotypes carry more than twice as many common variants as chromosome 1,
+tidygensel used the least (`r bn$nn_mem_tg` GB, against `r bn$nn_mem_ss`
+GB for selscan and `r bn$nn_mem_gs` GB for gensel).
+
+The kernel reached this speed in three rounds of optimisation, each of which
+left the outputs bit-identical. The first made a single stack pass for the
+two bounds of each edge (@sec-curves), accumulated the events of a curve in
+a bitset instead of sorting them at each core, made a single stack pass for
+the three curves of a cross-population core (@sec-xp), and changed the PBWT
+update. On a synthetic dataset of two populations of 1,000 haplotypes and
+100,000 loci, built as mosaics of the haplotypes of selscan's example data
+in a copying model [@li2003] (`benchmarks/make_data.R`), it reduced the
+time of tidygensel with one thread from 4.6 to 1.2 s for iHS and from 53 to
+7.4 s for XP-EHH (measured during development). The second round discarded
+the edges beyond the decay of EHH (@sec-cap); it also took the allele counts
+at a core from the PBWT, selected the edges of a cross-population core and
+carried their prefix counts in a single pass (@sec-xp), counted alleles
+eight at a time in the PBWT update, decoded both haplotypes of a genotype
+with one table look-up, and set up the iHH12
+groups at the last offset directly (@sec-ihh12). On the same data, it
+reduced the processor cycles of the kernel (one thread, hardware
+performance counters) by 34% for iHS and nSL, 57% for iHH12, 75% for
+XP-EHH and 67% for XP-nSL, and for unphased data by 26% for iHS, 16% for
+nSL, 70% for XP-EHH and 69% for XP-nSL. A last round, before the benchmark,
+built the curves without branches, selected the edges four at a time with
+SIMD instructions, started the chunks of a sweep at once from their own
+PBWTs, skipped the PBWT update at monomorphic loci and, for very large
+samples, packed the alleles into bits (@sec-implementation), again with
+identical outputs.
+
+
+```{r}
+#| label: tbl-bench-ihs
+#| tbl-cap: "Time and allocated memory for phased iHS, with the datasets of @rahman2025: scan time / total time, peak allocated memory. Scan time leaves out reading the input: selscan's and gensel's parsing of the VCF file, and tidygensel's loading of the `gen_tibble`, whose one-off import is in @tbl-bench-build. $\\bar T$: mean number of loci crossed by the extension of a core in each direction (@sec-complexity). Not run: selscan with one thread on the large datasets (see text)."
+bench_table(bench_cells_all, data.frame(
+  label = c("chr19", "chr10", "chr6", "chr1", "msprime, sweep",
+    "msprime, neutral"),
+  dataset = c("chr19", "chr10", "chr6", "chr1", "sim_sweep", "sim_neutral"),
+  stat = "ihs", phasing = "phased"
+)) |>
+  knitr::kable(align = "lrrlll")
+```
+
+```{r}
+#| label: tbl-bench-other
+#| tbl-cap: "Time and allocated memory for the other statistics (as in @tbl-bench-ihs). XP statistics: CEU (198 haplotypes) against CHB (206) on chromosome 1, at all segregating sites."
+bench_table(bench_cells_all, data.frame(
+  label = c("XP-EHH, chr1", "XP-nSL, chr1", "nSL, chr1", "iHH12, chr1",
+    "unphased iHS, chr19", "unphased nSL, chr19"),
+  dataset = c("xp_chr1", "xp_chr1", "chr1", "chr1", "chr19", "chr19"),
+  stat = c("xpehh", "xpnsl", "nsl", "ihh12", "ihs", "nsl"),
+  phasing = c("phased", "phased", "phased", "phased", "unphased",
+    "unphased")
+)) |>
+  knitr::kable(align = "lrrlll")
+```
+
+```{r}
+#| label: tbl-bench-small
+#| tbl-cap: "Total time of the five programs on the small windows (phased iHS on 5 Mb of chromosome 19 with all 3,202 individuals; phased XP-EHH on 50 Mb of chromosome 1, CEU against CHB), with 1 and 8 threads. The total time includes reading the input, except for tidygensel, which starts from an existing `gen_tibble` (its one-off import is in @tbl-bench-build)."
+small <- bench_cells_all
+if (!is.null(small)) {
+  small <- small |>
+    dplyr::filter(
+      (dataset == "chr19_small" & stat == "ihs") |
+        (dataset == "xp_chr1_small" & stat == "xpehh"),
+      phasing == "phased",
+      tool %in% c("tidygensel", "gensel", "selscan3", "rehh", "hapbin")
+    ) |>
+    dplyr::mutate(
+      Program = dplyr::recode(tool,
+        selscan3 = "selscan v3.1.0", rehh = paste("rehh", version),
+        hapbin = paste("hapbin", version)
+      ),
+      Analysis = dplyr::if_else(dataset == "chr19_small",
+        "iHS, chr19 window", "XP-EHH, chr1 window"
+      ),
+      time = bench_time(total_s)
+    ) |>
+    dplyr::select(Analysis, Program, threads, time) |>
+    tidyr::pivot_wider(names_from = threads, values_from = time,
+      names_prefix = "threads: ") |>
+    dplyr::arrange(Analysis, Program)
+  knitr::kable(small)
+}
+```
+
+```{r}
+#| label: tbl-bench-build
+#| tbl-cap: "Import of the VCF files into tidypopgen (`gen_tibble`), once per dataset, with 1 and 8 threads: time, and peak allocated memory with 8 threads."
+imports <- bench_imports(bench_timings_all)
+if (nrow(imports)) {
+  imports |>
+    dplyr::mutate(time = bench_time(time_s)) |>
+    tidyr::pivot_wider(
+      id_cols = dataset, names_from = threads, values_from = time,
+      names_prefix = "threads: "
+    ) |>
+    dplyr::left_join(
+      imports |>
+        dplyr::filter(threads == max(threads)) |>
+        dplyr::transmute(dataset, `Memory (GB)` = sprintf("%.2f", memory_gb)),
+      by = "dataset"
+    ) |>
+    dplyr::rename(Dataset = dataset) |>
+    knitr::kable()
+}
+```
+
+```{r}
+#| label: tbl-workflows
+#| tbl-cap: "Two analyses of a whole sample from the VCF file of chromosome 19 (all 3,202 individuals), with 8 threads: iHS and nSL in each of the 26 populations, and XP-EHH between each pair of the five continental groups. Runs: the scans run (selscan: one per population or pair and statistic, each followed by `selscan norm`). Preparation: selscan's VCF file per population or group (`bcftools +split`, one thread), and tidygensel's import of the VCF file into a `gen_tibble`. Analyses: all the runs, with the standardisation of the scores. Speed-up: the total time of selscan divided by that of the program. Memory: the peak resident memory of the largest step. Fastest of two repeats."
+bench_workflow_table(bench_workflows()) |>
+  knitr::kable(align = "llrrrrrr")
+```
 
 ```{r}
 #| label: fig-scaling
-#| fig-cap: "[PLACEHOLDER] Scaling of run time (A) and peak allocated memory (B) with the number of haplotypes (msprime neutral simulations, 10,000 to 500,000 haplotypes, about 12,000 loci after filtering on allele frequency), for tidygensel, gensel, selscan v2.1.1 and selscan v3.0.1 with 1 and 16 threads, as in Fig. 3 of @rahman2025."
+#| fig-cap: "Scaling of total time (A) and peak allocated memory (B) with the number of haplotypes (msprime simulations, 10,000 to 500,000 haplotypes, about 12,000 loci after filtering on allele frequency; phased iHS), for tidygensel and gensel with 1 and 8 threads and selscan v3.1.0 with 8, as in Fig. 3 of @rahman2025. The total time of selscan and gensel includes parsing the VCF file; that of tidygensel starts from an existing `gen_tibble` (its one-off import is in @tbl-bench-build). Memory is sampled every 0.2 s; for gensel's runs shorter than that (8 threads, 10,000 haplotypes), it is the peak resident memory."
 #| fig-width: 6.5
 #| fig-height: 2.6
-placeholder_fig("Figure: scaling with sample size",
-  c("Time and allocated memory vs number of haplotypes (log scale),",
-    "tidygensel, gensel, selscan v2.1.1 and v3.0.1, 1 and 16 threads.",
-    "Source: paper/benchmark/ (to be generated)."))
+fig_bench_scaling(bench_cells_all, bench_sites)
 ```
 
 ```{r}
 #| label: fig-extension
-#| fig-cap: "[PLACEHOLDER] Run time per core as a function of the mean number of loci crossed by the extension ($\\bar T$), varied through the maximum extension (or marker density) on one dataset. The cost of extension-based scans is expected to grow linearly with $\\bar T$, and that of tidygensel to stay nearly constant (@sec-complexity)."
+#| fig-cap: "Scan time per scored core (one thread) against the mean number of loci crossed by the extension ($\\bar T$), varied through the maximum extension: (A) phased nSL on 5 Mb of chromosome 19, maximum extension 10 to 1,000 loci; (B) phased iHS on the simulated sweep, 50 kb to 5 Mb (tidygensel and gensel only; selscan takes hours per point there at one thread). The time per core of selscan grows about in proportion to $\\bar T$, those of gensel and tidygensel far more slowly (@sec-res-perf)."
 #| fig-width: 6.5
 #| fig-height: 2.6
-placeholder_fig("Figure: cost vs extent of EHH",
-  c("Time per core vs mean extension (loci), tidygensel vs selscan v3.0.1.",
-    "This experiment tests the central claim of the paper.",
-    "Source: paper/benchmark/ (to be designed and generated)."))
+fig_bench_extension()
 ```
 
 # Discussion
@@ -1222,13 +1497,17 @@ haplotypes that carry the derived allele [@rahman2025], whereas a PBWT update
 always touches all $M$ haplotypes. Cross-population scans, which keep rare
 variants, could therefore gain less than single-population scans, by a
 factor of the order of the mean derived allele frequency of the loci
-crossed. The smaller speedups we first observed for XP statistics
-(@tbl-prelim) were, however, measured before the second round of
-optimisations. Mainly by discarding the edges beyond the decay of EHH, that
-round reduced the kernel's processor cycles four-fold for XP-EHH, against
-a third for iHS (@sec-res-perf). Most of the cost of XP cores therefore lay
-in processing edges that did not change EHH, not in the PBWT update.
-[**TODO:** check this explanation against the formal benchmark.]{.todo}
+crossed. In the benchmark, the speedups of gensel's scans, which hold the
+genotypes in memory and so measure the kernel, were indeed smaller for the
+cross-population statistics than for the single-population ones at a
+similar $\bar T$: with eight threads, `r bn$xp_gs_x` times for phased XP-EHH
+on chromosome 1 ($\bar T$ = `r bn$tbar_xp`), against `r bn$c1_gs_x` times
+for phased iHS on the same chromosome ($\bar T$ = `r bn$tbar_c1`). Before
+that, the second round of optimisations had reduced the kernel's processor
+cycles four-fold for XP-EHH, against a third for iHS (@sec-res-perf),
+mainly by discarding the edges beyond the decay of EHH: most of the cost of
+XP cores lay in processing edges that did not change EHH, not in the PBWT
+update.
 Because the cost of a scan is predictable, close to $O(ML)$ whatever the
 haplotype structure of the data, the PBWT also suits the repeated
 computation of statistics on simulated data for machine-learning
@@ -1250,9 +1529,11 @@ Memory per sweep is linear in the number of haplotypes and loci, but each
 thread holds its own PBWT. tidygensel needs the genotypes in a tidypopgen
 file-backed matrix (one byte per diploid genotype), and gensel holds those
 of one chromosome in memory. With several threads and a single task (one
-population on one chromosome), the pass that computes the starting states
-of the chunks of a sweep is serial, and decodes and updates most loci a
-second time, which limits the speed-up. A sweep visits every locus used to
+population on one chromosome), each chunk of a sweep first advances its
+own PBWT over the loci within the maximum extension of its first core,
+which adds work, and with very large samples the PBWTs of the chunks that
+run at once outgrow the processor's cache: with 500,000 haplotypes, phased
+iHS was faster with four threads than with eight (@sec-res-perf). A sweep visits every locus used to
 build haplotypes, so the EHH of a few focal loci is better computed with
 `ehh_decay()`, which extends from each of them directly. Finally, for iHH12,
 reading the second largest group from the bitset of group sizes can cost up
@@ -1318,8 +1599,12 @@ tidygensel as a git submodule, pinned to the commit whose code it compiles.
 [**TODO:** archive the versions used in the paper (e.g. Zenodo) and give
 their DOIs; pin gensel's submodule to the archived tidygensel release.]{.todo}
 The scripts of the benchmark are in the `paper/benchmark`
-directory of the repository, and this manuscript, including the code that
-draws @fig-schematic, in `paper/`. The selscan example data are distributed
+directory of the repository, with the runner of the final timings in
+`dev_notes/benchmark/run_retime.sh`; the summary files of the runs
+(timings, memory, and the comparisons of the outputs), from which the
+tables and figures of this paper are drawn, are in `dev_notes/benchmark/`.
+This manuscript, including the code that draws @fig-schematic, is in
+`paper/`. The selscan example data are distributed
 with selscan (<https://github.com/szpiech/selscan>, GPL-3); the scripts that
 prepare them and the selscan outputs used for validation are in
 `data-raw/selscan/` and `tests/testthat/` of the repository. The tests that

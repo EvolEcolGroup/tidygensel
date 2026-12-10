@@ -25,11 +25,21 @@
 #' @param backingfile path of the .bk/.rds backing files to create.
 #' @param quiet logical, passed on to the importer.
 #' @param ... further arguments for the importer (`chunk_size`, ...).
+#' @param names_as_int logical: store the names of the loci as integers
+#'   (their index in the VCF), as the vignette recommends for whole
+#'   chromosomes. The default is the environment variable `NAMES_AS_INT`
+#'   ("0" for character names), else `TRUE`: the re-time of tidygensel 0.1.1
+#'   (retime4, December 2026) reads the VCFs with integer names; the runs
+#'   before it (December run, retime2, retime2s, retime3) with character
+#'   names (`NAMES_AS_INT=0` reproduces them).
 #' @return a phased `gen_tibble`.
-read_phased_vcf <- function(vcf, backingfile, quiet = FALSE, ...) {
+read_phased_vcf <- function(vcf, backingfile, quiet = FALSE,
+                            names_as_int = !identical(
+                              Sys.getenv("NAMES_AS_INT"), "0"
+                            ), ...) {
   x <- tidypopgen::gen_tibble(vcf,
     backingfile = backingfile, parser = "cpp", phased = TRUE,
-    quiet = quiet, ...
+    names_as_int = names_as_int, quiet = quiet, ...
   )
   # the statistics read the raw bytes, so a gen_tibble that came back
   # unphased would be scored as unphased data without saying so
@@ -55,8 +65,17 @@ read_phased_vcf <- function(vcf, backingfile, quiet = FALSE, ...) {
 # `genetic_dist` column of the loci table, so that selscan and tidygensel
 # integrate over exactly the same distances.
 build_phased_gt <- function(vcf, backingfile, map_file = NULL,
-                            populations = NULL, quiet = FALSE) {
-  x <- read_phased_vcf(vcf, backingfile = backingfile, quiet = quiet)
+                            populations = NULL, quiet = FALSE,
+                            n_cores = NULL) {
+  # n_cores: the cores of tidypopgen's VCF reader (NULL: its default,
+  # tidypopgen_cores()); timed imports pass the cores they are pinned to
+  x <- if (is.null(n_cores)) {
+    read_phased_vcf(vcf, backingfile = backingfile, quiet = quiet)
+  } else {
+    read_phased_vcf(vcf,
+      backingfile = backingfile, quiet = quiet, n_cores = n_cores
+    )
+  }
   x <- add_genetic_map(x, map_file)
   x <- add_populations(x, populations)
   x
