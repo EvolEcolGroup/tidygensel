@@ -421,8 +421,15 @@ SEXP ehh_rep_times_cpp(SEXP x, int times, int n_cores) {
     }
   } else if (n > 0) {
     const size_t size = type == REALSXP ? sizeof(double) : sizeof(int);
-    const char* src = static_cast<const char*>(DATAPTR_RO(x));
-    char* dst = static_cast<char*>(DATAPTR(out));
+    // (typed accessors: R 4.6 no longer declares DATAPTR())
+    const void* src_p = type == REALSXP ? static_cast<const void*>(REAL(x))
+      : type == INTSXP ? static_cast<const void*>(INTEGER(x))
+      : static_cast<const void*>(LOGICAL(x));
+    void* dst_p = type == REALSXP ? static_cast<void*>(REAL(out))
+      : type == INTSXP ? static_cast<void*>(INTEGER(out))
+      : static_cast<void*>(LOGICAL(out));
+    const char* src = static_cast<const char*>(src_p);
+    char* dst = static_cast<char*>(dst_p);
     if (n_cores < 1) n_cores = 1;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(n_cores) if (n_cores > 1 && times > 1)
