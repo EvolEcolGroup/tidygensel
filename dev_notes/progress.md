@@ -9,7 +9,7 @@ Newest entry first. Never rewrite old entries.
 - **manica01** (after retime4, other sessions held): chr1 ihs at 8 threads 5.22 to 4.52 s (read 3.44 to 2.74); chr19 1.93 to 1.70 s; 1 thread 2-3%. Details: `speed_2026-12.md`, raw data `speed_2026-12/reader_serial/`.
 - **Dropped:** transparent huge pages, parallel copies of small batches, a larger stdio buffer.
 - **Discussed, not decided:** pipelining the reader (decompress the next chunk while this one is decoded): prototype first; the fused-region design is the less fragile one.
-- Notes on `notes/gensel-reader`, rebased onto #30 (`merge/main-into-dev`) at tidygensel-32's request, as a PR into `dev`.
+- Notes on `notes/gensel-reader-dev`, rebased onto #30 (`merge/main-into-dev`) at tidygensel-32's request, as a PR into `dev` (Andrea agreed); the first push, `notes/gensel-reader`, is superseded.
 
 ## 2026-12-10 (laptopX1): `main` merged into `dev`
 

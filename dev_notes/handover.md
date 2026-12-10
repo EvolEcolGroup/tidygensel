@@ -16,7 +16,7 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 | `merge/main-into-dev` | `main` (0.1.1's numbers, #27; the benchmark article, #28; the README, #29; Jiaxu's paper edits) merged into `dev`, version 0.1.1.9003 | `dev` | yes | no |
 | `perf/group-results` | #21 (speed session): grouped results built in C++ (new speed-ups); stays on `dev` (Andrea), version to redo as 0.1.1.9001 | `dev` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
-| `notes/gensel-reader` | these notes: gensel#9's results in `speed_2026-12.md` (docs only, no version bump); PR into `dev`, on top of #30 | `merge/main-into-dev` | yes | no |
+| `notes/gensel-reader-dev` | these notes: gensel#9's results in `speed_2026-12.md` (docs only, no version bump); PR into `dev`, on top of #30 | `merge/main-into-dev` | yes | no |
 | gensel `perf/reader-serial` | gensel#9: the reader's serial steps (pages prepared ahead, parallel map, mmap); 0.1.0.9001; timed on manica01 | gensel `dev` | yes | no |
 
 Merged on 2026-12-10 (branches still on origin, to delete: task 5):
@@ -90,6 +90,7 @@ The next steps of `summary.md`, in the same order and with the same labels.
   `paper_review` (`git worktree remove`), and `paper_render`, `vig`,
   `bench_test`, `wf_test*`, `exttest`, `lib*`, `chk`, `src_main`, logs;
   the agent worktrees under `.claude/worktrees/` of the main checkout.
+- `notes/gensel-reader` on origin: the notes before their rebase onto #30 (superseded by `notes/gensel-reader-dev`).
 - gensel#9's work: laptopX1gen14 `~/project_temp/claude/gensel/` (worktrees `wt_reader`, `wt_bench`, `wt_dev`; binaries; synthetic data) and the worktree `~/git/tidygensel_notes`; manica01 `~/git/gensel_reader` (18 MB) and `~/project_temp/claude/gensel/reader_2026-12-10` (3 MB): delete once #9 is merged.
 - Keep on manica01 (Andrea, 2026-12-10: the benchmark will be updated at
   some point): `~/project_temp/claude/tidygensel/bench` (236 GB: the
