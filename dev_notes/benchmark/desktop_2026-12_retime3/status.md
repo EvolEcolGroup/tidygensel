@@ -44,3 +44,8 @@
 - Wed 09 Dec 23:35: done hapbin1 (2 min, free 549G)
 - Wed 09 Dec 23:36: start rehh1 (load 0.44 0.82 0.98, free 549G)
 - Thu 10 Dec 00:02: done rehh1 (25 min, free 549G)
+- Thu 10 Dec 00:02: pushed the single-threaded re-timing: bench-workflows@1163af1
+- Thu 10 Dec 00:03: start ext_build_ss (load 0.39 0.90 1.02, free 549G)
+- Thu 10 Dec 00:03: done ext_build_ss (0 min, free 549G)
+- Thu 10 Dec 00:03: start ext_selscan (load 0.44 0.90 1.02, free 549G)
+- Thu 10 Dec 00:13: done ext_selscan (10 min, free 549G)
