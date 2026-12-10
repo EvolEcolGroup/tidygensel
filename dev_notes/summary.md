@@ -16,7 +16,7 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 **Next steps**
 - [ ] **P1** [review] Merge PR #30 (`main` into `dev`: 0.1.1's numbers (#27), the benchmark article (#28), the README (#29), Jiaxu's paper edits; version 0.1.1.9003) into `dev`.
 - [ ] **P2** [review] #21 (grouped results in C++) and the speed session's next PRs stay on `dev` (0.1.1.9001 and up); not re-timed.
-- [ ] **P2** [review] Merge gensel#9 (the reader's serial steps; chr1 ihs at 8 threads 5.22 to 4.52 s, outputs identical) into gensel's `dev`; then [decide] whether to prototype a pipelined reader (`speed_2026-12.md`).
+- [ ] **P2** [review] Merge gensel#9 (the reader's serial steps; chr1 ihs at 8 threads 5.22 to 4.52 s, outputs identical) into gensel's `dev`; then [decide] the overlapping reader: its prototype gains ~6% at 8 threads (below the 10% bar); a clean version, the full pipeline, or leave it (`speed_2026-12.md`).
 - [ ] **P2** [decide] Paper TODOs: archiving the versions (Zenodo DOIs; pin gensel's submodule to the archived release); and the items of `dev_notes/decisions.md` marked **[needs you]**.
 - [ ] **P3** [cleanup] Delete the merged branches (`notes/gensel-reader` and `notes/gensel-reader-dev` once merged, `bench/retime4`, `docs/benchmark-article`, `bench-map-rerun`, `bench-workflows`, `paper/benchmark-results`, `readme-speed`, `article-benchmark`, `release/0.1.0`, `release/0.1.1`, `fix/ehh-decay-int-names`, `paper/affiliation`), and the laptop worktrees. Keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and its checkouts): the benchmark will be updated at some point (Andrea).
 

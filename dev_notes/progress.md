@@ -2,6 +2,13 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1gen14, manica01): a prototype of the overlapping reader
+
+- **Andrea:** how fragile would overlapping decompression and decoding be; then: prototype it (and will install clang for ThreadSanitizer).
+- **Prototype** (gensel `proto/reader-pipeline`, local; patches in `speed_2026-12/reader_pipeline/patches/`): in the decoding region, the threads go on to decompress the next chunk while the main thread commits the batch; then the matrix's pages made ready before the region. Outputs identical; new tests over many chunks and for errors deep in the file.
+- **manica01:** chr1 at 8 threads 4.54 to 4.26 s (~6%), chr19 1.71 to 1.62 s; 2-3% at 4 threads, nothing at 2. Below the 10% bar: the region is limited by decoding and decompressing themselves.
+- **Open (Andrea):** a clean version, the full pipeline, or leave it; `speed_2026-12.md`.
+
 ## 2026-12-10 (laptopX1gen14, manica01): gensel's reader, its serial steps (gensel#9)
 
 - **Asked by Andrea:** any speed lead left in tidygensel or gensel? gensel's reader: at 8 threads it read chr1 as if 2 of its 3.4 s ran on one thread. tidygensel's gap to gensel is its allele-count pass and R's garbage collections (the locus names, not the alleles: tidypopgen stores alleles as character from both bed and VCF).

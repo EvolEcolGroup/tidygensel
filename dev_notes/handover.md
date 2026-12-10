@@ -64,11 +64,11 @@ The next steps of `summary.md`, in the same order and with the same labels.
   0.1.1.9003 after PR #30: it needs `dev` merged in and the next
   version. Not re-timed: the paper's numbers are those of 0.1.1.
 
-### 3. **P2** [review] gensel#9 into gensel's `dev`, then [decide] pipelining the reader
+### 3. **P2** [review] gensel#9 into gensel's `dev`, then [decide] the overlapping reader
 
 - gensel#9 (`perf/reader-serial`, 0.1.0.9001): chr1 ihs at 8 threads 5.22 to 4.52 s on manica01, outputs identical; numbers and design in `speed_2026-12.md` ("gensel reader: the serial steps"). gensel#8 (`perf/parallel-outputs`, the speed session) also targets `dev` without conflict: the second to merge takes 0.1.0.9002.
-- Then, if Andrea agrees: a throwaway prototype of the pipelined reader (single-file BGZF only), timed on the laptop and manica01; the clean version (fused regions, see `speed_2026-12.md`) only if it gains 10% of a whole run at 8 threads. Needs clang and libomp-dev for ThreadSanitizer (`sudo apt install clang libomp-dev`, Andrea).
-- **Done when:** #9 merged; pipelining decided.
+- The prototype of the overlapping reader is done (gensel `proto/reader-pipeline`, local in `~/project_temp/claude/gensel/wt_proto`; patches in `speed_2026-12/reader_pipeline/patches/`): ~6% of a chr1 run at 8 threads, 2-3% at 4, outputs identical. Andrea decides: a clean version (needs `--vcf-ref` and plain/gzip input kept on the current path, and a ThreadSanitizer run with clang and libomp-dev), the full pipeline (up to ~0.5 s more, more fragile), or leave it. Claude's view: leave it, or fold it into the fusion of decompression and decoding (backlog), which cuts the work itself.
+- **Done when:** #9 merged; the overlap decided.
 
 ### 4. **P2** [decide] Paper TODOs and open decisions
 
@@ -91,7 +91,7 @@ The next steps of `summary.md`, in the same order and with the same labels.
   `bench_test`, `wf_test*`, `exttest`, `lib*`, `chk`, `src_main`, logs;
   the agent worktrees under `.claude/worktrees/` of the main checkout.
 - `notes/gensel-reader` on origin: the notes before their rebase onto #30 (superseded by `notes/gensel-reader-dev`).
-- gensel#9's work: laptopX1gen14 `~/project_temp/claude/gensel/` (worktrees `wt_reader`, `wt_bench`, `wt_dev`; binaries; synthetic data) and the worktree `~/git/tidygensel_notes`; manica01 `~/git/gensel_reader` (18 MB) and `~/project_temp/claude/gensel/reader_2026-12-10` (3 MB): delete once #9 is merged.
+- gensel#9's work: laptopX1gen14 `~/project_temp/claude/gensel/` (worktrees `wt_reader`, `wt_bench`, `wt_dev`, `wt_proto`; binaries; synthetic data) and the worktree `~/git/tidygensel_notes`; manica01 `~/git/gensel_reader` (18 MB) and `~/project_temp/claude/gensel/{reader,proto,proto2}_2026-12-10` (a few MB): delete once #9 is merged and the overlap decided.
 - Keep on manica01 (Andrea, 2026-12-10: the benchmark will be updated at
   some point): `~/project_temp/claude/tidygensel/bench` (236 GB: the
   inputs, `results*`, `gt_*`) and the checkouts `~/git/tidygensel_retime`
