@@ -44,8 +44,19 @@ compare_tool <- function(tool, pattern, same) {
   data.frame(tool = tool, output = new, verdict = verdict)
 }
 
+# With integer locus names (retime4: names_as_int = TRUE) the `name` column
+# holds the index of each locus in the VCF instead of its ID, so it is left
+# out of the comparison; every other column (chromosome and position
+# included, which identify the loci) must be identical.
 same_rds <- function(a, b) {
-  identical(as.data.frame(readRDS(a)), as.data.frame(readRDS(b)))
+  old <- as.data.frame(readRDS(a))
+  new <- as.data.frame(readRDS(b))
+  if ("name" %in% names(new) && is.integer(new$name) &&
+        is.character(old$name)) {
+    old$name <- NULL
+    new$name <- NULL
+  }
+  identical(old, new)
 }
 same_bytes <- function(a, b) {
   identical(unname(tools::md5sum(a)), unname(tools::md5sum(b)))
