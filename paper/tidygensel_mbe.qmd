@@ -136,8 +136,10 @@ Notes for the authors
   unchanged since c67cd4e), and the statements about gensel against gensel
   commit ae07eae (same kernel and results layer). The paragraphs Kernel and
   Parallelism of the Implementation, and the memory of the chunks, were
-  updated to commit 75184b5 (the version benchmarked; speed PRs #12, #16
-  and #17) on 9 December 2026.
+  updated to commit 75184b5 (speed PRs #12, #16 and #17) on 9 December
+  2026. tidygensel was benchmarked at its release 0.1.1 (main af15dc2, 10
+  December 2026; its kernel and scans are those of 75184b5), with
+  integer locus names (retime4).
 - The comparisons with selscan are with v2.0.0, v3.0.1 and v3.1.0 (13
   November 2026), on selscan's example data, made on 7 December 2026 with
   tidygensel at commit 236a0bf of branch selscan-3.1 (not yet merged), which
@@ -991,13 +993,15 @@ otherwise idle desktop computer (Intel Core i9-13900, 8 performance and 16
 efficiency cores, 125 GB of memory, Ubuntu 24.04, GCC 13.3, R 4.5.2), with
 single-threaded runs pinned to one performance core and 8-thread runs to the
 eight performance cores; we did not use the efficiency cores, on which run
-times varied from run to run. The import of each VCF file into tidypopgen is
-timed in the same way, with 1 and 8 threads. tidygensel (0.0.0.9005)
-and tidypopgen (1.1.0.9026) were installed with R's default optimisation
+times varied from run to run. tidygensel reads each VCF file into a
+`gen_tibble` with tidypopgen, storing the names of the loci as integers
+(`names_as_int = TRUE`, as recommended for whole chromosomes), and this
+import is timed in the same way, with 1 and 8 threads. tidygensel (0.1.1)
+and tidypopgen (1.1.0.9027) were installed with R's default optimisation
 (`-O2`), gensel (0.1.0) was built in CMake's release mode (`-O2`), and
 selscan, rehh and hapbin are their release versions. All the runs were made
-in one series on 9 and 10 December 2026, after the last optimisations of
-the kernel.
+on 9 and 10 December 2026, after the last optimisations of the kernel,
+which tidygensel 0.1.1 and gensel 0.1.0 share.
 
 # Results
 

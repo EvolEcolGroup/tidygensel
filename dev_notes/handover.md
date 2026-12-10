@@ -78,7 +78,10 @@ The next steps of `summary.md`, in the same order and with the same labels.
 
 ## Desktop queue
 
-- Nothing running (retime3 finished on 2026-12-10 at 00:18; manica01 is free).
+- **retime4 running** (started 2026-12-10 03:55, timing from about 04:05, expected to end about 07:00): tmux session `retime4` on manica01, status in `~/project_temp/claude/tidygensel/bench/status_retime4.md`, log `~/project_temp/claude/tidygensel/retime4.out`. Branch `bench/retime4` (checkout `~/git/tidygensel_retime`); it pushes its results to `dev_notes/benchmark/desktop_2026-12_retime4/` and posts its status on claude_jobs#6. Command:
+  `TAG=retime4 HEADLINE="chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral chr19_small xp_chr1_small scale_10k scale_50k" RUN_GENSEL=0 TG_BUILD_PINNED=1 RUN_SELSCAN=0 RUN_WORKFLOWS=0 RUN_WF_TIDYGENSEL=1 RUN_EXTENSION=1 EXT_TOOLS=tidygensel TG_REF=af15dc2833cf5114a927a191cb079a48b2bbd4f5 GENSEL_REF=9f0ca14c52498411611e393be3b9e46a296df4a1 TP_REF=cc7285539b04ec1635b808beaf750b19516c5c7e bash ~/git/tidygensel_retime/dev_notes/benchmark/run_retime.sh`
+  (tidypopgen `cc72855`, dev with #283's faster VCF reader; it needs the CRAN package libdeflate, installed on manica01 on 10 December). The other sessions were asked to hold heavy jobs: tell them when it ends.
+- Then: `paper/benchmark` reads retime4 already (`bench/retime4`); copy the results into `vignettes/articles/benchmark_results/retime4/` (timings.tsv, machine_info.txt, identical.tsv, extension_timings.tsv, workflows.csv), update the README from `readme_numbers.R` (the session's scratchpad; it prints the README's tables from `paper/R/bench_results.R`), re-render, PR into `main`, then merge `main` into `dev`.
 
 ## Backlog
 
