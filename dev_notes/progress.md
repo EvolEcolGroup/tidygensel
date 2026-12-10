@@ -2,6 +2,13 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-10 (laptopX1gen14): new example data with a sweep; `ehh_decay()` returns `chromosome` (#26)
+
+- **Asked (Andrea):** a better dataset for the vignettes, under 5 MB, simulated if needed (the iHS plot was empty: all `ihs_std` NA on selscan's 2,000 loci); `ehh_decay()` should return `chromosome` so that `gt_lookup_loci()` takes it without a warning.
+- **Done:** #26 (`vignette/example-data`, version 0.1.1.9002). msprime 1.3.3: two populations of 50 individuals, split 2,000 generations ago (Ne 10,000), 4 Mb, r 1e-8, mu 1.25e-8, sweep in `pop1` at 2 Mb; 14,922 loci, 225 KB. Each population is simulated alone back to the split (msprime's sweeps need a single population), then together via `initial_state`.
+- **Choice:** 8 settings tried (end frequency 0.6/0.7/0.8/0.9 x s 0.05/0.1, same seed); 0.8 and 0.05 gave the clearest iHS, nSL and XP-EHH peaks and a neutral-looking `pop2` (0.9 had a noisy iHS peak left of the site). Scripts and outputs deleted; rerun with `data-raw/example_data.py` (reproduces byte for byte on laptop and manica01).
+- **Vignettes:** default 100 frequency bins; a 500 kb subset shows when to reduce `n_bins`; windows with `n_quantiles = 1` (40 windows per population); the text notes the top windows of neutral `pop2`.
+
 ## 2026-12-10 (laptopX1): #20 and #23 merged; release 0.1.1; re-time decided
 
 - **Decision (Andrea):** merge #20 and #23 into `dev`, release `dev` to `main` as 0.1.1, then re-time tidygensel 0.1.1 with integer locus names and update the numbers on `main` (this replaces the decision not to re-time); #21 stays on `dev` with the new speed-ups.
