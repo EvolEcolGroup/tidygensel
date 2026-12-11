@@ -24,7 +24,7 @@ affiliations:
   - id: jinan
     name: Jinan University
     department: The First Affiliated Hospital
-    address: No. 601, West Huangpu Avenue
+    address: West Huangpu Avenue
     city: Guangzhou
     postal-code: 510632
     country: China
@@ -689,7 +689,7 @@ integrated as above.
 ## Implementation {#sec-implementation}
 
 **Shared code.** The method is implemented in C++17 and depends only on the
-standard library and, optionally, on OpenMP (text S1 in Supplementary Material). 
+standard library and, optionally, on OpenMP (S1 in Supplementary Material). 
 The code has two parts. The kernel holds
 everything described above, namely the PBWT sweeps, the EHH curves, the
 integrals with selscan's rules, and the parallelism. The results layer holds
@@ -761,7 +761,7 @@ identical for any number of threads or chunks.
 ## Complexity {#sec-complexity}
 
 A sweep costs $O(M)$ per locus to decode the genotypes
-and update the PBWT (text S2 in Supplementary Material).
+and update the PBWT (S2 in Supplementary Material).
 The update is skipped at monomorphic loci and, from 32,768 phased haplotypes,
 reads alleles packed into one bit each. At a core, finding the offset of the
 maximum extension costs $O(\log L)$, and selecting the edges at or below the
@@ -787,7 +787,7 @@ per genotype.
 
 ## Validation {#sec-validation}
 
-We validated the two programs in four ways (text S3 in Supplementary Material). 
+We validated the two programs in four ways (S3 in Supplementary Material). 
 First, the tests of tidygensel include an
 independent and deliberately simple R implementation of selscan's rules, which
 extends haplotypes from each core one locus at a time. tidygensel agrees with
@@ -860,7 +860,7 @@ and 8-thread runs to the eight performance cores, and the efficiency cores
 were not used. tidygensel (0.1.1) and tidypopgen (1.1.0.9027) were installed
 with R's default optimisation (`-O2`), gensel (0.1.0) was built in CMake's
 release mode (`-O2`), and selscan, rehh and hapbin were their release
-versions. Text S4 in Supplementary Material gives the full
+versions. S4 in Supplementary Material gives the full
 design of the benchmark.
 
 # Results
