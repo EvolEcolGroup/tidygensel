@@ -1,6 +1,6 @@
 # tidygensel: summary
 
-Updated 2026-12-10 (manica01). One section: the package's issue in
+Updated 2026-12-11 (laptopX1gen14). One section: the package's issue in
 dramanica/claude_jobs, with the single list of its tasks. Its first
 paragraph, status and next steps are copied into the issue
 (`scripts/sync_issue.py` of the dev-notes skill).
@@ -16,11 +16,12 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 **Next steps**
 - [ ] **P1** [review] Merge PR #30 (`main` into `dev`: 0.1.1's numbers (#27), the benchmark article (#28), the README (#29), Jiaxu's paper edits; version 0.1.1.9003) into `dev`.
 - [ ] **P2** [review] #21 (grouped results in C++) and the speed session's next PRs stay on `dev` (0.1.1.9001 and up); not re-timed.
-- [ ] **P2** [review] Merge gensel#9 (the reader's serial steps; chr1 ihs at 8 threads 5.22 to 4.52 s, outputs identical) into gensel's `dev`; then [decide] the overlapping reader: its prototype gains ~6% at 8 threads (below the 10% bar); a clean version, the full pipeline, or leave it (`speed_2026-12.md`).
+- [ ] **P2** [review] Merge gensel#9 (the reader's serial steps; chr1 ihs at 8 threads 5.22 to 4.52 s, outputs identical) into gensel's `dev` (`speed_2026-12.md`).
 - [ ] **P2** [decide] Paper TODOs: archiving the versions (Zenodo DOIs; pin gensel's submodule to the archived release); and the items of `dev_notes/decisions.md` marked **[needs you]**.
 - [ ] **P3** [cleanup] Delete the merged branches (`notes/gensel-reader` and `notes/gensel-reader-dev` once merged, `bench/retime4`, `docs/benchmark-article`, `bench-map-rerun`, `bench-workflows`, `paper/benchmark-results`, `readme-speed`, `article-benchmark`, `release/0.1.0`, `release/0.1.1`, `fix/ehh-decay-int-names`, `paper/affiliation`), and the laptop worktrees. Keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and its checkouts): the benchmark will be updated at some point (Andrea).
 
 **Done**
+- The overlapping reader: prototyped (~6% at 8 threads) and left as a recorded experiment (Andrea, 2026-12-11; `speed_2026-12.md`).
 - Merged #29 (README: the phased encoding as a table) into `main`, and #26 (new example data with a sweep; `ehh_decay()` returns `chromosome`; 0.1.1.9002) into `dev`: 2026-12-10.
 - Benchmark article: one set of results (`collect_article_results.R`), the versions named, no run history; Andrea's paper and README edits: #28 merged (`4a7d18e`), 2026-12-10.
 - Merged #27 (retime4's numbers) into `main` (`57baffb`): 2026-12-10.

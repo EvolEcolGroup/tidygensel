@@ -2,6 +2,11 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-11 (laptopX1gen14): the overlapping reader left as an experiment
+
+- **Andrea:** leave it (no clean version, no full pipeline): the prototype's ~6% at 8 threads is below the 10% bar. Recorded in `speed_2026-12.md` (decisions table, the prototype's section; its open question removed).
+- **Cleanup:** the prototype's worktree `wt_proto` and branch `proto/reader-pipeline` deleted (its two commits are in `speed_2026-12/reader_pipeline/patches/`, identical patch ids); manica01's `proto_2026-12-10` and `proto2_2026-12-10` deleted (results identical to `reader_pipeline/run1/` and `run2/`).
+
 ## 2026-12-10 (laptopX1gen14, manica01): a prototype of the overlapping reader
 
 - **Andrea:** how fragile would overlapping decompression and decoding be; then: prototype it (and will install clang for ThreadSanitizer).
