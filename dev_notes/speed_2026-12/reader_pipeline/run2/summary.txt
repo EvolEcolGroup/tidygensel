@@ -1,0 +1,20 @@
+== ab_chr19_t4.tsv
+   name threads n             wall             read scan rss_mb identical
+  proto       4 3 2.90 (2.82-2.91) 1.53 (1.52-1.59) 1.32    676       yes
+ proto2       4 3 2.77 (2.75-2.80) 1.49 (1.49-1.50) 1.28    691       yes
+ serial       4 3 2.83 (2.83-2.85) 1.57 (1.55-1.57) 1.28    669       yes
+== ab_chr19_t8.tsv
+   name threads n             wall             read scan rss_mb identical
+  proto       8 4 1.68 (1.66-1.69) 0.98 (0.98-0.98) 0.70    678       yes
+ proto2       8 4 1.62 (1.62-1.65) 0.94 (0.93-0.94) 0.69    693       yes
+ serial       8 4 1.71 (1.71-1.75) 1.03 (1.01-1.05) 0.69    671       yes
+== ab_chr1_t4.tsv
+   name threads n             wall             read scan rss_mb identical
+  proto       4 3 7.21 (7.20-7.25) 3.90 (3.90-3.93) 3.31   1783       yes
+ proto2       4 3 7.14 (7.11-7.15) 3.82 (3.79-3.83) 3.32   1762       yes
+ serial       4 3 7.35 (7.34-7.37) 4.02 (4.01-4.02) 3.33   1769       yes
+== ab_chr1_t8.tsv
+   name threads n             wall             read scan rss_mb identical
+  proto       8 4 4.33 (4.29-4.40) 2.54 (2.50-2.61) 1.79   1785       yes
+ proto2       8 4 4.26 (4.25-4.47) 2.45 (2.43-2.52) 1.81   1780       yes
+ serial       8 4 4.54 (4.49-4.74) 2.78 (2.73-2.99) 1.75   1771       yes

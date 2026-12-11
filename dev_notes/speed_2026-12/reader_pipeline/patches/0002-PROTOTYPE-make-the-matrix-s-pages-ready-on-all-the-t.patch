@@ -1,0 +1,74 @@
+From a62735c558dd826758667c51de8779cec04277b2 Mon Sep 17 00:00:00 2001
+From: Andrea Manica <am315@cam.ac.uk>
+Date: Thu, 10 Dec 2026 21:10:56 +0000
+Subject: [PATCH 2/2] PROTOTYPE: make the matrix's pages ready on all the
+ threads before the fused region
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01JjYPQT9y9dnYHVLErYnLVA
+---
+ src/reader.cpp |  4 ++++
+ src/util.cpp   | 16 ++++++++++++++++
+ src/util.h     |  4 ++++
+ 3 files changed, 24 insertions(+)
+
+diff --git a/src/reader.cpp b/src/reader.cpp
+index 4136ed2..ac3eba7 100644
+--- a/src/reader.cpp
++++ b/src/reader.cpp
+@@ -497,6 +497,10 @@ bool InputReader::next_chromosome(ChromData& cd) {
+         static const bool pipeline = std::getenv("GENSEL_NO_PIPELINE") == nullptr;
+         const bool pf = pipeline && ref_ == nullptr && vcf_.prefetch_prepare();
+         if (pipeline) {
++          // (the pages of the genotypes this batch may store, made ready on
++          // all the threads before the region, where phase 3 runs on one)
++          static const bool prep = std::getenv("GENSEL_NO_PREPARE") == nullptr;
++          if (prep) cd.geno.prepare(K * nrow);
+           std::atomic<size_t> n_done{0};
+           std::exception_ptr err3;
+ #pragma omp parallel num_threads(opt_.threads)
+diff --git a/src/util.cpp b/src/util.cpp
+index 8e9e078..63c076c 100644
+--- a/src/util.cpp
++++ b/src/util.cpp
+@@ -141,6 +141,22 @@ std::string site_label(std::string_view chrom, long long pos,
+ 
+ ByteBuffer::~ByteBuffer() { std::free(p_); }
+ 
++void ByteBuffer::prepare(size_t n) {
++  if (size_ + n > cap_) {
++    size_t cap = cap_ + cap_ / 2;
++    if (cap < size_ + n) cap = size_ + n;
++    if (cap < (1u << 20)) cap = 1u << 20;
++    void* q = std::realloc(p_, cap);
++    if (q == nullptr) throw std::bad_alloc();
++    if (q != p_ && populated_ > size_) populated_ = size_;
++    p_ = static_cast<unsigned char*>(q);
++    cap_ = cap;
++  }
++  if (size_ + n > populated_) {
++    populate(size_ + n + (static_cast<size_t>(32) << 20));
++  }
++}
++
+ unsigned char* ByteBuffer::append(size_t n) {
+   if (size_ + n > cap_) {
+     size_t cap = cap_ + cap_ / 2;
+diff --git a/src/util.h b/src/util.h
+index 7a8291f..eb615cc 100644
+--- a/src/util.h
++++ b/src/util.h
+@@ -56,6 +56,10 @@ class ByteBuffer {
+   ByteBuffer& operator=(const ByteBuffer&) = delete;
+   // pointer to n new bytes at the end of the buffer (not initialised)
+   unsigned char* append(size_t n);
++  // make room for n more bytes, and make their pages (and the next 32 MB)
++  // ready, without appending them (PROTOTYPE: so that append() need not,
++  // e.g. inside a parallel region)
++  void prepare(size_t n);
+   // remove the last n bytes
+   void shrink_by(size_t n) { size_ -= n; }
+   // empty the buffer, keeping its memory
+-- 
+2.53.0
+

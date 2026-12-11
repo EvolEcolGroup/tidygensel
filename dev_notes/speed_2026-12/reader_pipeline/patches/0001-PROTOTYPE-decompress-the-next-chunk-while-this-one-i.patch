@@ -1,0 +1,585 @@
+From 4a9713669d187c08971649e9690b4529e26156f6 Mon Sep 17 00:00:00 2001
+From: Andrea Manica <am315@cam.ac.uk>
+Date: Thu, 10 Dec 2026 20:58:21 +0000
+Subject: [PATCH 1/2] PROTOTYPE: decompress the next chunk while this one is
+ decoded and committed
+
+Throwaway, to measure the gain of overlapping the reader's steps. In
+the parallel region that decodes a batch, the threads go on to
+decompress the next chunk's BGZF blocks (read ahead into a second
+buffer, LineReader::prefetch_prepare()/prefetch_work()), while the main
+thread, once every record is decoded, commits the batch and copies its
+genotypes (phase 3; its errors are caught and thrown after the region).
+Only for one mapped BGZF file read with libdeflate on several threads;
+GENSEL_NO_PIPELINE=1 turns it off. New test: parity over many chunks,
+and the same first error at any number of threads.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01JjYPQT9y9dnYHVLErYnLVA
+---
+ src/reader.cpp        |  96 ++++++++++++++++------
+ src/vcf.cpp           | 179 +++++++++++++++++++++++++++++++++++++++---
+ src/vcf.h             |  32 ++++++++
+ tests/test_reader.cpp | 139 ++++++++++++++++++++++++++++++++
+ 4 files changed, 411 insertions(+), 35 deletions(-)
+
+diff --git a/src/reader.cpp b/src/reader.cpp
+index 613d149..4136ed2 100644
+--- a/src/reader.cpp
++++ b/src/reader.cpp
+@@ -1,9 +1,18 @@
+ #include "reader.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cctype>
+ #include <cmath>
++#include <cstdlib>
+ #include <cstring>
++#include <exception>
++#ifdef _OPENMP
++#include <omp.h>
++#endif
++#if defined(__SSE2__)
++#include <emmintrin.h>
++#endif
+ 
+ namespace gensel {
+ 
+@@ -436,33 +445,10 @@ bool InputReader::next_chromosome(ChromData& cd) {
+       if (batch_stored_.size() < K) batch_stored_.resize(K);
+       if (batch_cols_.size() < Knrow) batch_cols_.resize(Knrow);
+ 
+-#ifdef _OPENMP
+-      if (opt_.threads > 1 && K >= 2) {
+-        // (records of many samples come a few per batch: smaller pieces)
+-        const int piece = static_cast<int>(std::max<size_t>(
+-          1, std::min<size_t>(16, K / (4 * static_cast<size_t>(opt_.threads)))));
+-#pragma omp parallel num_threads(opt_.threads)
+-        {
+-          AlleleCounts tl_counts;
+-          std::string tl_err;
+-#pragma omp for schedule(dynamic, piece)
+-          for (long idx = 0; idx < static_cast<long>(K); idx++) {
+-            process_batch_item(static_cast<size_t>(idx), G, tl_counts, tl_err);
+-          }
+-        }
+-      } else
+-#endif
+-      {
+-        AlleleCounts tl_counts;
+-        std::string tl_err;
+-        for (size_t k = 0; k < K; k++) {
+-          process_batch_item(k, G, tl_counts, tl_err);
+-        }
+-      }
+-
+       // Phase 3 (serial): check errors and unphased genotypes in exact file
+       // order, and commit sites to ChromData (their genotypes are copied
+       // after the loop, in parallel).
++      auto phase3 = [&]() {
+       defer_copies_ = true;
+       for (size_t k = 0; k < K; k++) {
+         const BatchItem& item = batch_[k];
+@@ -497,6 +483,68 @@ bool InputReader::next_chromosome(ChromData& cd) {
+       }
+       defer_copies_ = false;
+       copy_columns(cd);
++      };
++
++      bool phase3_done = false;
++#ifdef _OPENMP
++      if (opt_.threads > 1 && K >= 2) {
++        // (records of many samples come a few per batch: smaller pieces)
++        const int piece = static_cast<int>(std::max<size_t>(
++          1, std::min<size_t>(16, K / (4 * static_cast<size_t>(opt_.threads)))));
++        // PROTOTYPE: in the same parallel region, once the records are
++        // decoded, the main thread commits them (phase 3) while the other
++        // threads decompress the next chunk (read ahead)
++        static const bool pipeline = std::getenv("GENSEL_NO_PIPELINE") == nullptr;
++        const bool pf = pipeline && ref_ == nullptr && vcf_.prefetch_prepare();
++        if (pipeline) {
++          std::atomic<size_t> n_done{0};
++          std::exception_ptr err3;
++#pragma omp parallel num_threads(opt_.threads)
++          {
++            AlleleCounts tl_counts;
++            std::string tl_err;
++#pragma omp for schedule(dynamic, piece) nowait
++            for (long idx = 0; idx < static_cast<long>(K); idx++) {
++              process_batch_item(static_cast<size_t>(idx), G, tl_counts, tl_err);
++              n_done.fetch_add(1, std::memory_order_release);
++            }
++            if (omp_get_thread_num() == 0) {
++              while (n_done.load(std::memory_order_acquire) < K) {
++#if defined(__SSE2__)
++                _mm_pause();
++#endif
++              }
++              try {
++                phase3();
++              } catch (...) {
++                err3 = std::current_exception();
++              }
++            }
++            if (pf) vcf_.prefetch_work();
++          }
++          if (err3) std::rethrow_exception(err3);
++          phase3_done = true;
++        } else {
++#pragma omp parallel num_threads(opt_.threads)
++          {
++            AlleleCounts tl_counts;
++            std::string tl_err;
++#pragma omp for schedule(dynamic, piece)
++            for (long idx = 0; idx < static_cast<long>(K); idx++) {
++              process_batch_item(static_cast<size_t>(idx), G, tl_counts, tl_err);
++            }
++          }
++        }
++      } else
++#endif
++      {
++        AlleleCounts tl_counts;
++        std::string tl_err;
++        for (size_t k = 0; k < K; k++) {
++          process_batch_item(k, G, tl_counts, tl_err);
++        }
++      }
++      if (!phase3_done) phase3();
+     }
+ 
+     if (!phase1_error.empty()) {
+diff --git a/src/vcf.cpp b/src/vcf.cpp
+index 1dfcff8..fa2abef 100644
+--- a/src/vcf.cpp
++++ b/src/vcf.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include <algorithm>
+ #include <cstdint>
++#include <cstdlib>
+ #include <cstring>
+ 
+ #if defined(__unix__) || defined(__APPLE__)
+@@ -461,6 +462,11 @@ size_t LineReader::read_bgzf(size_t n_data, size_t min_bytes) {
+     const size_t b = n_data + block_offset_[i];
+     for (uint16_t k : block_nl_[i]) nl_pos_.push_back(b + k);
+   }
++  release_map();
++  return total;
++}
++
++void LineReader::release_map() {
+ #ifdef GENSEL_HAVE_MMAP
+   if (map_ != nullptr) {
+     // the pages of the blocks decompressed so far leave the process's
+@@ -476,7 +482,130 @@ size_t LineReader::read_bgzf(size_t n_data, size_t min_bytes) {
+     }
+   }
+ #endif
+-  return total;
++}
++
++bool LineReader::prefetch_prepare() {
++#if defined(GENSEL_HAVE_LIBDEFLATE) && defined(GENSEL_HAVE_MMAP) && \
++  defined(_OPENMP)
++  if (map_ == nullptr || at_eof_ || pf_state_ != 0 || n_threads_ < 2) {
++    return false;
++  }
++  const size_t carry = n_carry_;
++  const size_t want = (carry < chunk_bytes_) ? (chunk_bytes_ - carry)
++                                             : (static_cast<size_t>(1) << 20);
++  size_t n = 0, total = 0, pos = map_pos_;
++  bool eof = false;
++  pf_off_.assign(1, 0);
++  // (a block that is not valid stops the read-ahead before it: the refill
++  // reads it again, and reports the error in its turn)
++  while (total < want) {
++    const size_t left = map_size_ - pos;
++    if (left == 0) {
++      eof = true;
++      break;
++    }
++    const unsigned char* p = map_ + pos;
++    if (left < 26 || !is_bgzf_header(p)) break;
++    const size_t block_size = read_le(p + 16, 2) + 1;
++    if (block_size < 26 || block_size > left) break;
++    const size_t out_size = read_le(p + block_size - 4, 4);
++    if (out_size > 65536) break;
++    if (n == pf_ptr_.size()) {
++      pf_ptr_.resize(n + 64);
++      pf_len_.resize(n + 64);
++      pf_blocks_.resize(n + 64);
++    }
++    if (block_size + kBlockPad <= left) {
++      pf_ptr_[n] = p;
++    } else {
++      std::vector<unsigned char>& b = pf_blocks_[n];
++      b.resize(block_size + kBlockPad);
++      std::memcpy(b.data(), p, block_size);
++      pf_ptr_[n] = b.data();
++    }
++    pf_len_[n] = block_size;
++    total += out_size;
++    pf_off_.push_back(total);
++    pos += block_size;
++    n++;
++  }
++  if (n == 0) return false;
++  if (std::getenv("GENSEL_PF_DEBUG")) std::fprintf(stderr, "[pf] %zu blocks, carry %zu\n", n, n_carry_);
++  map_pos_ = pos;
++  pf_carry_ = carry;
++  pf_total_ = total;
++  pf_n_ = n;
++  pf_eof_ = eof;
++  if (pf_buf_.size() < carry + total + 1) pf_buf_.resize(carry + total + 1);
++  if (carry > 0) {
++    std::memcpy(pf_buf_.data(), buffer_.data() + carry_start_, carry);
++  }
++  if (pf_nl_.size() < n) pf_nl_.resize(n);
++  pf_ok_.assign(n, 1);
++  if (decompressors_.size() < static_cast<size_t>(n_threads_)) {
++    decompressors_.resize(n_threads_, nullptr);
++  }
++  for (int t = 0; t < n_threads_; t++) {
++    if (decompressors_[t] == nullptr) {
++      decompressors_[t] = libdeflate_alloc_decompressor();
++      if (decompressors_[t] == nullptr) {
++        throw Error("cannot allocate a decompressor to read " + path_);
++      }
++    }
++  }
++  pf_next_.store(0, std::memory_order_relaxed);
++  pf_state_ = 1;
++  return true;
++#else
++  return false;
++#endif
++}
++
++void LineReader::prefetch_work() {
++#if defined(GENSEL_HAVE_LIBDEFLATE) && defined(GENSEL_HAVE_MMAP) && \
++  defined(_OPENMP)
++  if (pf_state_ != 1) return;
++  libdeflate_decompressor* d = decompressors_[omp_get_thread_num()];
++  unsigned char* out =
++    reinterpret_cast<unsigned char*>(pf_buf_.data() + pf_carry_);
++  while (true) {
++    const size_t i0 = pf_next_.fetch_add(4, std::memory_order_relaxed);
++    if (i0 >= pf_n_) break;
++    const size_t i1 = std::min(i0 + 4, pf_n_);
++    for (size_t i = i0; i < i1; i++) {
++      const unsigned char* block = pf_ptr_[i];
++      const size_t block_size = pf_len_[i];
++      const size_t out_size = pf_off_[i + 1] - pf_off_[i];
++      unsigned char* this_out = out + pf_off_[i];
++      std::vector<uint16_t>& nl = pf_nl_[i];
++      nl.clear();
++      size_t n_out = 0;
++      if (out_size > 0 &&
++          (libdeflate_deflate_decompress(d, block + 18,
++                                         block_size + kBlockPad - 18,
++                                         this_out, out_size,
++                                         &n_out) != LIBDEFLATE_SUCCESS ||
++           n_out != out_size)) {
++        pf_ok_[i] = 0;
++        continue;
++      }
++      const uint32_t crc =
++        (out_size > 0) ? libdeflate_crc32(0, this_out, out_size) : 0;
++      if (crc != read_le(block + block_size - 8, 4)) {
++        pf_ok_[i] = 0;
++        continue;
++      }
++      const char* b = reinterpret_cast<const char*>(this_out);
++      const char* e = b + out_size;
++      for (const char* q = b;
++           (q = static_cast<const char*>(
++              std::memchr(q, '\n', static_cast<size_t>(e - q)))) != nullptr;
++           q++) {
++        nl.push_back(static_cast<uint16_t>(q - b));
++      }
++    }
++  }
++#endif
+ }
+ 
+ size_t LineReader::read_bytes(char* dest, size_t n) {
+@@ -524,21 +653,49 @@ bool LineReader::refill_chunk() {
+   chunk_lens_.clear();
+   chunk_idx_ = 0;
+ 
+-  if (n_carry_ > 0) {
+-    std::memmove(buffer_.data(), buffer_.data() + carry_start_, n_carry_);
++  size_t n_data;
++  bool skip_read = false;
++  if (pf_state_ == 1) {
++    // the chunk read ahead (its blocks were decompressed by the threads of
++    // the parallel region that has ended)
++    pf_state_ = 0;
++    for (size_t i = 0; i < pf_n_; i++) {
++      if (!pf_ok_[i]) {
++        throw Error("error decompressing BGZF file " + path_ +
++                    " (corrupted block?)");
++      }
++    }
++    std::swap(buffer_, pf_buf_);
++    n_data = pf_carry_ + pf_total_;
++    nl_pos_.clear();
++    for (size_t i = 0; i < pf_n_; i++) {
++      const size_t b = pf_carry_ + pf_off_[i];
++      for (uint16_t k : pf_nl_[i]) nl_pos_.push_back(b + k);
++    }
++    if (pf_eof_) at_eof_ = true;
++    n_carry_ = 0;
++    carry_start_ = 0;
++    release_map();
++    skip_read = true;
++  } else {
++    if (n_carry_ > 0) {
++      std::memmove(buffer_.data(), buffer_.data() + carry_start_, n_carry_);
++    }
++    if (buffer_.size() < chunk_bytes_) buffer_.resize(chunk_bytes_);
++    n_data = n_carry_;
++    n_carry_ = 0;
++    carry_start_ = 0;
++    // (the data carried over, an incomplete line, have no newline: the
++    // newlines of the chunk are those of the BGZF blocks read below)
++    nl_pos_.clear();
+   }
+-  if (buffer_.size() < chunk_bytes_) buffer_.resize(chunk_bytes_);
+-  size_t n_data = n_carry_;
+-  n_carry_ = 0;
+-  carry_start_ = 0;
+-  // (the data carried over, an incomplete line, have no newline: the
+-  // newlines of the chunk are those of the BGZF blocks read below)
+-  nl_pos_.clear();
+ 
+   size_t last_newline = 0;
+   bool found_newline = false;
+   while (true) {
+-    if (!at_eof_ && is_bgzf_) {
++    if (skip_read) {
++      skip_read = false;
++    } else if (!at_eof_ && is_bgzf_) {
+       size_t min_bytes = (n_data < chunk_bytes_) ? (chunk_bytes_ - n_data)
+                                                  : (static_cast<size_t>(1) << 20);
+       n_data += read_bgzf(n_data, min_bytes);
+diff --git a/src/vcf.h b/src/vcf.h
+index 43109d5..0af1287 100644
+--- a/src/vcf.h
++++ b/src/vcf.h
+@@ -10,6 +10,7 @@
+ #ifndef GENSEL_VCF_H
+ #define GENSEL_VCF_H
+ 
++#include <atomic>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstdio>
+@@ -81,6 +82,16 @@ class LineReader {
+   // records, whatever their length)
+   void set_min_chunk_bytes(size_t n);
+ 
++  // Read-ahead of the next chunk (PROTOTYPE). prefetch_prepare(), on one
++  // thread and outside parallel regions, chooses the BGZF blocks of the next
++  // chunk and copies the incomplete last line of this one into a second
++  // buffer; every thread of the next parallel region (at most n_threads)
++  // then calls prefetch_work(), which decompresses those blocks into it; the
++  // next refill uses that buffer. Only for a mapped BGZF file read with
++  // libdeflate and several threads; false if there is nothing to do.
++  bool prefetch_prepare();
++  void prefetch_work();
++
+  private:
+   bool refill_chunk();
+   // the next BGZF block, as block i of the batch (false at the end of the
+@@ -113,6 +124,24 @@ class LineReader {
+   size_t map_pos_ = 0;
+   // the bytes of the map whose pages were released (MADV_DONTNEED)
+   size_t map_released_ = 0;
++  void release_map();
++  // the read-ahead (prefetch_prepare()): 1 if a chunk is prepared (and, once
++  // the region has ended, decompressed); its buffer, the size of the line
++  // carried over and of the blocks, their number, whether they end the file,
++  // and the blocks (as blocks_, block_ptr_, ... below)
++  int pf_state_ = 0;
++  std::vector<char> pf_buf_;
++  size_t pf_carry_ = 0;
++  size_t pf_total_ = 0;
++  size_t pf_n_ = 0;
++  bool pf_eof_ = false;
++  std::vector<std::vector<unsigned char>> pf_blocks_;
++  std::vector<const unsigned char*> pf_ptr_;
++  std::vector<size_t> pf_len_;
++  std::vector<size_t> pf_off_;
++  std::vector<std::vector<uint16_t>> pf_nl_;
++  std::vector<char> pf_ok_;
++  std::atomic<size_t> pf_next_{0};
+   // BGZF blocks of the current batch (compressed): where each is (in the
+   // map, or in blocks_ if it was read with fread() or copied, followed by
+   // kBlockPad more bytes in both cases), its size, and the offsets of the
+@@ -177,6 +206,9 @@ class VcfFile {
+   // Put back the last line popped by next_buffered_record() into the current
+   // buffer (e.g. at a chromosome boundary).
+   void unget_buffered() { reader_.unget(); }
++  // the read-ahead of the next chunk (LineReader, PROTOTYPE)
++  bool prefetch_prepare() { return reader_.prefetch_prepare(); }
++  void prefetch_work() { reader_.prefetch_work(); }
+ 
+   // fields of the current record (populated by next_record())
+   std::string_view chrom() const { return cur_.chrom; }
+diff --git a/tests/test_reader.cpp b/tests/test_reader.cpp
+index 713d488..4329414 100644
+--- a/tests/test_reader.cpp
++++ b/tests/test_reader.cpp
+@@ -672,6 +672,145 @@ TEST(reader_multithreaded_bgzf_and_parity) {
+   }
+ }
+ 
++// Many chunks per chromosome (PROTOTYPE read-ahead): the same sites from a
++// plain file on one thread and from BGZF files on several threads, with
++// duplicates, non-SNPs and missing sites across chunk boundaries.
++TEST(reader_pipeline_many_chunks) {
++  for (int n_samples : {10, 120}) {
++    std::vector<std::string> samples;
++    for (int i = 0; i < n_samples; i++) samples.push_back("s" + std::to_string(i));
++    std::string pops_text;
++    for (int i = 0; i < n_samples; i++) {
++      if (i % 5 == 4) continue;
++      pops_text += samples[i] + "\t" + (i % 2 ? "p1" : "p2") + "\n";
++    }
++    std::string tag = std::to_string(n_samples);
++    std::string pops = write_file("pl_pops" + tag + ".txt", pops_text);
++    std::string text = vcf_header(samples);
++    const std::vector<std::string> gts = {"0|0", "0|1", "1|0", "1|1"};
++    int site_id = 0;
++    for (int chr = 1; chr <= 3; chr++) {
++      std::string cname = std::to_string(chr);
++      for (int i = 0; i < 3000; i++) {
++        long pos = (i + 1) * 100;
++        std::vector<std::string> row(n_samples);
++        for (int j = 0; j < n_samples; j++) {
++          row[j] = (i % 5 == 0) ? "0|0" : gts[(i * 7 + j * 3 + chr) % 4];
++        }
++        if (i % 13 == 4) {
++          text += vcf_row(cname, pos, "indel" + std::to_string(site_id++), "AT",
++                          "A", row);
++          continue;
++        }
++        if (i % 19 == 7) row[2] = ".|.";
++        text += vcf_row(cname, pos, "rs" + std::to_string(site_id++), "A", "T",
++                        row);
++        if (i % 17 == 5) {
++          text += vcf_row(cname, pos, "dup" + std::to_string(site_id++), "A",
++                          "G", row);
++        }
++      }
++    }
++    std::string plain_path = write_file("pl_" + tag + ".vcf", text);
++    auto run_all = [&](const std::string& path, int threads,
++                       std::vector<std::unique_ptr<ChromData>>& out,
++                       ReadStats& rs) {
++      Setup s;
++      s.opt = ihs_options(path);
++      s.opt.pops_file = pops;
++      s.opt.skip_duplicates = true;
++      s.opt.skip_missing_sites = true;
++      s.opt.threads = threads;
++      s.start(512);
++      out.clear();
++      while (true) {
++        std::unique_ptr<ChromData> cd(new ChromData());
++        if (!s.reader->next_chromosome(*cd)) break;
++        out.push_back(std::move(cd));
++      }
++      rs = s.reader->stats();
++    };
++    std::vector<std::unique_ptr<ChromData>> ref_cds;
++    ReadStats ref_rs;
++    run_all(plain_path, 1, ref_cds, ref_rs);
++    CHECK_EQ(ref_cds.size(), 3u);
++    for (size_t block : {size_t(512), size_t(4096)}) {
++      std::string bgzf_path = write_bgzf_file(
++        "pl_" + tag + "_" + std::to_string(block) + ".vcf.gz", text, block);
++      for (int nt : {2, 3, 4, 5}) {
++        std::vector<std::unique_ptr<ChromData>> cds;
++        ReadStats rs;
++        run_all(bgzf_path, nt, cds, rs);
++        CHECK_EQ(cds.size(), ref_cds.size());
++        for (size_t c = 0; c < cds.size() && c < ref_cds.size(); c++) {
++          check_chrom_equal(*ref_cds[c], *cds[c]);
++        }
++        check_stats_equal(ref_rs, rs);
++      }
++    }
++    // the same first error at any number of threads: an unsorted position,
++    // a duplicate (without --skip-duplicates) and an invalid genotype, deep
++    // in the file (many chunks before them; an unphased genotype is only a
++    // warning)
++    const std::string bad_line_at = "\t" + std::to_string((2501 + 1) * 100) + "\t";
++    for (int what : {0, 1, 3}) {
++      std::string bad = text;
++      // the record of chromosome 2 at position 250200 (an SNP)
++      size_t at = bad.find("\n2" + bad_line_at);
++      CHECK(at != std::string::npos);
++      if (at == std::string::npos) break;
++      size_t b = at + 1, e = bad.find('\n', b);
++      std::string line = bad.substr(b, e - b);
++      std::string repl = line;
++      if (what == 0) {
++        repl = "2\t100" + repl.substr(repl.find('\t', 2));
++      } else if (what == 1) {
++        repl = line + "\n" + line;
++      } else {
++        // (the first sample: the last one is in no population, and skipped)
++        size_t g = repl.find("|", repl.find("GT\t"));
++        repl[g - 1] = '7';
++      }
++      bad.replace(b, e - b, repl);
++      std::string bad_plain = write_file("pl_bad" + tag + ".vcf", bad);
++      std::string bad_bgzf = write_bgzf_file("pl_bad" + tag + ".vcf.gz", bad, 512);
++      auto first_error = [&](const std::string& path, int threads, bool dup) {
++        try {
++          Setup s;
++          s.opt = ihs_options(path);
++          s.opt.pops_file = pops;
++          s.opt.skip_duplicates = dup;
++          s.opt.skip_missing_sites = true;
++          s.opt.threads = threads;
++          s.start(512);
++          while (true) {
++            std::unique_ptr<ChromData> cd(new ChromData());
++            if (!s.reader->next_chromosome(*cd)) break;
++          }
++        } catch (const Error& err) {
++          std::string m = err.what();
++          // (the file's name differs)
++          size_t c = m.find(", line ");
++          return c == std::string::npos ? m : m.substr(c);
++        }
++        return std::string("no error");
++      };
++      const bool dup = what != 1;
++      const std::string ref_err = first_error(bad_plain, 1, dup);
++      if (ref_err == "no error") std::fprintf(stderr, "what %d: no error\n", what);
++      CHECK(ref_err != "no error");
++      for (int nt : {2, 4}) {
++        const std::string err = first_error(bad_bgzf, nt, dup);
++        if (err != ref_err) {
++          std::fprintf(stderr, "what %d threads %d: '%s' vs '%s'\n", what, nt,
++                       err.c_str(), ref_err.c_str());
++        }
++        CHECK(err == ref_err);
++      }
++    }
++  }
++}
++
+ TEST(reader_multithreaded_two_files_mismatch_buffers) {
+   std::vector<std::string> sa = {"a1", "a2", "a3", "a4"};
+   std::vector<std::string> sb = {"b1", "b2", "b3", "b4", "b5", "b6"};
+-- 
+2.53.0
+

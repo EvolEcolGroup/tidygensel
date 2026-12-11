@@ -1,0 +1,20 @@
+== ab_chr19_t1.tsv
+ name threads n             wall             read scan rss_mb identical
+ base       1 2 9.59 (9.50-9.68) 4.73 (4.73-4.73) 4.86    652       yes
+ fix3       1 2 9.44 (9.43-9.45) 4.69 (4.68-4.70) 4.75    664       yes
+== ab_chr19_t8.tsv
+ name threads n             wall             read scan rss_mb identical
+ base       8 3 1.93 (1.92-1.93) 1.22 (1.21-1.23) 0.70    659       yes
+ fix1       8 3 1.84 (1.84-1.84) 1.14 (1.14-1.16) 0.70    664       yes
+ fix2       8 3 1.84 (1.78-1.86) 1.07 (1.07-1.09) 0.77    664       yes
+ fix3       8 3 1.70 (1.70-1.77) 1.02 (1.02-1.08) 0.68    671       yes
+== ab_chr1_t1.tsv
+ name threads n                wall                read  scan rss_mb identical
+ base       1 2 25.48 (24.93-26.02) 12.12 (12.10-12.15) 13.35   1730       yes
+ fix3       1 2 24.62 (24.55-24.69) 11.89 (11.88-11.90) 12.73   1734       yes
+== ab_chr1_t8.tsv
+ name threads n             wall             read scan rss_mb identical
+ base       8 3 5.22 (5.18-5.24) 3.44 (3.39-3.44) 1.79   1744       yes
+ fix1       8 3 5.03 (5.01-5.15) 3.24 (3.23-3.34) 1.80   1764       yes
+ fix2       8 3 4.61 (4.56-4.65) 2.84 (2.79-2.85) 1.77   1764       yes
+ fix3       8 3 4.52 (4.52-4.56) 2.74 (2.73-2.77) 1.79   1771       yes
