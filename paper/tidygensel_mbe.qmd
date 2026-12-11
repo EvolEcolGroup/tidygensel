@@ -689,8 +689,8 @@ integrated as above.
 ## Implementation {#sec-implementation}
 
 **Shared code.** The method is implemented in C++17 and depends only on the
-standard library and, optionally, on OpenMP (supplementary text S1,
-Supplementary Material online). The code has two parts. The kernel holds
+standard library and, optionally, on OpenMP (text S1 in Supplementary Material). 
+The code has two parts. The kernel holds
 everything described above, namely the PBWT sweeps, the EHH curves, the
 integrals with selscan's rules, and the parallelism. The results layer holds
 the rules applied around the kernel. These rules are the kernel parameters
@@ -761,7 +761,7 @@ identical for any number of threads or chunks.
 ## Complexity {#sec-complexity}
 
 A sweep costs $O(M)$ per locus to decode the genotypes
-and update the PBWT (supplementary text S2, Supplementary Material online).
+and update the PBWT (text S2 in Supplementary Material).
 The update is skipped at monomorphic loci and, from 32,768 phased haplotypes,
 reads alleles packed into one bit each. At a core, finding the offset of the
 maximum extension costs $O(\log L)$, and selecting the edges at or below the
@@ -787,130 +787,81 @@ per genotype.
 
 ## Validation {#sec-validation}
 
-We validated the two programs in four ways. First, the tests of tidygensel include an
-independent, deliberately simple R implementation of selscan's rules, which
-extends haplotypes from each core one locus at a time, recomputes the groups
-of identical haplotypes and EHH from their counts, and applies the stopping,
-gap, extension and truncation rules within the loop, as selscan does. It
-also applies the rule for cores where EHH is undefined (@sec-rules).
-tidygensel agrees with it to a relative tolerance of $10^{-10}$ for all
-statistics, phased and unphased, over a grid of parameter values (EHH cutoff,
-minimum minor allele frequency, inclusion of low-frequency loci, truncation,
-alternative EHH definition, gap scale, maximum gap and maximum extension), on
-simulated data with several chromosomes and populations. It also agrees on
-random small datasets (1–30 loci, 1–25 individuals) with parameters chosen
-to exercise edge cases: 90 combinations of datasets and parameters for
-iHS, nSL, XP-EHH and XP-nSL, and 60 for iHH12. Second, we compared tidygensel with
-the binaries of selscan v2.0.0, v3.0.1 and v3.1.0 [@selscan_github] on the
-example data distributed with selscan, with default parameters: a single population of
-50 haplotypes and 8,324 loci, and two populations of 124 haplotypes and
-12,920 loci (the first 124 haplotypes of each population of the second
-example). For unphased statistics, consecutive haplotypes were paired into
-diploid genotypes. We also compared tidygensel with v3.1.0 on variants of these
-data that exercise rules the defaults do not: phased iHS, nSL and iHH12 on
-a map with intervals longer than the gap scale and the maximum gap; the
-alternative EHH (`--alt`); `--keep-low-freq` with 300 loci made
-monomorphic; loci at a frequency exactly equal to `--maf`; and XP
-statistics from phased and unphased VCF files. Third, the tests check that results 
-do not depend on the number of threads or of chunks per sweep. Every optimisation
-of the kernel was also checked to leave the outputs of the R package bit-identical 
-on synthetic datasets. A differential fuzzer linked two versions of the kernel 
-into one program, and compared their outputs byte for byte on about 423,000 random 
-inputs, 20,000 of them under AddressSanitizer and UndefinedBehaviorSanitizer.
-Deliberately broken versions of the kernel were all detected. Fourth,
-gensel's tests compare its outputs with tidygensel's at every locus. Its
-regression tests use selscan's example data and run without R. An
-end-to-end test runs both programs on data generated on the fly, for every
-statistic, phased and unphased, with several parameter sets, chromosomes
-and populations, and with XP input from one or two VCF files. It also
-checks that gensel's output does not depend on the number of threads and
-chunks.
+We validated the two programs in four ways (text S3 in Supplementary Material). 
+First, the tests of tidygensel include an
+independent and deliberately simple R implementation of selscan's rules, which
+extends haplotypes from each core one locus at a time. tidygensel agrees with
+this implementation to a relative tolerance of $10^{-10}$ for all statistics,
+phased and unphased, over a grid of parameter values on simulated data, and on
+random small datasets chosen to exercise edge cases. Second, we compared
+tidygensel with the binaries of selscan v2.0.0, v3.0.1 and v3.1.0
+[@selscan_github] on the example data distributed with selscan, with default
+parameters. These data are a single population of 50 haplotypes and 8,324
+loci, and two populations of 124 haplotypes and 12,920 loci. Consecutive
+haplotypes were paired into diploid genotypes for the unphased statistics. We
+also compared tidygensel with v3.1.0 on variants of these data that exercise
+rules which the defaults do not, such as long gaps, the alternative definition
+of EHH and the inclusion of low-frequency loci. Third, the tests check that
+the results do not depend on the number of threads or of chunks per sweep.
+Every optimisation of the kernel was also checked to leave the outputs
+bit-identical, in part with a differential fuzzer that compared two versions
+of the kernel on about 423,000 random inputs. Fourth, the tests of gensel
+compare its outputs with those of tidygensel at every locus, for every
+statistic, phased and unphased.
 
 ## Benchmarks {#sec-bench-methods}
 
-The
-benchmark replicates the design of @rahman2025 and compares tidygensel and
+The benchmark replicated the design of @rahman2025 and compared tidygensel and
 gensel with selscan v3.1.0, the version whose rules they follow
-(@sec-res-valid), which is reported to load VCF files 13 to 24 times
-faster than v3.0.x and to compute iHS 3 to 5 times and nSL about 7 times
-faster: phased
-iHS on chromosomes 19, 10, 6 and 1 of the 1000 Genomes Project
-[@auton2015; @lowygallego2019; @byrskabishop2022], pooling all individuals into 
-one large sample, as in @rahman2025; XP-EHH and XP-nSL between CEU and
-CHB on chromosome 1, without filtering on allele frequency; neutral and
-sweep simulations with msprime [@kelleher2016; @baumdicker2022]; and the
-scaling of run time and memory with sample size (10,000 to 500,000
-haplotypes). The other statistics, and the unphased statistics, are run on
-the same data. tidygensel and gensel run every analysis with 1 and 8
-threads. selscan runs every analysis with 8 threads, and with 1 thread
-only for the single-threaded analyses of @rahman2025 on the two smaller
-real datasets (phased iHS on chromosome 19, phased XP-nSL on chromosome 1)
-and on the small windows below: on the larger datasets a single-threaded
-selscan run takes from hours to more than half a day. We record
-wall-clock time and peak allocated memory. Each analysis is repeated two
-to five times (rehh and hapbin once); when there are three or more repeats
-the first is discarded as a warm-up, and we report the fastest of the
-others.
-
-We report two times for every analysis. The scan time leaves out reading
-the input: for selscan, the time it reports for the whole program minus
-the time it reports for loading the input; for gensel, the time it reports
-for the scan of each chromosome, which starts once the chromosome has been
-read; and for tidygensel, the call of the scan function on a `gen_tibble`
-already loaded. selscan's scan time also includes writing its output, and
-tidygensel's the standardisation of the scores, both of which gensel's
-leaves out. The total time is the wall-clock time of the whole run. selscan
-and gensel read the same VCF files, and parse them on every run, which their
-total times include; the total time of tidygensel includes
-starting R and loading the `gen_tibble`, and the one-off import of each
-VCF file into tidypopgen is timed separately. A single analysis from the
-VCF file therefore costs tidygensel its import plus its total time, and
-each further analysis of the same data only its total time. We also time
+(@sec-res-valid). The real data were chromosomes 19, 10, 6 and 1 of the 1000
+Genomes Project [@auton2015; @lowygallego2019; @byrskabishop2022]. The
+analyses were phased iHS on each chromosome, with all individuals pooled into
+one large sample as in @rahman2025, and XP-EHH and XP-nSL between CEU and CHB
+on chromosome 1, without filtering on allele frequency. The benchmark also
+included neutral and sweep simulations made with msprime [@kelleher2016;
+@baumdicker2022], and the scaling of run time and memory with sample size
+(10,000 to 500,000 haplotypes). The other statistics, and the unphased
+statistics, were run on the same data. Two other implementations, rehh
+[@gautier2017] and hapbin [@maclean2015], are one to several orders of
+magnitude slower than selscan. We therefore timed all five programs on two
+windows of the real data only, namely 5 Mb of chromosome 19 with all 3,202
+individuals, and 50 Mb of chromosome 1 for CEU against CHB. Finally, we timed
 two analyses of a whole sample as users run them, from the VCF file of
-chromosome 19 with 8 threads: iHS and nSL in each of the 26 populations of
-the 1000 Genomes Project (74 to 179 individuals each), and XP-EHH between
-every pair of its five continental groups (490 to 893 individuals each).
-selscan reads one population per VCF file, so this workflow first writes
-one file per population or group (`bcftools +split`, in one pass), then
-runs selscan for each population or pair and statistic, and `selscan norm`
-on each output, to standardise the scores as the other two programs do.
-gensel scans all the populations of a sample file in one run per
-statistic, and each pair in one run. tidygensel imports the data once,
-with the population and group of each individual, and scans the grouped
-`gen_tibble` in one R process per statistic (one for all the pairs).
-Since gensel
-and tidygensel share the kernel, the pair also measures what importing
-once buys when several statistics are computed from the same data. We
-check on every analysis that their outputs are identical, which extends
-the validation of @sec-validation to gensel. The speed summaries cover the
-analyses that are a real computational challenge, on the whole chromosomes
-and the samples of at least 100,000 haplotypes; the windows, made so that
-rehh and hapbin can run, and the smaller samples of the scaling series, on
-which selscan takes seconds, are reported in the tables only.
+chromosome 19 with 8 threads. These analyses were iHS and nSL in each of the
+26 populations of the 1000 Genomes Project, and XP-EHH between every pair of
+its five continental groups. The selscan workflow includes writing one VCF
+file per population or group and standardising each output with
+`selscan norm`.
 
-We also compare two other implementations, rehh [@gautier2017] and hapbin
-[@maclean2015], as @rahman2025 do. Both are one to several orders of
-magnitude slower than selscan, and several of their analyses in @rahman2025
-did not finish within 48 hours. We therefore time all five programs, with 1
-and 8 threads, on two
-windows of the real data: 5 Mb of chromosome 19 with all 3,202 individuals,
-and 50 Mb of chromosome 1 for CEU against CHB, the wider window compensating
-for the sixteen-fold smaller sample. This places the five relative to one
-another at a cost of hours rather than node-weeks, and we compare only the
-fast programs on the full-size data. All runs were made on one
-otherwise idle desktop computer (Intel Core i9-13900, 8 performance and 16
-efficiency cores, 125 GB of memory, Ubuntu 24.04, GCC 13.3, R 4.5.2), with
-single-threaded runs pinned to one performance core and 8-thread runs to the
-eight performance cores; we did not use the efficiency cores, on which
-times varied between runs. tidygensel reads each VCF file into a
-`gen_tibble` with tidypopgen, storing the names of the loci as integers
-(`names_as_int = TRUE`, as recommended for whole chromosomes), and this
-import is timed in the same way, with 1 and 8 threads. tidygensel (0.1.1)
-and tidypopgen (1.1.0.9027) were installed with R's default optimisation
-(`-O2`), gensel (0.1.0) was built in CMake's release mode (`-O2`), and
-selscan, rehh and hapbin are their release versions. All the runs were made
-on 9 and 10 December 2026, after the last optimisations of the kernel,
-which tidygensel 0.1.1 and gensel 0.1.0 share.
+tidygensel and gensel ran every analysis with 1 and 8 threads. selscan ran
+every analysis with 8 threads. It ran with 1 thread only for phased iHS on
+chromosome 19, phased XP-nSL on chromosome 1 and the windows, because a
+single-threaded run on the larger datasets takes from hours to more than half
+a day. We recorded wall-clock time and peak allocated memory. Each analysis
+was repeated two to five times (rehh and hapbin once). When there were three
+or more repeats, the first was discarded as a warm-up, and we report the
+fastest of the others. We report two times for every analysis. The scan time
+leaves out reading the input, and the total time is the wall-clock time of the
+whole run. selscan's scan time also includes writing its output, and
+tidygensel's includes the standardisation of the scores, whereas gensel's scan
+time leaves out both. selscan and gensel parse the VCF file on every run.
+tidygensel imports each VCF file into a `gen_tibble` once, and this import is
+timed separately. A first analysis therefore costs tidygensel its import plus
+its total time, and each further analysis of the same data only its total
+time. The speed summaries cover the whole chromosomes and the samples of at
+least 100,000 haplotypes, and the windows and the smaller samples are reported
+in the tables only. We checked on every analysis that the outputs of gensel
+and tidygensel were identical.
+
+All runs were made on one otherwise idle desktop computer (Intel Core i9-13900
+with 8 performance and 16 efficiency cores, 125 GB of memory, Ubuntu 24.04,
+GCC 13.3, R 4.5.2). Single-threaded runs were pinned to one performance core
+and 8-thread runs to the eight performance cores, and the efficiency cores
+were not used. tidygensel (0.1.1) and tidypopgen (1.1.0.9027) were installed
+with R's default optimisation (`-O2`), gensel (0.1.0) was built in CMake's
+release mode (`-O2`), and selscan, rehh and hapbin were their release
+versions. Text S4 in Supplementary Material gives the full
+design of the benchmark.
 
 # Results
 
