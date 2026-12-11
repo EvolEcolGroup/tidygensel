@@ -116,7 +116,7 @@ format:
 source("R/fig_schematic.R")
 source("R/fig_placeholders.R")
 source("R/bench_results.R")
-source("R/plot_window_times.R")
+source("R/fig_window_times.R")
 bench_timings_all <- bench_timings()
 bench_cells_all <- bench_cells(bench_timings_all)
 bench_sites <- bench_read("sites.tsv")
@@ -1110,7 +1110,7 @@ the cross-population statistics.
 #| fig-cap: "Total time of the five programs on the small windows, with 1 thread (open circles) and 8 threads (filled circles): (A) phased iHS on 5 Mb of chromosome 19 with all 3,202 individuals; (B) phased XP-EHH on 50 Mb of chromosome 1, CEU against CHB. The total time includes reading the input, except for tidygensel, which starts from an existing `gen_tibble` (its one-off import is in Table S5 in Supplementary Material). Each point is the fastest repeat (rehh and hapbin ran once)."
 #| fig-width: 6.5
 #| fig-height: 2.2
-plot_window_times(bench_cells_all, threads = c(1, bench_threads))
+fig_window_times(bench_cells_all, threads = c(1, bench_threads))
 ```
 
 # Discussion
