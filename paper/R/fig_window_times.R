@@ -45,7 +45,7 @@ theme_windows <- function() {
     )
 }
 
-plot_window_times <- function(cells, threads = c(1, 8)) {
+fig_window_times <- function(cells, threads = c(1, 8)) {
   pending <- placeholder_fig("Total time on the small windows",
     "results pending")
   if (is.null(cells)) return(pending)
