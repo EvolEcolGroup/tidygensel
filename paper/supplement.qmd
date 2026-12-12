@@ -101,9 +101,9 @@ equal, at the first locus within the maximum extension of its first core,
 and advances it to that core with updates only (its warm-up), without computing 
 anything at the cores. The order it reaches differs from that of a single pass 
 only in matches that start before that locus, which no core of the chunk uses, so
-all the chunks can start at once. A sweep has one
-chunk per thread, or two if these warm-ups then add at most a third of its
-loci. When the maximum extension does not bound the warm-ups, for instance when it
+all the chunks can start at once. Together, the sweeps have one chunk per thread, 
+or two if these warm-ups then add at most a third of the loci of a sweep. When 
+the maximum extension does not bound the warm-ups, for instance when it
 is unlimited, the thread that owns a sweep instead advances a PBWT through
 the loci of each chunk with updates only, and launches the next chunk (up to
 $\lceil 4\times\text{threads}/\text{sweeps}\rceil$ chunks), with a copy of
@@ -418,10 +418,10 @@ windows, made so that
 rehh and hapbin can run, and the smaller samples of the scaling series, on
 which selscan takes seconds, are reported in the figures of the main text.
 
-We also compare two other implementations, rehh [@gautier2017] and hapbin
+We also compared two other implementations, rehh [@gautier2017] and hapbin
 [@maclean2015], as @rahman2025 do. Both are one to several orders of
 magnitude slower than selscan, and several of their analyses in @rahman2025
-did not finish within 48 hours. We therefore time all five programs, with 1
+did not finish within 48 hours. We therefore timed all five programs, with 1
 and 8 threads, on two
 windows of the real data: 5 Mb of chromosome 19 with all 3,202 individuals,
 and 50 Mb of chromosome 1 for CEU against CHB, the wider window compensating
@@ -603,7 +603,7 @@ PBWTs, skipped the PBWT update at monomorphic loci and, for very large
 samples, packed the alleles into bits (supplementary text S1), again with
 identical outputs.
 
-**Table S3.** Time and allocated memory for phased iHS, with the datasets of @rahman2025: scan time / total time, peak allocated memory. Scan time leaves out reading the input: selscan's and gensel's parsing of the VCF file, and tidygensel's loading of the `gen_tibble`, whose one-off import is in Table S5. $\bar T$: mean number of loci crossed by the extension of a core in each direction (supplementary text S2). Not run: selscan with one thread on the large datasets (supplementary text S4).
+**Table S3.** Time and allocated memory for phased iHS, on datasets that follow those of @rahman2025: scan time / total time, peak allocated memory. Scan time leaves out reading the input: selscan's and gensel's parsing of the VCF file, and tidygensel's loading of the `gen_tibble`, whose one-off import is in Table S5. $\bar T$: mean number of loci crossed by the extension of a core in each direction (supplementary text S2). Not run: selscan with one thread on the large datasets (supplementary text S4).
 
 ```{r}
 #| label: table-s3-bench-ihs

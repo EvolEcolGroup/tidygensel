@@ -123,8 +123,8 @@ bench_sites <- bench_read("sites.tsv")
 ```
 
 ::: {.content-visible unless-format="html"}
-**Affiliation:** Department of Zoology, University of Cambridge, Downing
-Street, Cambridge CB2 3EJ, United Kingdom.
+**Affiliations:** Department of Zoology, University of Cambridge, Downing
+Street, Cambridge CB2 3EJ, United Kingdom;
 The First Affiliated Hospital, Jinan University, Guangzhou 510632, China.
 **Corresponding author:** Andrea Manica (am315@cam.ac.uk).
 
@@ -321,8 +321,8 @@ the core, and $\mathrm{ciHH}_a$ that of the complementary individuals
 individuals of a complementary set match to offset $t \ge 1$ only if they
 have the same genotype at the core and at offsets $1,\dots,t$; at the core
 itself, however, selscan sets the complementary EHH to 1, even when both
-complementary genotypes are present, which adds $\tfrac12 g_1(1-h)$ to 
-$\mathrm{ciHH}_a$ in each direction, $h$ being the fraction of the pairs of the complementary set that share the core genotype. With
+complementary genotypes are present, which adds $\tfrac12 g_1(1-\eta)$ to 
+$\mathrm{ciHH}_a$ in each direction, $\eta$ being the fraction of the pairs of the complementary set that share the core genotype. With
 $\mathrm{iHS}_a = \log_{10}(\mathrm{iHH}_a/\mathrm{ciHH}_a)$, the score is
 $\mathrm{iHS}_2$ if $\mathrm{iHS}_2 > \mathrm{iHS}_0$ and $-\mathrm{iHS}_0$
 otherwise [@rahman2026].
@@ -800,7 +800,7 @@ random small datasets chosen to exercise edge cases. Second, we compared
 tidygensel with the binaries of selscan v2.0.0, v3.0.1 and v3.1.0
 [@selscan_github] on the example data distributed with selscan, with default
 parameters. These data are a single population of 50 haplotypes and 8,324
-loci, and two populations of 124 haplotypes and 12,920 loci. Consecutive
+loci, and two populations of 124 haplotypes each and 12,920 loci. Consecutive
 haplotypes were paired into diploid genotypes for the unphased statistics. We
 also compared tidygensel with v3.1.0 on variants of these data that exercise
 rules which the defaults do not, such as long gaps, the alternative definition
@@ -975,8 +975,9 @@ haplotypes), which v2.0.0 resolves differently because it sums
 floating-point quotients. Phased nSL matched v2.0.0 at every locus, but v3.0.1 
 at only 430 of the 5,374 loci, because that version stopped integrating each 
 allele when its EHH fell below `--cutoff`. Unphased nSL matched v3.0.1 at every 
-locus, but v2.0.0 at only 998 of the 2,161 loci, because that version stopped
-integrating the complementary curves when both homozygous classes had decayed. 
+locus, but v2.0.0 at only 998 of the 2,161 loci, because that version stopped 
+integrating the complementary curves when the individuals of both homozygous 
+classes were all distinct. 
 Phased XP statistics scored the same loci as v3.0.1, but 11% of the XP-EHH scores 
 and 25% of the XP-nSL scores differed from both v3.0.1 and v2.0.0, which used
 the loci that are monomorphic in the pooled sample to build the haplotypes.
@@ -1166,12 +1167,11 @@ cross-population statistics than for the single-population ones at a similar
 $\bar T$. With eight threads, they were `r bn$xp_gs_x` times for phased XP-EHH
 on chromosome 1 (404 haplotypes, $\bar T$ = `r bn$tbar_xp`), against
 `r bn$c1_gs_x` times for phased iHS on the same chromosome (5,006 haplotypes,
-$\bar T$ = `r bn$tbar_c1`). During development,
-the second round of optimisations had reduced the kernel's processor cycles by
-75% for XP-EHH, against 34% for iHS (S5 in Supplementary Material),
-mainly by discarding the edges beyond the decay of EHH: most of the cost of
-XP cores lay in processing edges that did not change EHH, not in the PBWT
-update.
+$\bar T$ = `r bn$tbar_c1`). The difference had been larger during development. 
+The second round of optimisations reduced the kernel's processor cycles by 75% 
+for XP-EHH, against 34% for iHS (S5 in Supplementary Material), mainly by 
+discarding the edges beyond the decay of EHH. Until then, most of the cost of XP 
+cores lay in processing edges that did not change EHH, not in the PBWT update.
 Because the cost of a scan is predictable, close to $O(ML)$ whatever the
 haplotype structure of the data, the PBWT also suits the repeated
 computation of statistics on simulated data for machine-learning
