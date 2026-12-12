@@ -1,0 +1,198 @@
+# Cross-population EHH (XP-EHH) and XP-nSL
+
+`loci_xpehh()` computes the cross-population extended haplotype
+homozygosity (XP-EHH, Sabeti et al. 2007) and `loci_xpnsl()` its
+SNP-based equivalent (XP-nSL, Szpiech et al. 2021) at each locus,
+comparing population `pop_a` to the reference population `pop_b`, for
+phased haplotypes or, as in selscan 2.0 (Szpiech 2024), unphased
+multilocus genotypes. The definitions follow selscan (Rahman et al.
+2026).
+
+## Usage
+
+``` r
+loci_xpehh(
+  .x,
+  pop_a = NULL,
+  pop_b = NULL,
+  cutoff = 0.05,
+  max_extend = 1e+06,
+  gap_scale = 20000,
+  max_gap = 2e+05,
+  trunc_ok = FALSE,
+  alt = FALSE,
+  map = c("genetic", "physical"),
+  phased = NULL,
+  n_cores = 1
+)
+
+loci_xpnsl(
+  .x,
+  pop_a = NULL,
+  pop_b = NULL,
+  cutoff = 0.05,
+  max_extend = 100,
+  gap_scale = 20000,
+  max_gap = 2e+05,
+  trunc_ok = FALSE,
+  alt = FALSE,
+  phased = NULL,
+  n_cores = 1
+)
+```
+
+## Arguments
+
+- .x:
+
+  a
+  [`tidypopgen::gen_tibble`](https://evolecolgroup.github.io/tidypopgen/reference/gen_tibble.html)
+  grouped by population.
+
+- pop_a:
+
+  the name of the group of interest: its value in the grouping column,
+  compared as a character string, as in the `group` column of
+  [`loci_ihs()`](https://evolecolgroup.github.io/tidygensel/reference/loci_ihs.md).
+  `NA` is the group of the individuals whose value is `NA` (which
+  [`dplyr::group_by()`](https://dplyr.tidyverse.org/reference/group_by.html)
+  keeps as a group of its own).
+
+- pop_b:
+
+  the name of the reference group (as for `pop_a`). If `pop_a` and
+  `pop_b` are both `NULL` and `.x` has exactly two groups, the first is
+  used as `pop_a` and the second as `pop_b`.
+
+- cutoff:
+
+  value of the EHH of the two populations pooled together at which the
+  extension stops (for both XP-EHH and XP-nSL).
+
+- max_extend:
+
+  maximum extension from the core, in bp for XP-EHH (default 1 Mb) and
+  in loci for XP-nSL (default 100). Set to 0 or a negative value for no
+  limit.
+
+- gap_scale:
+
+  gaps between loci longer than this (in bp) have their distance scaled
+  by `gap_scale / gap`.
+
+- max_gap:
+
+  a core is skipped if its extension reaches a gap between loci longer
+  than this (in bp).
+
+- trunc_ok:
+
+  if `TRUE`, cores whose extension reaches the end of the chromosome
+  before stopping are integrated up to the end, rather than skipped.
+
+- alt:
+
+  if `TRUE`, homozygosity is computed as the sum of squared haplotype
+  frequencies, rather than from pairs of haplotypes (selscan's `--alt`).
+  This never falls below 1 / m in a class of m haplotypes, so iHS and
+  nSL then also stop extending once all haplotypes (individuals, for
+  unphased data) are distinct, as selscan v3.1.0 does.
+
+- map:
+
+  for XP-EHH, either "genetic" (the default, using the `genetic_dist`
+  column of the loci table) or "physical" (using the physical position
+  in Mb, as selscan's `--pmap`).
+
+- phased:
+
+  `NULL` (the default) to use the phased statistics if the data are
+  phased (see
+  [`is_phased()`](https://evolecolgroup.github.io/tidypopgen/reference/is_phased.html))
+  and the unphased ones otherwise; `FALSE` to use the unphased
+  statistics on phased data.
+
+- n_cores:
+
+  number of threads. With very large samples (more than about 300,000
+  haplotypes) the scan is limited by the memory of the machine rather
+  than by its processor, and can be faster with fewer threads (e.g. 4
+  instead of 8): it is worth timing a few values.
+
+## Value
+
+A tibble with one row per locus, with columns `name`, `chromosome`,
+`position`, `freq_a` and `freq_b` (frequency of the alternate allele in
+each population), `ihh_a` and `ihh_b` (`sl_a` and `sl_b` for XP-nSL),
+the unstandardised (`xpehh`, `xpnsl`) and standardised (`xpehh_std`,
+`xpnsl_std`) scores, and `status` (see
+[`loci_ihs()`](https://evolecolgroup.github.io/tidygensel/reference/loci_ihs.md)).
+
+## Details
+
+For each core, EHH of all haplotypes of each population is integrated
+outwards (from the homozygosity at the core itself) until the EHH of the
+two populations pooled together decays to `cutoff`, giving `ihh_a` and
+`ihh_b` (`sl_a` and `sl_b` for XP-nSL). The unstandardised score is
+`log10(ihh_a / ihh_b)`, so that positive values suggest selection in
+`pop_a`. Scores are standardised genome-wide, with the mean and standard
+deviation of the unstandardised scores of all loci with a score (Rahman
+et al. 2026, Eq. 15), in the `xpehh_std` (or `xpnsl_std`) column. This
+includes the loci where `pop_a` carries only the derived allele
+(`freq_a = 1`), which selscan's `norm --xpehh` and `--xpnsl` leave out,
+as a side effect of using a single frequency bin `[0, 1)`: the
+standardised scores can therefore differ slightly from selscan's (by up
+to 0.008 on selscan's example data). Distances, gaps and truncation are
+handled as for
+[`loci_ihs()`](https://evolecolgroup.github.io/tidygensel/reference/loci_ihs.md)
+(iHS for XP-EHH, nSL for XP-nSL, where each locus counts as a distance
+of 1). The loci that segregate in the two populations pooled together
+are used to build haplotypes and as cores (there is no filter on allele
+frequency). Loci that are monomorphic in the pooled sample are not used,
+as in selscan v3.1.0: they split no haplotypes, but would count in the
+distance of XP-nSL and change the gap scaling. Loci can not have missing
+genotypes. With unphased data, a population of a single individual has a
+single multilocus genotype, whose EHH (a fraction of pairs) is
+undefined: all cores then have status "too_few" (unless `alt = TRUE`).
+
+## References
+
+Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+analysis with selscan. Human Population Genetics and Genomics 6(2):
+0005.
+[doi:10.47248/hpgg2606020005](https://doi.org/10.47248/hpgg2606020005)
+
+Sabeti PC, Varilly P, Fry B, et al. (2007) Genome-wide detection and
+characterization of positive selection in human populations. Nature 449:
+913-918.
+
+Szpiech ZA, Novak TE, Bailey NP, Stevison LS (2021) Application of a
+novel haplotype-based scan for local adaptation to study high-altitude
+adaptation in rhesus macaques. Evolution Letters 5: 408-421.
+
+Szpiech ZA (2024) selscan 2.0: scanning for sweeps in unphased data.
+Bioinformatics 40: btae006.
+
+## Examples
+
+``` r
+x <- example_phased_gt()
+x <- dplyr::group_by(x, population)
+xp <- loci_xpehh(x, pop_a = "pop1", pop_b = "pop2")
+xp[xp$status == "ok", ]
+#> # A tibble: 1,894 × 10
+#>    name    chromosome position  freq_a freq_b   ihh_a   ihh_b    xpehh xpehh_std
+#>    <chr>   <fct>         <int>   <dbl>  <dbl>   <dbl>   <dbl>    <dbl>     <dbl>
+#>  1 Locus52 1             13200 0       0.0887 0.00475 0.00421  0.0526     0.716 
+#>  2 Locus53 1             13201 0       0.137  0.00475 0.00418  0.0551     0.739 
+#>  3 Locus54 1             13600 0.226   0.0161 0.00476 0.00483 -0.00713    0.148 
+#>  4 Locus55 1             13601 0.589   0.556  0.00432 0.00421  0.0118     0.328 
+#>  5 Locus56 1             14000 0.589   0.556  0.00432 0.00421  0.0118     0.328 
+#>  6 Locus57 1             14001 0.315   0.387  0.00418 0.00414  0.00455    0.259 
+#>  7 Locus58 1             14400 0.00806 0      0.00438 0.00443 -0.00462    0.172 
+#>  8 Locus59 1             14800 0.274   0.169  0.00424 0.00429 -0.00506    0.168 
+#>  9 Locus60 1             14801 0.0645  0.0161 0.00439 0.00455 -0.0151     0.0719
+#> 10 Locus61 1             15200 0.411   0.444  0.00447 0.00435  0.0120     0.330 
+#> # ℹ 1,884 more rows
+#> # ℹ 1 more variable: status <fct>
+```

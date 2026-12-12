@@ -1,0 +1,249 @@
+# Integrated haplotype score (iHS) and number of segregating sites by length (nSL)
+
+`loci_ihs()` computes the integrated haplotype score (iHS, Voight et al.
+2006) and `loci_nsl()` the number of segregating sites by length (nSL,
+Ferrer-Admetlla et al. 2014) at each locus, for phased haplotypes or, as
+in selscan 2.0 (Szpiech 2024), for unphased multilocus genotypes. The
+definitions, defaults and filters follow selscan (Szpiech & Hernandez
+2014; Rahman et al. 2026); see Details.
+
+## Usage
+
+``` r
+loci_ihs(
+  .x,
+  maf = 0.05,
+  cutoff = 0.05,
+  max_extend = 1e+06,
+  gap_scale = 20000,
+  max_gap = 2e+05,
+  keep_low_freq = FALSE,
+  trunc_ok = FALSE,
+  alt = FALSE,
+  map = c("genetic", "physical"),
+  phased = NULL,
+  n_bins = 100,
+  detailed = FALSE,
+  n_cores = 1
+)
+
+loci_nsl(
+  .x,
+  maf = 0.05,
+  max_extend = 100,
+  gap_scale = 20000,
+  max_gap = 2e+05,
+  keep_low_freq = FALSE,
+  trunc_ok = FALSE,
+  alt = FALSE,
+  phased = NULL,
+  n_bins = 100,
+  detailed = FALSE,
+  n_cores = 1
+)
+```
+
+## Arguments
+
+- .x:
+
+  a
+  [`tidypopgen::gen_tibble`](https://evolecolgroup.github.io/tidypopgen/reference/gen_tibble.html),
+  possibly grouped by population (in which case statistics are computed
+  separately for each group).
+
+- maf:
+
+  minimum minor allele frequency of core loci (and, unless
+  `keep_low_freq = TRUE`, of loci used to build haplotypes).
+
+- cutoff:
+
+  EHH value at which integration stops (iHS only).
+
+- max_extend:
+
+  maximum extension from the core, in bp for iHS (default 1 Mb) and in
+  loci for nSL (default 100). Set to 0 or a negative value for no limit.
+
+- gap_scale:
+
+  gaps between loci longer than this (in bp) have their distance scaled
+  by `gap_scale / gap`.
+
+- max_gap:
+
+  a core is skipped if its extension reaches a gap between loci longer
+  than this (in bp).
+
+- keep_low_freq:
+
+  if `TRUE`, loci with a minor allele frequency below `maf` are used to
+  build haplotypes (but are still not used as cores).
+
+- trunc_ok:
+
+  if `TRUE`, cores whose extension reaches the end of the chromosome
+  before stopping are integrated up to the end, rather than skipped.
+
+- alt:
+
+  if `TRUE`, homozygosity is computed as the sum of squared haplotype
+  frequencies, rather than from pairs of haplotypes (selscan's `--alt`).
+  This never falls below 1 / m in a class of m haplotypes, so iHS and
+  nSL then also stop extending once all haplotypes (individuals, for
+  unphased data) are distinct, as selscan v3.1.0 does.
+
+- map:
+
+  for iHS, either "genetic" (the default, using the `genetic_dist`
+  column of the loci table) or "physical" (using the physical position
+  in Mb, as selscan's `--pmap`).
+
+- phased:
+
+  `NULL` (the default) to use the phased statistics if the data are
+  phased (see
+  [`is_phased()`](https://evolecolgroup.github.io/tidypopgen/reference/is_phased.html))
+  and the unphased ones otherwise; `FALSE` to use the unphased
+  statistics on phased data.
+
+- n_bins:
+
+  number of allele frequency bins used to standardise the scores (see
+  [`standardise_by_freq()`](https://evolecolgroup.github.io/tidygensel/dev/reference/standardise_by_freq.md)).
+
+- detailed:
+
+  if `TRUE`, also return the integrals for each direction from the core
+  (`_down` towards lower positions and `_up` towards higher positions).
+
+- n_cores:
+
+  number of threads. With very large samples (more than about 300,000
+  haplotypes) the scan is limited by the memory of the machine rather
+  than by its processor, and can be faster with fewer threads (e.g. 4
+  instead of 8): it is worth timing a few values.
+
+## Value
+
+A tibble with one row per locus (and group, if `.x` is grouped), with
+columns `group` (only if `.x` is grouped), `name`, `chromosome`,
+`position`, `freq` (frequency of the alternate allele), the integrated
+EHH (`ihh1` and `ihh0` for iHS on phased data, `sl1` and `sl0` for nSL;
+see Details for unphased data), the unstandardised (`ihs`, `nsl`) and
+standardised (`ihs_std`, `nsl_std`) scores, and `status`, a factor (with
+the levels "not_core", "ok", "edge", "gap", "hets", "too_few" and
+"zero_ihh", in this order, for every statistic), which is "ok" for loci
+with a score, and otherwise gives the reason why there is none:
+"not_core" (not a core locus), "edge" (end of chromosome reached), "gap"
+(gap larger than `max_gap`), "hets" (unphased data, too many
+heterozygotes), "too_few" (too few haplotypes, or homozygous
+individuals, carry one of the alleles; see Details; for XP statistics, a
+population of a single individual with unphased data) or "zero_ihh" (an
+integral is zero).
+
+## Details
+
+The alternate allele is treated as the derived allele (as selscan treats
+the allele coded as 1). Unstandardised scores are `log10(iHH1 / iHH0)`
+for phased data, where `iHH1` and `iHH0` are the integrals of the EHH
+decay of haplotypes carrying the alternate (1) and reference (0) allele
+at the core locus. They should be standardised in bins of allele
+frequency (see
+[`standardise_by_freq()`](https://evolecolgroup.github.io/tidygensel/dev/reference/standardise_by_freq.md));
+this is done genome-wide (i.e. across all chromosomes in `.x`, within
+each group) and returned in the `ihs_std` (or `nsl_std`) column.
+
+**Loci and cores.** Unless `keep_low_freq = TRUE`, loci with a minor
+allele frequency (in the population being analysed) below `maf` are
+removed before building haplotypes, as done by default in selscan. Core
+loci are those with a minor allele frequency of at least `maf`. Loci
+have to be sorted by position within each chromosome, and the retained
+loci can not have missing genotypes (EHH-based statistics require
+complete data).
+
+**EHH decay.** From each core, EHH is computed for increasing distances
+in each direction, and integrated with the trapezoid rule. For iHS, the
+distance is the genetic distance (from `genetic_dist`, or the physical
+distance if `map = "physical"`), and integration stops, separately for
+each allele, at the first locus where EHH is at or below `cutoff`; the
+extension stops when both alleles have decayed, or when it reaches
+`max_extend` bp from the core. For nSL, each locus counts as a distance
+of 1, there is no cutoff (EHH is integrated until all haplotypes are
+distinct), and the extension stops after `max_extend` loci. In both
+cases, an interval longer than `gap_scale` bp has its distance scaled by
+`gap_scale / gap`, and a core is skipped if the extension reaches an
+interval longer than `max_gap` bp, or the end of the chromosome (unless
+`trunc_ok = TRUE`), before stopping.
+
+**Unphased data.** For unphased data (Szpiech 2024), each individual's
+multilocus genotype plays the role of a haplotype. `ihh2` and `ihh0` are
+the integrated EHH of individuals homozygous for the alternate and
+reference allele at the core, and `ihh_not2` and `ihh_not0` those of the
+individuals that are not homozygous for the alternate and reference
+allele respectively; `lr2 = log10(ihh2 / ihh_not2)`,
+`lr0 = log10(ihh0 / ihh_not0)`, and the score is `lr2` if `lr2 > lr0`,
+and `-lr0` otherwise. Cores where the frequency of heterozygotes is
+above `1 - maf` are skipped. For iHS, the curves of the two homozygous
+classes stop at their own decay, and the two complementary curves are
+integrated until both have decayed. For nSL, which has no cutoff, each
+curve is integrated until all its individuals are distinct, and the
+extension stops when all individuals are distinct, or after `max_extend`
+loci (as in selscan v3).
+
+**Too few haplotypes.** EHH is the fraction of the pairs of haplotypes
+(of a class: those carrying an allele at the core, or a genotype for
+unphased data) that are identical, which is undefined for a class with
+fewer than 2 members (Rahman et al. 2026, Eq. 1, 3 and 9). Unlike
+selscan, which sets EHH to 1 at the core and scores them, cores where
+fewer than 2 haplotypes carry the alternate or the reference allele
+(phased data), or where fewer than 2 individuals are homozygous for the
+alternate or the reference allele (unphased data, including cores where
+all individuals are heterozygous), are skipped with status "too_few".
+With `alt = TRUE`, where homozygosity is the sum of squared haplotype
+frequencies, a single member is enough. In small samples this can skip
+many unphased cores.
+
+## References
+
+Voight BF, Kudaravalli S, Wen X, Pritchard JK (2006) A map of recent
+positive selection in the human genome. PLoS Biology 4: e72.
+
+Ferrer-Admetlla A, Liang M, Korneliussen T, Nielsen R (2014) On
+detecting incomplete soft or hard selective sweeps using haplotype
+structure. Molecular Biology and Evolution 31: 1275-1291.
+
+Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
+analysis with selscan. Human Population Genetics and Genomics 6(2):
+0005.
+[doi:10.47248/hpgg2606020005](https://doi.org/10.47248/hpgg2606020005)
+
+Szpiech ZA, Hernandez RD (2014) selscan: an efficient multithreaded
+program to perform EHH-based scans for positive selection. Molecular
+Biology and Evolution 31: 2824-2827.
+
+Szpiech ZA (2024) selscan 2.0: scanning for sweeps in unphased data.
+Bioinformatics 40: btae006.
+
+## Examples
+
+``` r
+x <- example_phased_gt()
+ihs <- loci_ihs(dplyr::group_by(x, population))
+ihs[ihs$status == "ok", ]
+#> # A tibble: 9,225 × 10
+#>    group name     chromosome position  freq   ihh1   ihh0     ihs ihs_std status
+#>    <chr> <chr>    <fct>         <int> <dbl>  <dbl>  <dbl>   <dbl>   <dbl> <fct> 
+#>  1 pop1  1_112750 1            112750  0.51 0.0182 0.0509 -0.448   -1.32  ok    
+#>  2 pop1  1_113768 1            113768  0.49 0.0509 0.0195  0.416    0.800 ok    
+#>  3 pop1  1_114707 1            114707  0.51 0.0195 0.0509 -0.416   -1.24  ok    
+#>  4 pop1  1_117411 1            117411  0.49 0.0600 0.0195  0.487    0.939 ok    
+#>  5 pop1  1_119302 1            119302  0.36 0.0291 0.0328 -0.0519  -0.459 ok    
+#>  6 pop1  1_125340 1            125340  0.44 0.0705 0.0160  0.645    1.02  ok    
+#>  7 pop1  1_127433 1            127433  0.44 0.0705 0.0140  0.703    1.18  ok    
+#>  8 pop1  1_136438 1            136438  0.48 0.0316 0.0384 -0.0843  -0.601 ok    
+#>  9 pop1  1_136982 1            136982  0.58 0.0327 0.0395 -0.0815  NA     ok    
+#> 10 pop1  1_138720 1            138720  0.24 0.137  0.0162  0.928    1.23  ok    
+#> # ℹ 9,215 more rows
+```
