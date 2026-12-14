@@ -1196,8 +1196,7 @@ tidygensel and gensel are free software (GPL-3), available at
 <https://github.com/EvolEcolGroup/gensel> [@gensel_github]. The shared C++
 code is in the `src/` directory of tidygensel, and gensel includes
 tidygensel as a git submodule, pinned to the commit whose code it compiles.
-[**TODO:** archive the versions used in the paper (e.g. Zenodo) and give
-their DOIs; pin gensel's submodule to the archived tidygensel release.]{.todo}
+The versions used in the paper will be uploaded to Zenodo upon final acceptance.
 The scripts of the benchmark are in the `paper/benchmark`
 directory of the repository, with the runner of the final timings in
 `dev_notes/benchmark/run_retime.sh`; the summary files of the runs
