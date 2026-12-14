@@ -548,8 +548,9 @@ resolved as in exact arithmetic.
 Together, the PBWT and monotone stack recover the distribution of pairwise 
 match lengths at each core in time linear in the number of haplotypes. This 
 distribution determines the complete EHH curve, without explicitly extending 
-haplotypes from the core. The remaining challenge is to integrate these curves 
-while respecting the stopping and distance conventions of selscan.
+haplotypes from the core. The operations above integrate it with the stopping and 
+distance conventions of selscan. Since only the part of a curve before EHH decays 
+is used, the next section shows how the other edges are discarded before the stack.
 
 ## Only the edges before EHH decays {#sec-cap}
 
