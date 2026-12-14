@@ -30,31 +30,7 @@ affiliations:
     country: China
 date: last-modified
 abstract: |
-  Statistics based on extended haplotype homozygosity (EHH), including iHS,
-  nSL, XP-EHH, XP-nSL and iHH12, are widely used to detect recent positive
-  selection. Established implementations extend haplotypes outwards from
-  each core locus, so the cost per core grows with how far homozygosity
-  persists, which is furthest around sweeps. We show that these statistics
-  can instead be computed exactly from a positional Burrows–Wheeler
-  transform (PBWT) swept once along each chromosome in each direction. At a
-  core locus, the PBWT gives the match length of every pair of haplotypes
-  as a minimum over adjacent haplotypes. A monotone stack attributes all
-  pairs to adjacent pairs in time linear in the number of haplotypes,
-  yielding the exact EHH curve, which is integrated with selscan's
-  stopping, gap-scaling, maximum-extension and chromosome-end rules. The
-  cost of a core therefore hardly depends on how far EHH extends. 
-  Adjacent pairs that match beyond the decay of EHH are discarded before
-  the stack, using the decay at the previous core as a guide.
-  Cross-population statistics use a pooled PBWT with population prefix
-  counts, iHH12 merges haplotype groups by decreasing match length, and
-  unphased statistics use a three-allele PBWT of multilocus genotypes. The
-  method is implemented in a dependency-free C++ library with two front
-  ends, the R package tidygensel (on tidypopgen file-backed matrices) and
-  the command-line tool gensel (on VCF files). Both run in parallel and
-  reproduce selscan v3.1.0 at every core where EHH is defined. On whole
-  human chromosomes and simulated data, their scans were much faster than
-  those of selscan, and tidygensel remained faster when the import of the
-  VCF file was included.
+  Statistics based on extended haplotype homozygosity (EHH), including iHS, nSL, XP-EHH, XP-nSL and iHH12, are widely used to detect recent positive selection. Existing implementations extend haplotypes outwards from each core locus, making their computational cost dependent on the extent of haplotype homozygosity, particularly around selective sweeps. Here, we introduce a new algorithm that computes EHH-based statistics exactly using the positional Burrows–Wheeler transform (PBWT), requiring only one sweep along each chromosome in each direction. By exploiting the relationship between adjacent haplotype matches in the PBWT and the match lengths of all haplotype pairs, we recover EHH curves in time linear in the number of haplotypes, largely independently of the distance over which homozygosity persists. The approach supports within-population and cross-population statistics, including analyses of unphased genotypes, while preserving the definitions and conventions of selscan. We implement the algorithm in a shared C++ library with two interfaces: tidygensel, an R package operating on tidypopgen file-backed genotype matrices, and gensel, a command-line tool operating directly on VCF files. Both implementations reproduce selscan v3.1.0 wherever EHH is defined, with only negligible numerical differences. Across benchmarks using whole human chromosomes and simulated data, gensel was 10–420 times faster than selscan when including input processing (median 27-fold). These improvements make EHH-based selection scans substantially more efficient, particularly for large genomic datasets and simulation-intensive analyses.
 keywords:
   - positive selection
   - extended haplotype homozygosity
@@ -135,8 +111,9 @@ XP-EHH; positional Burrows–Wheeler transform; R package; command-line tool.
 :::
 
 <!--
-Notes for the authors
-- Text in [TODO: ...] needs your input. Every timing of the Results comes
+Notes
+- Text in [TODO: ...] needs your input. 
+- Every timing of the Results comes
   from the benchmark runs of 9 and 10 December 2026 (paper/R/bench_results.R
   reads them from dev_notes/benchmark/); the history of the optimisations,
   at the end of the Performance section, quotes development measurements.
@@ -402,6 +379,14 @@ Hardy–Weinberg proportions, a locus with a minor allele frequency of 0.1 has
 on average only $0.01\,n$ individuals homozygous for the minor allele in a
 sample of $n$ individuals (@sec-res-valid).
 
+
+Rather than extending haplotypes independently from each core locus, our 
+approach processes the chromosome sequentially using the PBWT. At each locus, 
+the PBWT provides a compact representation of the matching lengths between 
+haplotypes. The following sections show how this information can be used to 
+compute EHH without explicitly comparing all haplotype pairs or extending 
+each core separately.
+
 ## The positional Burrows–Wheeler transform {#sec-pbwt}
 
 In a forward sweep, the loci of a chromosome are added in order of position;
@@ -448,6 +433,13 @@ The $M-1$ adjacent match lengths (@eq-ell) thus encode the match lengths of
 all $\binom{M}{2}$ pairs (@fig-schematic C).
 
 ## From adjacent match lengths to EHH curves {#sec-curves}
+
+Although the PBWT stores match lengths only between adjacent haplotypes, 
+these are sufficient to determine the match lengths of all haplotype pairs. 
+Since EHH depends only on the distribution of these match lengths, we need 
+to count how many pairs have each match length, rather than enumerate the 
+pairs themselves. We show below how to obtain these counts in linear time 
+using a monotone stack.
 
 **Attribution of pairs to edges.** Consider a block of $m$ haplotypes at
 positions $0,\dots,m-1$ of the order, with adjacent match lengths
@@ -554,6 +546,12 @@ truncate) and give the same sums of trapezoids, up to floating-point rounding
 ratio of two exact integers, so that ties between EHH and the cutoff are
 resolved as in exact arithmetic.
 
+Together, the PBWT and monotone stack recover the distribution of pairwise 
+match lengths at each core in time linear in the number of haplotypes. This 
+distribution determines the complete EHH curve, without explicitly extending 
+haplotypes from the core. The remaining challenge is to integrate these curves 
+while respecting the stopping and distance conventions of selscan.
+
 ## Only the edges before EHH decays {#sec-cap}
 
 Only the part of a curve up to the first offset where EHH reaches the
@@ -604,6 +602,11 @@ of the iHS cores needed a second attempt; tighter margins were slower, and
 wider ones kept more edges. nSL has no cutoff, and its EHH rarely reaches
 zero within its maximum extension of 100 loci, so it gains only from
 discarding the edges beyond $T_{\max}$.
+
+The same PBWT representation and pair-counting approach can be used for all 
+the EHH-based statistics considered here. What differs between statistics is 
+which haplotype pairs contribute to each curve and how those curves are 
+combined. We describe these adaptations below.
 
 ## Cross-population statistics {#sec-xp}
 
@@ -689,6 +692,11 @@ where EHH12 is at or below the cutoff [@torres2018], which the cap bounds
 integrated as above.
 
 ## Implementation {#sec-implementation}
+
+Having described how EHH statistics are recovered from the PBWT, we now turn 
+to their implementation in tidygensel and gensel. We first describe the 
+handling of genotype data and computational parallelisation, then explain 
+how we validated the results against selscan and assessed computational performance.
 
 **Shared code.** The method is implemented in C++17 and depends only on the
 standard library and, optionally, on OpenMP (S1 in Supplementary Material). 
@@ -1167,12 +1175,7 @@ cross-population statistics than for the single-population ones at a similar
 $\bar T$. With eight threads, they were `r bn$xp_gs_x` times for phased XP-EHH
 on chromosome 1 (404 haplotypes, $\bar T$ = `r bn$tbar_xp`), against
 `r bn$c1_gs_x` times for phased iHS on the same chromosome (5,006 haplotypes,
-$\bar T$ = `r bn$tbar_c1`). The difference had been larger during development. 
-The second round of optimisations reduced the kernel's processor cycles by 75% 
-for XP-EHH, against 34% for iHS (S5 in Supplementary Material), mainly by 
-discarding the edges beyond the decay of EHH. Until then, most of the cost of XP 
-cores lay in processing edges that did not change EHH, not in the PBWT update.
-Because the cost of a scan is predictable, close to $O(ML)$ whatever the
+$\bar T$ = `r bn$tbar_c1`). Because the cost of a scan is predictable, close to $O(ML)$ whatever the
 haplotype structure of the data, the PBWT also suits the repeated
 computation of statistics on simulated data for machine-learning
 classifiers [@rahman2025], and analyses with large maximum extensions or
