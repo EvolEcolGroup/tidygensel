@@ -555,8 +555,12 @@ bench_numbers <- function(cells, timings) {
     if (length(x)) sprintf("%.1f", max(x)) else "–"
   }
   c19 <- function(tool_id, th) get(tool_id, "chr19", "ihs", "phased", th)
-  p500 <- function(tool_id, phasing_id, th) {
-    bench_time(get(tool_id, "scale_500k", "ihs", phasing_id, th))
+  p500 <- function(tool_id, phasing_id, th, what = "scan_s") {
+    bench_time(get(tool_id, "scale_500k", "ihs", phasing_id, th, what))
+  }
+  # total time of phased iHS (the whole run) of a tool on a dataset
+  tot <- function(tool_id, dataset_id, th) {
+    get(tool_id, dataset_id, "ihs", "phased", th, "total_s")
   }
   # the outputs of the re-timings, compared with those of December
   ident <- bench_read_retime("identical.tsv")
@@ -573,13 +577,23 @@ bench_numbers <- function(cells, timings) {
     tbar[, c("dataset", "stat", "phasing", "mean_T_per_dir")],
     by = c("dataset", "stat", "phasing")
   )
+  # the same with the speedups of the whole runs (total times)
+  x_tbar_t <- merge(
+    merge(
+      cells[cells$tool == "selscan3" & in_set, c(k, "total_s")],
+      cells[cells$tool == "tidygensel" & in_set, c(k, "total_s")],
+      by = k, suffixes = c("_ss", "_tg")
+    ),
+    tbar[, c("dataset", "stat", "phasing", "mean_T_per_dir")],
+    by = c("dataset", "stat", "phasing")
+  )
   tbar_of <- function(dataset_id, stat_id, phasing_id = "phased") {
     bench_tbar(tbar, dataset_id, stat_id, phasing_id)
   }
   # scan speedup of gensel over selscan for one analysis
-  gs_x_of <- function(dataset_id, stat_id) {
-    ss <- get("selscan3", dataset_id, stat_id, "phased", th)
-    times(ss / get("gensel", dataset_id, stat_id, "phased", th))
+  gs_x_of <- function(dataset_id, stat_id, what = "scan_s") {
+    ss <- get("selscan3", dataset_id, stat_id, "phased", th, what)
+    times(ss / get("gensel", dataset_id, stat_id, "phased", th, what))
   }
   list(
     c19_loci = format(max(timings$n_scored[is_c19], na.rm = TRUE),
@@ -665,6 +679,42 @@ bench_numbers <- function(cells, timings) {
     # gensel's scans (the kernel, the genotypes in memory): XP-EHH against
     # iHS on chromosome 1
     xp_gs_x = gs_x_of("xp_chr1", "xpehh"), c1_gs_x = gs_x_of("chr1", "ihs"),
+    # the same with whole runs (total times)
+    xp_gs_xt = gs_x_of("xp_chr1", "xpehh", "total_s"),
+    c1_gs_xt = gs_x_of("chr1", "ihs", "total_s"),
+    # whole runs (total times) of phased iHS
+    c19_tg_t1 = bench_time(tot("tidygensel", "chr19", 1)),
+    c19_tg_t = bench_time(tot("tidygensel", "chr19", th)),
+    c19_gs_t1 = bench_time(tot("gensel", "chr19", 1)),
+    c19_gs_t = bench_time(tot("gensel", "chr19", th)),
+    c19_ss_t1 = bench_time(tot("selscan3", "chr19", 1)),
+    c19_ss_t = bench_time(tot("selscan3", "chr19", th)),
+    c19_xt1 = times(tot("selscan3", "chr19", 1) / tot("tidygensel", "chr19", 1)),
+    c19_xt = times(tot("selscan3", "chr19", th) / tot("tidygensel", "chr19", th)),
+    sw_ss_t = bench_time(tot("selscan3", "sim_sweep", th)),
+    sw_tg_t = bench_time(tot("tidygensel", "sim_sweep", th)),
+    sw_gs_t = bench_time(tot("gensel", "sim_sweep", th)),
+    c1_tg_t = bench_time(tot("tidygensel", "chr1", th)),
+    c1_ss_t = bench_time(tot("selscan3", "chr1", th)),
+    nn_tg_t = bench_time(tot("tidygensel", "sim_neutral", th)),
+    nn_ss_t = bench_time(tot("selscan3", "sim_neutral", th)),
+    tg_total_med = bench_time(stats::median(cells$total_s[is_tg])),
+    p500t_tg4 = p500("tidygensel", "phased", 4, "total_s"),
+    p500t_tg = p500("tidygensel", "phased", th, "total_s"),
+    p500t_gs4 = p500("gensel", "phased", 4, "total_s"),
+    p500t_gs = p500("gensel", "phased", th, "total_s"),
+    u500t_tg4 = p500("tidygensel", "unphased", 4, "total_s"),
+    u500t_tg = p500("tidygensel", "unphased", th, "total_s"),
+    c1_tg_totals = bench_time(sum_of("tidygensel", "chr1", th, "total_s")),
+    c1_tg_totals1 = bench_time(sum_of("tidygensel", "chr1", 1, "total_s")),
+    tbar_r_total = if (nrow(x_tbar_t) > 2) {
+      sprintf("%.2f", stats::cor(
+        log(x_tbar_t$mean_T_per_dir),
+        log(x_tbar_t$total_s_ss / x_tbar_t$total_s_tg)
+      ))
+    } else {
+      "–"
+    },
     ident_n = if (is.null(ident)) "–" else nrow(ident),
     ident_ok = !is.null(ident) && all(startsWith(ident$verdict, "identical"))
   )
