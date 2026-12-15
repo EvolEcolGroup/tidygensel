@@ -1194,8 +1194,17 @@ extreme scores, could be added to gensel.
 
 tidygensel and gensel are free software (GPL-3), available at
 <https://github.com/EvolEcolGroup/tidygensel> [@tidygensel_github] and
-<https://github.com/EvolEcolGroup/gensel> [@gensel_github]. The shared C++
-code is in the `src/` directory of tidygensel, and gensel includes
+<https://github.com/EvolEcolGroup/gensel> [@gensel_github]. A precompiled
+version of tidygensel is available from R-universe
+(<https://evolecolgroup.r-universe.dev/tidygensel>). It can be installed in R, 
+together with its dependencies, with the following command.
+
+```r
+install.packages("tidygensel",
+  repos = c("https://evolecolgroup.r-universe.dev",
+            "https://cloud.r-project.org"))
+```
+The shared C++ code is in the `src/` directory of tidygensel, and gensel includes
 tidygensel as a git submodule, pinned to the commit whose code it compiles.
 The versions used in the paper will be uploaded to Zenodo upon final acceptance.
 The scripts of the benchmark are in the `paper/benchmark`
