@@ -1,5 +1,5 @@
 ---
-title: "tidygensel and gensel: exact EHH-based selection scans with the positional Burrows–Wheeler transform"
+title: "tidygensel and gensel: exact EHH-based selection scans with the positional Burrows-Wheeler transform"
 shorttitle: "PBWT-based EHH selection scans"
 author:
   - name: Jia-Xu Han
@@ -30,7 +30,7 @@ affiliations:
     country: China
 date: last-modified
 abstract: |
-  Statistics based on extended haplotype homozygosity (EHH), including iHS, nSL, XP-EHH, XP-nSL and iHH12, are widely used to detect recent positive selection. Existing implementations extend haplotypes outwards from each core locus, making their computational cost dependent on the extent of haplotype homozygosity, particularly around selective sweeps. Here, we introduce a new algorithm that computes EHH-based statistics exactly using the positional Burrows–Wheeler transform (PBWT), requiring only one sweep along each chromosome in each direction. By exploiting the relationship between adjacent haplotype matches in the PBWT and the match lengths of all haplotype pairs, we recover EHH curves in time linear in the number of haplotypes, largely independently of the distance over which homozygosity persists. The approach supports within-population and cross-population statistics, including analyses of unphased genotypes, while preserving the definitions and conventions of selscan. We implement the algorithm in a shared C++ library with two interfaces: tidygensel, an R package operating on tidypopgen file-backed genotype matrices, and gensel, a command-line tool operating directly on VCF files. Both implementations reproduce selscan v3.1.0 wherever EHH is defined, with only negligible numerical differences. Across benchmarks using whole human chromosomes and simulated data, gensel was 10–420 times faster than selscan when including input processing (median 27-fold). These improvements make EHH-based selection scans substantially more efficient, particularly for large genomic datasets and simulation-intensive analyses.
+  Statistics based on extended haplotype homozygosity (EHH), including iHS, nSL, XP-EHH, XP-nSL and iHH12, are widely used to detect recent positive selection. Existing implementations extend haplotypes outwards from each core locus, making their computational cost dependent on the extent of haplotype homozygosity, particularly around selective sweeps. Here, we introduce a new algorithm that computes EHH-based statistics exactly using the positional Burrows-Wheeler transform (PBWT), requiring only one sweep along each chromosome in each direction. By exploiting the relationship between adjacent haplotype matches in the PBWT and the match lengths of all haplotype pairs, we recover EHH curves in time linear in the number of haplotypes, largely independently of the distance over which homozygosity persists. The approach supports within-population and cross-population statistics, including analyses of unphased genotypes, while preserving the definitions and conventions of selscan. We implement the algorithm in a shared C++ library with two interfaces: tidygensel, an R package operating on tidypopgen file-backed genotype matrices, and gensel, a command-line tool operating directly on VCF files. Both implementations reproduce selscan v3.1.0 wherever EHH is defined, with only negligible numerical differences. Across benchmarks using whole human chromosomes and simulated data, gensel was 10–420 times faster than selscan when including input processing (median 27-fold). These improvements make EHH-based selection scans substantially more efficient, particularly for large genomic datasets and simulation-intensive analyses.
 keywords:
   - positive selection
   - extended haplotype homozygosity
@@ -1193,8 +1193,8 @@ extreme scores, could be added to gensel.
 # Data and code availability {.unnumbered}
 
 tidygensel and gensel are free software (GPL-3), available at
-<https://github.com/EvolEcolGroup/tidygensel> [@tidygensel_github] and
-<https://github.com/EvolEcolGroup/gensel> [@gensel_github]. A precompiled
+<https://github.com/EvolEcolGroup/tidygensel> and
+<https://github.com/EvolEcolGroup/gensel>. A precompiled
 version of tidygensel is available from R-universe
 (<https://evolecolgroup.r-universe.dev/tidygensel>). It can be installed in R, 
 together with its dependencies, with the following command.
