@@ -1220,6 +1220,9 @@ prepare them and the selscan outputs used for validation are in
 compare gensel with tidygensel are in the `tests/` directory of gensel. The 1000 Genomes
 Project data are available from <https://www.internationalgenome.org>.
 
+# Declaration of Competing Interest {.unnumbered}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
 # Acknowledgements {.unnumbered}
 
 Claude Opus was used to implement the algorithms in C++ and R, and to validate the results, as
