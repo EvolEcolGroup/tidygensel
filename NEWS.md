@@ -23,6 +23,9 @@
   rather than 8.5 s, and unphased `loci_ihs(detailed = TRUE)` 6.3 s rather
   than 10.8 s (on a laptop)
 
+* the README points to [gensel](https://github.com/EvolEcolGroup/gensel), the
+  command line program that runs the same scans on VCF files
+
 # tidygensel 0.1.1
 
 * `ehh_decay()` takes the integer name of a locus when the names of the loci

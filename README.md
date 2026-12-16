@@ -21,6 +21,10 @@ backed matrix of the `gen_tibble`. The cost of a scan is linear in the number
 of haplotypes and loci, and grows far more slowly than selscan's with how far
 EHH extends from each core.
 
+To run the same scans from the command line, directly on VCF files and
+without R, use [gensel](https://github.com/EvolEcolGroup/gensel), which is
+built on the same C++ code as `tidygensel`.
+
 ## Installation
 
 A precompiled version of tidygensel is available from
