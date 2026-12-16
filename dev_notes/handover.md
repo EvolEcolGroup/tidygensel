@@ -13,7 +13,6 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 |---|---|---|---|---|
 | `main` | releases: 0.1.1 (`af15dc2`, #25); its website is at the root | none | yes | n/a |
 | `dev` | development: every PR targets `dev`, with one version bump each; 0.1.1.9000 and up; its website is in `dev/` | `main` | yes | n/a |
-| `docs/benchmark-figures` | #33: the benchmark article with figures first and the tables in "Detailed results" (article only, no version bump) | `main` | yes | no |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) and published by GitHub Pages at https://evolecolgroup.github.io/tidygensel/ (`main` at the root, `dev` in `dev/`) | none | yes (CI) | n/a |
 | gensel `perf/reader-serial` | gensel#9: the reader's serial steps (pages prepared ahead, parallel map, mmap); 0.1.0.9001; timed on manica01 | gensel `dev` | yes | no |
 | gensel `perf/parallel-outputs` | gensel#8: the outputs of the populations formatted and written in parallel (the counterpart of #21) | gensel `dev` | yes | no |
@@ -31,19 +30,14 @@ of version. gensel follows the same model: `main` 0.1.0, `dev` 0.1.0.9000
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P1** [review] PR #33 (the benchmark article) into `main`, then `main` into `dev`
-
-- `vignettes/articles/benchmark.Rmd`, laid out as tidygenclust's `admixture_benchmark.Rmd` (Andrea): summary, one question and figure per section, detailed tables, how it was run. Same result files; every table row kept.
-- **Done when:** merged into `main` and `dev`, and both websites show it.
-
-### 2. **P2** [review] gensel#8 and gensel#9 into gensel's `dev`
+### 1. **P2** [review] gensel#8 and gensel#9 into gensel's `dev`
 
 - gensel#9 (`perf/reader-serial`, 0.1.0.9001): chr1 ihs at 8 threads 5.22 to 4.52 s on manica01, outputs identical; numbers and design in `speed_2026-12.md` ("gensel reader: the serial steps"). gensel#8 (`perf/parallel-outputs`, the speed session) also targets `dev` without conflict: the second to merge takes 0.1.0.9002.
 - The overlapping reader was prototyped (~6% of a chr1 run at 8 threads) and left as a recorded experiment (Andrea, 2026-12-11): `speed_2026-12.md`; its patches in `speed_2026-12/reader_pipeline/patches/`.
 - gensel#8: chr19 by population at 8 threads on manica01, iHS 6.19 to 4.63 s; its counterpart #21 is in tidygensel's `dev` (0.1.1.9004).
 - **Done when:** #8 and #9 merged.
 
-### 3. **P2** [decide] Paper TODOs and open decisions
+### 2. **P2** [decide] Paper TODOs and open decisions
 
 - `paper/tidygensel_mbe.qmd`: authors are Jiaxu Han (first) and Andrea
   Manica (last, corresponding), both of the Department of Zoology (Andrea,
@@ -51,7 +45,7 @@ The next steps of `summary.md`, in the same order and with the same labels.
   tidygensel release (Data availability).
 - `dev_notes/decisions.md`: the items marked **[needs you]**.
 
-### 4. **P3** [cleanup] Scratch files
+### 3. **P3** [cleanup] Scratch files
 
 - Laptop (laptopX1), `/media/andrea/annex/tmp/claude/tidygensel/` (360 MB):
   the worktrees `wt_wf`, `wt_article`, `wt_readme`, `wt_map`, `wt_fix`,
@@ -68,7 +62,7 @@ The next steps of `summary.md`, in the same order and with the same labels.
 
 - Empty. retime4 finished on 2026-12-10 at 05:31; its command, and how to
   re-time a later version, are in `benchmark_2026-12.md`. manica01 keeps
-  the benchmark files (task 4).
+  the benchmark files (task 3).
 
 ## Backlog
 

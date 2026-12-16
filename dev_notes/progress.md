@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-16 (laptopX1gen14): the benchmark article merged (#33)
+
+- **Andrea:** focus on full times, as in the paper, to keep the benchmark simple; scan times in the detailed part; then merge, and move to `dev`.
+- **Done:** #33 merged into `main`, and `main` into `dev`. Total times over the same 38 analyses as the paper and the README (same medians: 25, 27, 6.7); scan times and the extension experiment under "Detailed results".
+- **Open:** the README's section Speed still starts with the scan times.
+
 ## 2026-12-16 (laptopX1gen14): branches merged and deleted; the website public
 
 - **Asked (Andrea):** bring in the docs branches, also to `main`; the speed-up belongs to `dev`; delete the old branches; public pages.
