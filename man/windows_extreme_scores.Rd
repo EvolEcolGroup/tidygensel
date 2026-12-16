@@ -74,7 +74,8 @@ bin have no extreme scores, all of them are flagged as top 1\%).
 \examples{
 x <- example_phased_gt()
 nsl <- loci_nsl(dplyr::group_by(x, population))
-windows_extreme_scores(nsl, window_size = 50000, min_loci = 5)
+# 40 windows of 100 kb per population: a single bin of windows
+windows_extreme_scores(nsl, n_quantiles = 1)
 }
 \references{
 Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream

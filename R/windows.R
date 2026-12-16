@@ -60,7 +60,8 @@
 #' @examples
 #' x <- example_phased_gt()
 #' nsl <- loci_nsl(dplyr::group_by(x, population))
-#' windows_extreme_scores(nsl, window_size = 50000, min_loci = 5)
+#' # 40 windows of 100 kb per population: a single bin of windows
+#' windows_extreme_scores(nsl, n_quantiles = 1)
 windows_extreme_scores <- function(scores, score = NULL, two_sided = NULL,
                                    window_size = 1e5, crit = 2,
                                    n_quantiles = 10, min_loci = 10) {

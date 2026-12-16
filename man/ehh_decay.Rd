@@ -46,8 +46,11 @@ to use the unphased statistics on phased data.}
 a tibble with one row per locus used within the window (loci
 removed by the \code{maf} filter, which is applied separately in each group,
 are omitted), for each group if \code{.x} is grouped, with columns \code{group}
-(only if grouped), \code{name},
-\code{position}, \code{distance} (in bp, negative before the focal locus),
+(only if grouped), \code{name}, \code{chromosome} and \code{position} (as in the loci
+table, and in the results of \code{\link[=loci_ihs]{loci_ihs()}}, so that, e.g.,
+\code{\link[tidypopgen:gt_lookup_loci]{tidypopgen::gt_lookup_loci()}} finds the original names of loci read
+with \code{names_as_int = TRUE}), \code{distance} (in bp, negative before the
+focal locus),
 \code{genetic_distance} (from \code{genetic_dist}), and the EHH of each category of
 haplotypes: \code{ehh1}, \code{ehh0} and \code{ehh} for phased data, \code{ehh2}, \code{ehh0} and
 \code{ehh} for unphased data.
@@ -77,7 +80,10 @@ selscan. With \code{alt = FALSE}, phased data give the values of selscan's
 }
 \examples{
 x <- example_phased_gt()
-decay <- ehh_decay(x, locus = "Locus1000", window = 50000)
+# a locus close to the sweep of pop1 in the example data
+decay <- ehh_decay(dplyr::group_by(x, population),
+  locus = "1_1970366", window = 3e5
+)
 head(decay)
 }
 \references{

@@ -1,0 +1,10 @@
+host: manica01
+date: 2026-12-10T21:01:42+00:00
+Model name:                              13th Gen Intel(R) Core(TM) i9-13900
+kernel: 6.8.0-151-generic
+gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+gensel: gensel 0.1.0.9001 (tidygensel core 75184b5506; BGZF blocks decompressed with libdeflate 1.27)
+serial: 9988d36 
+proto: 4a97136 
+prof_serial: 9988d36 (timers)
+prof_proto: 4a97136 (timers)

@@ -1,0 +1,11 @@
+role	tool	version	dataset	stat	phasing	threads	rep	map	trunc_ok	status	wall_s	anon_kb	maxrss_kb	file_kb	cpu_pct	load_s	inner_s	n_scored	out
+workflow	tidygensel	NA	pop_chr19	build	phased	8	1	genetic	1	ok	5.54	536176	555900	23932	243	NA	4.896	1396106	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	pop_chr19	ihs	phased	8	1	genetic	1	ok	7.21	3547896	7949424	4389000	284	0.300	4.953	4058959	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	pop_chr19	nsl	phased	8	1	genetic	1	ok	6.54	3566932	7951128	4389004	251	0.302	4.330	4068077	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	pop_chr19	build	phased	8	2	genetic	1	ok	5.43	519752	555804	24000	246	NA	4.789	1396106	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	pop_chr19	ihs	phased	8	2	genetic	1	ok	7.16	3445392	7947600	4388804	287	0.300	4.952	4058959	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	pop_chr19	nsl	phased	8	2	genetic	1	ok	6.51	3435964	7949256	4388804	251	0.300	4.300	4068077	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	xp_chr19	build	phased	8	1	genetic	1	ok	5.48	519732	555660	23760	245	NA	4.840	1396106	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	xp_chr19	xpehh	phased	8	1	genetic	1	ok	16.6	467044	4852708	4388956	678	0.302	15.553	8453535	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	xp_chr19	build	phased	8	2	genetic	1	ok	5.44	536160	555828	23952	243	NA	4.754	1396106	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19
+workflow	tidygensel	NA	xp_chr19	xpehh	phased	8	2	genetic	1	ok	16.62	482172	4869548	4388768	676	0.299	15.585	8453535	/home/andrea/project_temp/claude/tidygensel/bench/workflows/gt/chr19

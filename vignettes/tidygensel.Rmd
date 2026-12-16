@@ -58,8 +58,9 @@ The translation of bytes into dosages (`code_phased`) is what identifies a
 `gen_tibble` as phased (`is_phased()`), and lets all `tidypopgen` functions
 use phased data as ordinary genotypes. Phased VCF files are read by
 `tidypopgen::gen_tibble()` with `phased = TRUE` (see "Reading VCF files"
-below); here we use a small example dataset (two populations of 62
-individuals, 2000 loci; the example data of selscan):
+below); here we use a small example dataset, simulated with msprime: two
+populations of 50 individuals, typed at 14,922 loci of a chromosome of
+4 Mb, with a selective sweep in `pop1` at 2 Mb (see `?example_phased_gt`):
 
 ```{r}
 x <- example_phased_gt()
@@ -130,7 +131,13 @@ tidypopgen::gt_lookup_loci(x_vcf, top)[
 ```
 
 Functions that take the name of a locus, such as `ehh_decay()`, take its
-integer name (e.g. `locus = top$name[1]`).
+integer name, and their results can be looked up in the same way:
+
+```{r}
+decay_vcf <- ehh_decay(x_vcf, locus = top$name[1], window = 1e5)
+head(tidypopgen::gt_lookup_loci(x_vcf, decay_vcf))
+```
+
 `tidypopgen::gt_restore_loci()` puts the original names back into the
 `gen_tibble`, e.g. once it has been reduced to a region of interest. See
 `?tidypopgen::gt_lookup_loci` for details.
@@ -138,11 +145,12 @@ integer name (e.g. `locus = top$name[1]`).
 ## EHH decay
 
 EHH around a focal locus, for haplotypes carrying the alternate (`ehh1`) and
-reference (`ehh0`) allele, and for all haplotypes (`ehh`):
+reference (`ehh0`) allele, and for all haplotypes (`ehh`). The focal locus
+here is 30 kb from the selected site of `pop1`:
 
 ```{r}
 x_grouped <- dplyr::group_by(x, population)
-decay <- ehh_decay(x_grouped, locus = "Locus1000", window = 50000)
+decay <- ehh_decay(x_grouped, locus = "1_1970366", window = 3e5)
 head(decay)
 ```
 
@@ -154,8 +162,14 @@ decay_long <- tidyr::pivot_longer(decay, c(ehh1, ehh0),
 ggplot(decay_long, aes(distance / 1000, EHH, colour = allele)) +
   geom_step() +
   facet_wrap(~group) +
-  labs(x = "distance from the focal locus (kb)")
+  labs(x = "distance from the focal locus (kb)") +
+  theme_minimal()
 ```
+
+In `pop1`, the haplotypes carrying the reference allele, which rose in
+frequency with the beneficial allele, remain long (EHH is still about 0.5
+100 kb away); in `pop2`, where there was no sweep, EHH decays within a few
+tens of kb.
 
 ## iHS and nSL
 
@@ -189,11 +203,16 @@ summary(nsl$nsl_std)
 
 ```{r, fig.width = 6, fig.height = 3.5, eval = requireNamespace("ggplot2", quietly = TRUE)}
 library(ggplot2)
-ggplot(ihs[ihs$status == "ok", ], aes(position / 1e6, abs(ihs_std))) +
+ggplot(ihs[!is.na(ihs$ihs_std), ], aes(position / 1e6, abs(ihs_std))) +
   geom_point(size = 0.5) +
+  geom_vline(xintercept = 2, colour = "red", alpha = 0.5) +
   facet_wrap(~group, ncol = 1) +
-  labs(x = "position (Mb)", y = "|standardised iHS|")
+  labs(x = "position (Mb)", y = "|standardised iHS|") +
+  theme_minimal()
 ```
+
+Extreme scores cluster around the sweep of `pop1` (red line), while
+`pop2` shows only the scattered extreme scores expected under neutrality.
 
 When scans are run separately (e.g. per chromosome), the scores should be
 standardised again across the whole genome with `standardise_by_freq()`.

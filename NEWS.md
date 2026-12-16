@@ -1,5 +1,20 @@
 # tidygensel (development version)
 
+* new example data (`example_phased_gt()`): two populations of 50
+  individuals typed at 14,922 loci of a chromosome of 4 Mb, simulated with
+  msprime, with a sweep in `pop1`. The scans now find the sweep, so the
+  vignettes show what a sweep looks like, and the scores are standardised
+  with the default 100 frequency bins (the 2,000 loci of selscan's example
+  were too few: all standardised iHS scores were missing, and the plot of
+  the vignette was empty)
+
+* `ehh_decay()` returns the `chromosome` of each locus, as the scans do, so
+  that `tidypopgen::gt_lookup_loci()` takes its output to find the
+  original names of loci read with `names_as_int = TRUE`
+
+* the README and the benchmark article report the timings of tidygensel
+  0.1.1, which reads the VCF files with integer locus names
+
 * faster scans of grouped `gen_tibble`s (identical results): the results of
   all the groups are written into the output in one step, in parallel,
   rather than built for each group and then bound in R. With the 26

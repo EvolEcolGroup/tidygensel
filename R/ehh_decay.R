@@ -33,8 +33,11 @@
 #' @returns a tibble with one row per locus used within the window (loci
 #'   removed by the `maf` filter, which is applied separately in each group,
 #'   are omitted), for each group if `.x` is grouped, with columns `group`
-#'   (only if grouped), `name`,
-#'   `position`, `distance` (in bp, negative before the focal locus),
+#'   (only if grouped), `name`, `chromosome` and `position` (as in the loci
+#'   table, and in the results of [loci_ihs()], so that, e.g.,
+#'   [tidypopgen::gt_lookup_loci()] finds the original names of loci read
+#'   with `names_as_int = TRUE`), `distance` (in bp, negative before the
+#'   focal locus),
 #'   `genetic_distance` (from `genetic_dist`), and the EHH of each category of
 #'   haplotypes: `ehh1`, `ehh0` and `ehh` for phased data, `ehh2`, `ehh0` and
 #'   `ehh` for unphased data.
@@ -49,7 +52,10 @@
 #' @export
 #' @examples
 #' x <- example_phased_gt()
-#' decay <- ehh_decay(x, locus = "Locus1000", window = 50000)
+#' # a locus close to the sweep of pop1 in the example data
+#' decay <- ehh_decay(dplyr::group_by(x, population),
+#'   locus = "1_1970366", window = 3e5
+#' )
 #' head(decay)
 ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
                       keep_low_freq = FALSE, alt = FALSE, phased = NULL) {
@@ -154,6 +160,7 @@ ehh_decay <- function(.x, locus, window = 1e5, maf = 0.05,
     }
     res <- tibble::tibble(
       name = loci$name[in_window],
+      chromosome = loci$chromosome[in_window],
       position = loci$position[in_window],
       distance = loci$position[in_window] - loci$position[focal],
       genetic_distance = loci$genetic_dist[in_window] -

@@ -82,8 +82,10 @@ complementary statistics are more convincing than single extreme values
 
 ## 2. Preparing the data
 
-The example dataset has two populations of 62 diploid individuals, phased,
-typed at 2000 loci with a genetic map (the example data of selscan):
+The example dataset has two populations of 50 diploid individuals, phased,
+typed at 14,922 loci of a chromosome of 4 Mb with a genetic map. It was
+simulated with msprime, with an incomplete sweep in `pop1` at 2 Mb
+(`?example_phased_gt`):
 
 ```{r}
 x <- example_phased_gt()
@@ -146,13 +148,9 @@ haplotypes even under neutrality.
 
 ## 3. Running the scans
 
-The example dataset is small (a few hundred scored loci per population), so
-we standardise iHS and nSL in 10 rather than the default 100 frequency bins
-(see section 4):
-
 ```{r}
-ihs <- loci_ihs(x, n_bins = 10)
-nsl <- loci_nsl(x, n_bins = 10)
+ihs <- loci_ihs(x)
+nsl <- loci_nsl(x)
 xpehh <- loci_xpehh(x, pop_a = "pop1", pop_b = "pop2")
 xpnsl <- loci_xpnsl(x, pop_a = "pop1", pop_b = "pop2")
 ihh12 <- loci_ihh12(x)
@@ -224,14 +222,23 @@ Good practice:
   is in one `gen_tibble`). If scans are run separately, bind the results and
   standardise them again with `standardise_by_freq()`.
 - By default there are 100 frequency bins (as in selscan), and loci in bins
-  with fewer than 20 scores are not standardised. With small datasets, use
-  fewer bins (`n_bins`): with the default, none of the scores of this example
-  would be standardised:
+  with fewer than 20 scores are not standardised. In this example, with
+  about 9,200 scores, a few percent are left without a standardised score
+  (in the sparse bins of rare and common alleles):
 
 ```{r}
-ihs_100 <- loci_ihs(x)
-table(standardised = !is.na(ihs_100$ihs_std), ihs_100$status)
 table(standardised = !is.na(ihs$ihs_std), ihs$status)
+```
+
+- With small datasets, use fewer bins (`n_bins`). In the first 500 kb of
+  the example alone, no score would be standardised with 100 bins:
+
+```{r}
+x_500kb <- x %>% select_loci_if(show_loci(x)$position <= 5e5)
+ihs_500kb <- loci_ihs(x_500kb)
+sum(!is.na(ihs_500kb$ihs_std))
+ihs_500kb <- loci_ihs(x_500kb, n_bins = 10)
+sum(!is.na(ihs_500kb$ihs_std))
 ```
 
 - Genome-wide normalisation assumes that most of the genome evolves
@@ -254,20 +261,23 @@ of windows with similar numbers of scored loci (as the fraction depends on
 the number of loci):
 
 ```{r}
-win_ihs <- windows_extreme_scores(ihs, window_size = 50000, min_loci = 5)
+win_ihs <- windows_extreme_scores(ihs, n_quantiles = 1)
 win_ihs %>% filter(top %in% c(1, 5))
 ```
 
-(In this small example there are only a handful of windows in each bin, so
-the top 1% and 5% are not meaningful; with genome-wide data there are
-thousands of windows.)
+The example has only 40 windows of 100 kb per population, too few to bin
+them by their number of loci, hence a single bin (`n_quantiles = 1`); with
+genome-wide data there are thousands of windows. In `pop1`, the windows in
+the top 1% and 5% are next to the sweep at 2 Mb. `pop2`, which had no
+sweep, has top windows too: some windows are always in the top 1% and 5%,
+so these are candidates to examine, not evidence of selection.
 
 For XP-EHH and XP-nSL, high and low scores (selection in `pop_a` and
 `pop_b` respectively) are counted and ranked separately, since they point to
 sweeps in different populations:
 
 ```{r}
-win_xp <- windows_extreme_scores(xpehh, window_size = 50000, min_loci = 5)
+win_xp <- windows_extreme_scores(xpehh, n_quantiles = 1)
 win_xp %>% filter(top_high %in% c(1, 5) | top_low %in% c(1, 5))
 ```
 
@@ -284,18 +294,19 @@ Choosing windows (following Rahman et al. 2026):
 
 ```{r, fig.width = 7, fig.height = 4, eval = requireNamespace("ggplot2", quietly = TRUE)}
 library(ggplot2)
-ggplot(filter(ihs, status == "ok"), aes(position / 1e6, abs(ihs_std))) +
+ggplot(filter(ihs, !is.na(ihs_std)), aes(position / 1e6, abs(ihs_std))) +
   geom_point(size = 0.4, colour = "grey50") +
   geom_hline(yintercept = 2, linetype = 2) +
   facet_wrap(~group, ncol = 1) +
-  labs(x = "position (Mb)", y = "|standardised iHS|")
+  labs(x = "position (Mb)", y = "|standardised iHS|") +
+  theme_minimal()
 ```
 
 Finally, candidate regions supported by several statistics (e.g. iHS and nSL
 within a population, plus XP-EHH against a reference) are more convincing:
 
 ```{r}
-win_nsl <- windows_extreme_scores(nsl, window_size = 50000, min_loci = 5)
+win_nsl <- windows_extreme_scores(nsl, n_quantiles = 1)
 both <- inner_join(
   filter(win_ihs, top %in% c(1, 5)),
   filter(win_nsl, top %in% c(1, 5)),
@@ -304,6 +315,12 @@ both <- inner_join(
 )
 select(both, group, chromosome, start, end, top_ihs, top_nsl)
 ```
+
+iHS and nSL agree only on the two windows on either side of the sweep of
+`pop1`, which are also the top windows of XP-EHH (above), while each top
+window of `pop2` is flagged by a single statistic. With real data, neutral
+simulations under a realistic demographic model give the number of such
+windows expected by chance.
 
 ## 6. Interpretation and caveats
 
