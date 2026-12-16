@@ -1,0 +1,45 @@
+start Thu 10 Dec 03:11:39 GMT 2026 load  03:11:39 up 16 days, 10:00,  3 users,  load average: 0.16, 0.11, 0.09
+timing Thu 10 Dec 03:12:19 GMT 2026 load  03:12:19 up 16 days, 10:01,  3 users,  load average: 1.20, 0.38, 0.18
+tg main pop ihs nc=8 elapsed 7.353 user 17.718 sys 1.689 rows 36298756 scored 4058959
+tg main pop ihs nc=8 elapsed 4.755 user 16.129 sys 1.063 rows 36298756 scored 4058959
+tg new pop ihs nc=8 elapsed 4.755 user 17.772 sys 1.165 rows 36298756 scored 4058959
+tg new pop ihs nc=8 elapsed 3.630 user 16.744 sys 0.947 rows 36298756 scored 4058959
+tg new pop ihs nc=8 elapsed 4.814 user 18.072 sys 1.136 rows 36298756 scored 4058959
+tg new pop ihs nc=8 elapsed 3.625 user 16.657 sys 0.995 rows 36298756 scored 4058959
+tg main pop ihs nc=8 elapsed 6.461 user 17.800 sys 1.175 rows 36298756 scored 4058959
+tg main pop ihs nc=8 elapsed 4.772 user 16.112 sys 1.071 rows 36298756 scored 4058959
+tg main pop ihs nc=8 elapsed 6.402 user 17.679 sys 1.242 rows 36298756 scored 4058959
+tg main pop ihs nc=8 elapsed 4.762 user 16.170 sys 1.055 rows 36298756 scored 4058959
+tg new pop ihs nc=8 elapsed 4.763 user 17.775 sys 1.145 rows 36298756 scored 4058959
+tg new pop ihs nc=8 elapsed 3.619 user 16.627 sys 0.966 rows 36298756 scored 4058959
+load  03:13:54 up 16 days, 10:02,  3 users,  load average: 2.85, 1.25, 0.52
+tg main pop nsl nc=8 elapsed 5.840 user 13.630 sys 1.235 rows 36298756 scored 4062945
+tg main pop nsl nc=8 elapsed 4.172 user 11.962 sys 1.098 rows 36298756 scored 4062945
+tg new pop nsl nc=8 elapsed 4.145 user 13.574 sys 1.143 rows 36298756 scored 4062945
+tg new pop nsl nc=8 elapsed 2.971 user 12.443 sys 0.974 rows 36298756 scored 4062945
+tg new pop nsl nc=8 elapsed 4.106 user 13.478 sys 1.214 rows 36298756 scored 4062945
+tg new pop nsl nc=8 elapsed 2.952 user 12.425 sys 0.969 rows 36298756 scored 4062945
+tg main pop nsl nc=8 elapsed 5.826 user 13.600 sys 1.189 rows 36298756 scored 4062945
+tg main pop nsl nc=8 elapsed 4.162 user 11.962 sys 1.069 rows 36298756 scored 4062945
+tg main pop nsl nc=8 elapsed 5.852 user 13.625 sys 1.216 rows 36298756 scored 4062945
+tg main pop nsl nc=8 elapsed 4.155 user 11.938 sys 1.104 rows 36298756 scored 4062945
+tg new pop nsl nc=8 elapsed 4.115 user 13.585 sys 1.130 rows 36298756 scored 4062945
+tg new pop nsl nc=8 elapsed 2.979 user 12.527 sys 0.985 rows 36298756 scored 4062945
+load  03:15:20 up 16 days, 10:04,  3 users,  load average: 3.53, 1.82, 0.79
+gs old ihs wall 6.02 user 20.59 sys 1.29 maxrss 2357616
+gs new ihs wall 4.31 user 20.62 sys 1.53 maxrss 2342412
+gs new ihs wall 4.74 user 20.65 sys 1.60 maxrss 2344328
+gs old ihs wall 6.32 user 20.49 sys 1.38 maxrss 2358728
+gs old ihs wall 6.19 user 20.55 sys 1.30 maxrss 2358536
+gs new ihs wall 4.63 user 20.75 sys 1.52 maxrss 2342256
+gensel ihs files 26 differing 0
+load  03:16:04 up 16 days, 10:04,  3 users,  load average: 2.90, 1.88, 0.85
+gs old nsl wall 5.30 user 16.05 sys 1.26 maxrss 2336336
+gs new nsl wall 3.71 user 16.19 sys 1.48 maxrss 2324276
+gs new nsl wall 3.91 user 16.11 sys 1.59 maxrss 2324052
+gs old nsl wall 5.60 user 16.10 sys 1.26 maxrss 2336912
+gs old nsl wall 5.59 user 16.01 sys 1.32 maxrss 2336768
+gs new nsl wall 3.89 user 16.22 sys 1.54 maxrss 2322320
+gensel nsl files 26 differing 0
+load  03:16:44 up 16 days, 10:05,  3 users,  load average: 3.01, 2.07, 0.97
+end Thu 10 Dec 03:16:44 GMT 2026
