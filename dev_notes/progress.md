@@ -7,6 +7,7 @@ Newest entry first. Never rewrite old entries.
 - **Andrea:** merge both into gensel's `dev`; the README's section Speed should lead with total times, as the paper and the article.
 - **gensel:** #9 (0.1.0.9001), then #8 (0.1.0.9002). Before merging, both together: ctest 11/11; outputs byte-identical to `dev` at 0.1.0.9000 on the simulated chr19 (iHS and nSL in 26 populations, iHS in all samples; 1 and 8 threads).
 - **README** (`main`; `dev` as 0.1.1.9006): total times, many populations, then scan times; same numbers.
+- **gensel cleaned up (Andrea):** only `main` and `dev` are left; the worktrees and files of #9 deleted on laptopX1gen14 (681 MB) and manica01 (21 MB), after checking that the timings and the prototype's commits are in `speed_2026-12/`. The code of the dropped experiments, so far only in a worktree, is now in `reader_serial/dropped_experiments.patch`.
 
 ## 2026-12-16 (laptopX1gen14): the benchmark article merged (#33)
 
