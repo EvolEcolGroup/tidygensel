@@ -2,6 +2,40 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-16 (laptopX1gen14): branches merged and deleted; the website public
+
+- **Asked (Andrea):** bring in the docs branches, also to `main`; the speed-up belongs to `dev`; delete the old branches; public pages.
+- **Merged into `dev`:** #30 (with Jiaxu's later paper edits and the R-universe link of `main`; 0.1.1.9003), #31 (notes), #21 (grouped results in C++; conflicts only in the version, NEWS and the notes; 0.1.1.9004).
+- **`main`:** `dev_notes/`, copied from `dev`, and the README's mention of gensel. The other docs that differ (README's example, vignettes, `ehh_decay()`'s help) describe #26's code and wait for the next release.
+- **Website:** GitHub Pages serves `pkgdown-site` (root): `main` at the root, `dev` in `dev/`. The repository was already public.
+- **README** (`main` and `dev`, 0.1.1.9005): the opening section points to gensel (Andrea).
+- **Deleted:** every merged branch; `docs/benchmark-article` and `notes/gensel-reader` had one commit each outside `main` and `dev`, carried by #29 and superseded by #31.
+
+## 2026-12-11 (laptopX1gen14): the overlapping reader left as an experiment
+
+- **Andrea:** leave it (no clean version, no full pipeline): the prototype's ~6% at 8 threads is below the 10% bar. Recorded in `speed_2026-12.md` (decisions table, the prototype's section; its open question removed).
+- **Cleanup:** the prototype's worktree `wt_proto` and branch `proto/reader-pipeline` deleted (its two commits are in `speed_2026-12/reader_pipeline/patches/`, identical patch ids); manica01's `proto_2026-12-10` and `proto2_2026-12-10` deleted (results identical to `reader_pipeline/run1/` and `run2/`).
+
+## 2026-12-10 (laptopX1gen14, manica01): a prototype of the overlapping reader
+
+- **Andrea:** how fragile would overlapping decompression and decoding be; then: prototype it (and will install clang for ThreadSanitizer).
+- **Prototype** (gensel `proto/reader-pipeline`, local; patches in `speed_2026-12/reader_pipeline/patches/`): in the decoding region, the threads go on to decompress the next chunk while the main thread commits the batch; then the matrix's pages made ready before the region. Outputs identical; new tests over many chunks and for errors deep in the file.
+- **manica01:** chr1 at 8 threads 4.54 to 4.26 s (~6%), chr19 1.71 to 1.62 s; 2-3% at 4 threads, nothing at 2. Below the 10% bar: the region is limited by decoding and decompressing themselves.
+- **Open (Andrea):** a clean version, the full pipeline, or leave it; `speed_2026-12.md`.
+
+## 2026-12-10 (laptopX1gen14, manica01): gensel's reader, its serial steps (gensel#9)
+
+- **Asked by Andrea:** any speed lead left in tidygensel or gensel? gensel's reader: at 8 threads it read chr1 as if 2 of its 3.4 s ran on one thread. tidygensel's gap to gensel is its allele-count pass and R's garbage collections (the locus names, not the alleles: tidypopgen stores alleles as character from both bed and VCF).
+- **gensel#9** (`perf/reader-serial`, into `dev`, 0.1.0.9001): the matrix's pages prepared ahead (`MADV_POPULATE_WRITE`), the map parsed in parallel and sorted only if needed, BGZF blocks decompressed from an `mmap`. Outputs identical; ctest 11/11.
+- **manica01** (after retime4, other sessions held): chr1 ihs at 8 threads 5.22 to 4.52 s (read 3.44 to 2.74); chr19 1.93 to 1.70 s; 1 thread 2-3%. Details: `speed_2026-12.md`, raw data `speed_2026-12/reader_serial/`.
+- **Dropped:** transparent huge pages, parallel copies of small batches, a larger stdio buffer.
+- **Discussed, not decided:** pipelining the reader (decompress the next chunk while this one is decoded): prototype first; the fused-region design is the less fragile one.
+- Notes on `notes/gensel-reader-dev`, rebased onto #30 (`merge/main-into-dev`) at tidygensel-32's request, as a PR into `dev` (Andrea agreed); the first push, `notes/gensel-reader`, is superseded.
+
+## 2026-12-10 (laptopX1): `main` merged into `dev`
+
+- #27 merged into `main` (Andrea, 08:08), then #28, #29 and Jiaxu's paper commits. Branch `merge/main-into-dev` (from `dev`, 0.1.1.9002 after #26) merges `main`: conflicts only in `progress.md` and `summary.md`, both sides kept. Version 0.1.1.9003 (the README is in the built package). PR #30 into `dev`, for Andrea to merge.
+
 ## 2026-12-10 (manica01): #28 merged; README's phased encoding as a table (#29)
 
 - **Done:** #28 merged into `main` (`4a7d18e`), with Andrea's edits to the paper's introduction and the README, and the typo fix.
@@ -15,6 +49,12 @@ Newest entry first. Never rewrite old entries.
 - **Checked:** every rendered table identical to `main`'s; 282 timing cells equal; only the legend order of the sample-size figure changed. The paper and the README are unchanged.
 - **Noticed:** an edit to `paper/tidygensel_mbe.qmd` (08:09, staged in the main checkout, not ours; typo "provie") was left as it was, not committed.
 
+## 2026-12-10 (laptopX1gen14): new example data with a sweep; `ehh_decay()` returns `chromosome` (#26)
+
+- **Asked (Andrea):** a better dataset for the vignettes, under 5 MB, simulated if needed (the iHS plot was empty: all `ihs_std` NA on selscan's 2,000 loci); `ehh_decay()` should return `chromosome` so that `gt_lookup_loci()` takes it without a warning.
+- **Done:** #26 (`vignette/example-data`, version 0.1.1.9002). msprime 1.3.3: two populations of 50 individuals, split 2,000 generations ago (Ne 10,000), 4 Mb, r 1e-8, mu 1.25e-8, sweep in `pop1` at 2 Mb; 14,922 loci, 225 KB. Each population is simulated alone back to the split (msprime's sweeps need a single population), then together via `initial_state`.
+- **Choice:** 8 settings tried (end frequency 0.6/0.7/0.8/0.9 x s 0.05/0.1, same seed); 0.8 and 0.05 gave the clearest iHS, nSL and XP-EHH peaks and a neutral-looking `pop2` (0.9 had a noisy iHS peak left of the site). Scripts and outputs deleted; rerun with `data-raw/example_data.py` (reproduces byte for byte on laptop and manica01).
+- **Vignettes:** default 100 frequency bins; a 500 kb subset shows when to reduce `n_bins`; windows with `n_quantiles = 1` (40 windows per population); the text notes the top windows of neutral `pop2`.
 ## 2026-12-10 (laptopX1, manica01): retime4 done; the numbers of 0.1.1
 
 - **retime4** ran 03:58-05:31 on manica01 (paused once before any timing, at Andrea's request, to check tidypopgen: `cc72855`, #283, was already the newest `dev`). No failures; tidygensel 0.1.1's 51 outputs identical to December's, the integer `name` aside. Another session's 30 s `zcat` at 04:44 overlapped six chr6 runs: none was an outlier.
@@ -27,6 +67,15 @@ Newest entry first. Never rewrite old entries.
 - **Done:** #25 merged (`af15dc2`): `main` is 0.1.1 (#24 closed with it); `dev` fast-forwarded and bumped to 0.1.1.9000 (`9f015e3`).
 - **retime4** (branch `bench/retime4`): tidygensel 0.1.1 alone, VCFs read with `names_as_int = TRUE`, tidypopgen `cc72855` (dev, #283's faster reader); smoke test on chr19_small: integer names, outputs identical to December's apart from the names. Started 03:55 on manica01.
 - **Scripts:** `lib/phased_vcf.R` (NAMES_AS_INT), `run_retime.sh` (RUN_GENSEL, TG_BUILD_PINNED, EXT_TOOLS), `compare_retime.R` (names), `paper/R/bench_results.R` and the article (retime4's tidygensel rows replace the earlier ones).
+
+## 2026-12-10 (laptopX1gen14, manica01): grouped scans faster in tidygensel (#21) and gensel (gensel#8)
+
+- **Asked (Andrea, 9 December evening):** find speed-ups not yet discussed, on examples large enough to matter, test them, ready by 5am.
+- **Found:** with many groups the scan itself was not the limit: on chr19 by population (3,202 individuals, 26 populations, 1.4 million loci) a third of `loci_ihs()` was serial R code binding the 36 million rows of results, and in gensel the rows of the populations were formatted and written one population after the other.
+- **Done:** tidygensel #21 (`perf/group-results`, version 0.0.0.9009): `ehh_results_groups_cpp()` fills the columns of all the groups in parallel. gensel#8 (`perf/parallel-outputs`): the two output loops run in parallel over the populations. Outputs identical (tidygensel: full results of 4 scans; gensel: 26 files byte for byte).
+- **Numbers (manica01, 8 P-cores, chr19 by population):** `loci_ihs()` 4.76 to 3.62 s (first call of a session 6.4 to 4.8 s), `loci_nsl()` 4.16 to 2.97 s; gensel's whole run, iHS 6.19 to 4.63 s, nSL 5.59 to 3.89 s.
+- **Tried and dropped:** compiler flags (AVX2, -O3), allele counts over runs of rows, huge pages for the results. Measured: integer names of loci cut `gt_load()` of chr19 from 1.5 to 0.35 s (laptop).
+- **Notes changed:** `speed_2026-12.md` (section "Grouped scans"), `speed_2026-12/group_results/`.
 
 ## 2026-12-10 (laptopX1): #20 and #23 merged; release 0.1.1; re-time decided
 
