@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-10 (manica01; #27 and #28 merged into `main`; #29, the README's phased encoding, open).
+Updated 2026-12-16 (laptopX1gen14; #30, #31 and #21 merged into `dev`, the notes copied to `main`, old branches deleted, the website public; gensel#8 and gensel#9 open).
 For the next session: read this and `summary.md` first. History is in
 `progress.md`; the project, its parts and its conventions are in
 `project.md`, and the designs in the topic documents listed in `README.md`.
@@ -13,15 +13,12 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 |---|---|---|---|---|
 | `main` | releases: 0.1.1 (`af15dc2`, #25); its website is at the root | none | yes | n/a |
 | `dev` | development: every PR targets `dev`, with one version bump each; 0.1.1.9000 and up; its website is in `dev/` | `main` | yes | n/a |
-| `docs/readme-phased` | #29: the README's phased encoding as a table (byte, genotype, dosage); docs only | `main` | yes | no |
-| `perf/group-results` | #21 (speed session): grouped results built in C++ (new speed-ups); stays on `dev` (Andrea), version to redo as 0.1.1.9001 | `dev` | yes | no |
-| `pkgdown-site` | the website, deployed by CI (never edit or push by hand) | none | yes (CI) | n/a |
+| `docs/benchmark-figures` | #33: the benchmark article with figures first and the tables in "Detailed results" (article only, no version bump) | `main` | yes | no |
+| `pkgdown-site` | the website, deployed by CI (never edit or push by hand) and published by GitHub Pages at https://evolecolgroup.github.io/tidygensel/ (`main` at the root, `dev` in `dev/`) | none | yes (CI) | n/a |
+| gensel `perf/reader-serial` | gensel#9: the reader's serial steps (pages prepared ahead, parallel map, mmap); 0.1.0.9001; timed on manica01 | gensel `dev` | yes | no |
+| gensel `perf/parallel-outputs` | gensel#8: the outputs of the populations formatted and written in parallel (the counterpart of #21) | gensel `dev` | yes | no |
 
-Merged on 2026-12-10 (branches still on origin, to delete: task 4):
-`bench/retime4` (#27, into `main`, `57baffb`), `docs/benchmark-article` (#28, into `main`, `4a7d18e`; one later commit, carried by #29), `bench-map-rerun` (#13), `bench-workflows` (#15), `paper/benchmark-results`
-(#22), `readme-speed` (#14), `article-benchmark` (#9), and into `dev`
-`fix/ehh-decay-int-names` (#20, `6534cb1`), `paper/affiliation` (#23,
-`ef636d5`).
+All the older branches of tidygensel were merged and deleted on 2026-12-16.
 
 Branch model (Andrea, 2026-12-10): `main` holds releases (x.y.z), `dev`
 development versions (x.y.z.9000 and up, one bump per merged PR, NEWS under
@@ -34,32 +31,17 @@ of version. gensel follows the same model: `main` 0.1.0, `dev` 0.1.0.9000
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P1** [review] Merge #29 (`docs/readme-phased`) into `main`, then `main` into `dev`
+### 1. **P1** [review] PR #33 (the benchmark article) into `main`, then `main` into `dev`
 
-- #29: the README's phased encoding as a table. #28 (below) is merged (`4a7d18e`).
+- `vignettes/articles/benchmark.Rmd`, laid out as tidygenclust's `admixture_benchmark.Rmd` (Andrea): summary, one question and figure per section, detailed tables, how it was run. Same result files; every table row kept.
+- **Done when:** merged into `main` and `dev`, and both websites show it.
 
-- Andrea (2026-12-10): the benchmark article refers only to the latest
-  runs, with the versions used, not to generations of runs. #27 (retime4,
-  0.1.1's numbers in the README, the article and the paper) is merged into
-  `main` (`57baffb`).
-- #28: `dev_notes/benchmark/collect_article_results.R` (run from the root)
-  merges the runs of `dev_notes/benchmark/desktop_2026-12*/` into one set
-  of files in `vignettes/articles/benchmark_results/`; the article reads
-  only those. Checked: every rendered table identical to `main`'s; rerun
-  the script after any new run.
-- After the merge (Andrea merges): merge `main` into `dev` (a PR into
-  `dev`, docs and results only, no version bump), and redeploy both sites
-  (CI does it on push).
-- Not done (not asked): the paper still reads every run through
-  `paper/R/bench_results.R`, and its Methods describe the re-timings.
-- **Done when:** `main` and `dev` give 0.1.1's numbers, and the article
-  names only the versions timed.
+### 2. **P2** [review] gensel#8 and gensel#9 into gensel's `dev`
 
-### 2. **P2** [review] #21 stays on `dev` (speed session)
-
-- The speed session made #21 0.1.1.9001 on `dev`; its next PR (vignette
-  example data, a chromosome column in `ehh_decay()`) is 0.1.1.9002. Not
-  re-timed: the paper's numbers are those of 0.1.1.
+- gensel#9 (`perf/reader-serial`, 0.1.0.9001): chr1 ihs at 8 threads 5.22 to 4.52 s on manica01, outputs identical; numbers and design in `speed_2026-12.md` ("gensel reader: the serial steps"). gensel#8 (`perf/parallel-outputs`, the speed session) also targets `dev` without conflict: the second to merge takes 0.1.0.9002.
+- The overlapping reader was prototyped (~6% of a chr1 run at 8 threads) and left as a recorded experiment (Andrea, 2026-12-11): `speed_2026-12.md`; its patches in `speed_2026-12/reader_pipeline/patches/`.
+- gensel#8: chr19 by population at 8 threads on manica01, iHS 6.19 to 4.63 s; its counterpart #21 is in tidygensel's `dev` (0.1.1.9004).
+- **Done when:** #8 and #9 merged.
 
 ### 3. **P2** [decide] Paper TODOs and open decisions
 
@@ -69,18 +51,14 @@ The next steps of `summary.md`, in the same order and with the same labels.
   tidygensel release (Data availability).
 - `dev_notes/decisions.md`: the items marked **[needs you]**.
 
-### 4. **P3** [cleanup] After the merges
+### 4. **P3** [cleanup] Scratch files
 
-- Delete the merged branches on origin: `bench/retime4`, `bench-map-rerun`,
-  `bench-workflows`, `paper/benchmark-results`, `readme-speed`,
-  `article-benchmark`, `release/0.1.0`, `release/0.1.1`,
-  `fix/ehh-decay-int-names`, `paper/affiliation`, and
-  `docs/benchmark-article`, and `docs/readme-phased` once merged (ask Andrea first).
 - Laptop (laptopX1), `/media/andrea/annex/tmp/claude/tidygensel/` (360 MB):
   the worktrees `wt_wf`, `wt_article`, `wt_readme`, `wt_map`, `wt_fix`,
   `paper_review` (`git worktree remove`), and `paper_render`, `vig`,
   `bench_test`, `wf_test*`, `exttest`, `lib*`, `chk`, `src_main`, logs;
   the agent worktrees under `.claude/worktrees/` of the main checkout.
+- gensel#9's work: laptopX1gen14 `~/project_temp/claude/gensel/` (worktrees `wt_reader`, `wt_bench`, `wt_dev`; binaries; synthetic data); manica01 `~/git/gensel_reader` (18 MB) and `~/project_temp/claude/gensel/reader_2026-12-10` (3 MB): delete once #9 is merged.
 - Keep on manica01 (Andrea, 2026-12-10: the benchmark will be updated at
   some point): `~/project_temp/claude/tidygensel/bench` (236 GB: the
   inputs, `results*`, `gt_*`) and the checkouts `~/git/tidygensel_retime`
@@ -98,4 +76,5 @@ The next steps of `summary.md`, in the same order and with the same labels.
 - tidypopgen `gt_load()`: mostly `readRDS()` of the loci table; factors for the alleles and integer names would halve it (integer names: #20).
 - tidypopgen: libdeflate in `gen_tibble()` (half of its CPU on chr1 is zlib; Andrea to decide).
 - gensel: fuse BGZF decompression with genotype decoding for records of very many samples (memory bound at 250k samples).
+- gensel: `parse_chunk()` hands out 256 lines per thread; with ~640 records per chunk only 3 threads parse (a smaller piece, ~0.03-0.05 s at 8 threads).
 - gensel: options that do not apply to a statistic (errors now; selscan ignores them), and continuous integration (CMake and CTest, with the submodule). When tidygensel's core changes, update gensel's pin and run its tests (`project.md`, section 4).

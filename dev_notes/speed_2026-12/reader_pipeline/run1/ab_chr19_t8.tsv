@@ -1,0 +1,9 @@
+round	name	threads	wall_s	scan_s	read_s	maxrss_kb	identical	load1
+1	serial	8	1.71	0.69	1.02	687352	yes	0.27
+1	proto	8	1.66	0.69	0.97	694524	yes	0.32
+2	proto	8	1.71	0.68	1.03	694520	yes	0.94
+2	serial	8	1.69	0.68	1.01	687348	yes	0.86
+3	serial	8	1.69	0.68	1.01	687220	yes	0.86
+3	proto	8	1.65	0.68	0.97	694468	yes	1.44
+4	proto	8	1.72	0.69	1.03	694332	yes	1.96
+4	serial	8	1.69	0.67	1.02	687044	yes	1.80
