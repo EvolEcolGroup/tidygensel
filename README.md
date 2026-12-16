@@ -23,6 +23,18 @@ EHH extends from each core.
 
 ## Installation
 
+A precompiled version of tidygensel is available from
+[R-universe](https://evolecolgroup.r-universe.dev/tidygensel). Install it,
+together with its dependencies, with:
+
+```r
+install.packages("tidygensel",
+  repos = c("https://evolecolgroup.r-universe.dev",
+            "https://cloud.r-project.org"))
+```
+
+To build the development version from GitHub instead:
+
 ```r
 # install.packages("remotes")
 remotes::install_github("EvolEcolGroup/tidypopgen@dev")
