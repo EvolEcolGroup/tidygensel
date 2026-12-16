@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-16 (laptopX1gen14): gensel#8 and gensel#9 merged; README leads with total times
+
+- **Andrea:** merge both into gensel's `dev`; the README's section Speed should lead with total times, as the paper and the article.
+- **gensel:** #9 (0.1.0.9001), then #8 (0.1.0.9002). Before merging, both together: ctest 11/11; outputs byte-identical to `dev` at 0.1.0.9000 on the simulated chr19 (iHS and nSL in 26 populations, iHS in all samples; 1 and 8 threads).
+- **README** (`main`; `dev` as 0.1.1.9006): total times, many populations, then scan times; same numbers.
+
 ## 2026-12-16 (laptopX1gen14): the benchmark article merged (#33)
 
 - **Andrea:** focus on full times, as in the paper, to keep the benchmark simple; scan times in the detailed part; then merge, and move to `dev`.

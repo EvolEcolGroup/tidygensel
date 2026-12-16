@@ -26,6 +26,8 @@
 * the README points to [gensel](https://github.com/EvolEcolGroup/gensel), the
   command line program that runs the same scans on VCF files
 
+* the section Speed of the README leads with the total times of whole runs
+
 # tidygensel 0.1.1
 
 * `ehh_decay()` takes the integer name of a locus when the names of the loci
