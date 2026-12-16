@@ -45,7 +45,6 @@ The next steps of `summary.md`, in the same order and with the same labels.
   `paper_review` (`git worktree remove`), and `paper_render`, `vig`,
   `bench_test`, `wf_test*`, `exttest`, `lib*`, `chk`, `src_main`, logs;
   the agent worktrees under `.claude/worktrees/` of the main checkout.
-- gensel#9's work: laptopX1gen14 `~/project_temp/claude/gensel/` (worktrees `wt_reader`, `wt_bench`, `wt_dev`; binaries; synthetic data); manica01 `~/git/gensel_reader` (18 MB) and `~/project_temp/claude/gensel/reader_2026-12-10` (3 MB): #9 is merged, so these can go.
 - Keep on manica01 (Andrea, 2026-12-10: the benchmark will be updated at
   some point): `~/project_temp/claude/tidygensel/bench` (236 GB: the
   inputs, `results*`, `gt_*`) and the checkouts `~/git/tidygensel_retime`

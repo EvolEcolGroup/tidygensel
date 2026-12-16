@@ -1,0 +1,263 @@
+diff --git a/src/prof.h b/src/prof.h
+new file mode 100644
+index 0000000..71f224a
+--- /dev/null
++++ b/src/prof.h
+@@ -0,0 +1,29 @@
++// Temporary phase timers for profiling the reader (not for committing).
++#pragma once
++#include <chrono>
++#include <cstdio>
++namespace prof {
++enum { VCF_OPEN, MAP, FREAD, INFLATE, NLPUSH, REFILL, PARSE, PHASE1, PHASE2,
++       PHASE3, COPY, FINISHCHR, SCAN, KERNEL, FINISH_OUT, TOTAL, N };
++inline const char* names[N] = {"vcf_open", "map", "fread", "inflate",
++  "nl_push", "refill", "parse", "phase1", "phase2", "phase3", "copy",
++  "finish_chr", "scan", "kernel", "finish_out", "total"};
++inline double acc[N] = {};
++inline long cnt[N] = {};
++using clk = std::chrono::steady_clock;
++inline clk::time_point now() { return clk::now(); }
++inline void add(int k, clk::time_point t0) {
++  acc[k] += std::chrono::duration<double>(clk::now() - t0).count(); cnt[k]++;
++}
++struct Timer { int k; clk::time_point t0; explicit Timer(int k) : k(k), t0(now()) {} ~Timer() { add(k, t0); } };
++struct Report { ~Report() { for (int k = 0; k < N; k++) std::fprintf(stderr, "[prof] %-10s %8.3f s  (%ld)\n", names[k], acc[k], cnt[k]); } };
++inline Report report;
++}
++
++#include <cstdlib>
++#include <thread>
++namespace prof {
++inline bool on(const char* v) { const char* e = std::getenv(v); return e && e[0] == '1'; }
++inline std::thread* map_thread = nullptr;
++inline void join_map() { if (map_thread) { map_thread->join(); delete map_thread; map_thread = nullptr; } }
++}
+diff --git a/src/reader.cpp b/src/reader.cpp
+index 7eea7db..7aef648 100644
+--- a/src/reader.cpp
++++ b/src/reader.cpp
+@@ -1,3 +1,4 @@
++#include "prof.h"
+ #include "reader.h"
+ 
+ #include <algorithm>
+@@ -176,7 +177,7 @@ void InputReader::copy_columns(ChromData& cd) {
+   unsigned char* geno = cd.geno.data();
+ #ifdef _OPENMP
+   // (the new pages of cd.geno are first written here, also in parallel)
+-  if (opt_.threads > 1 && n * nrow >= (static_cast<size_t>(1) << 20)) {
++  if (opt_.threads > 1 && (n * nrow >= (static_cast<size_t>(1) << 20) || (prof::on("GENSEL_COPY_PAR") && n >= 2))) {
+ #pragma omp parallel for num_threads(opt_.threads) schedule(static)
+     for (long i = 0; i < static_cast<long>(n); i++) {
+       std::memcpy(geno + copies_[i].first, copies_[i].second, nrow);
+@@ -224,6 +225,7 @@ void InputReader::save_pending(size_t k, int n_groups) {
+ }
+ 
+ void InputReader::finish_chromosome(ChromData& cd) {
++  prof::join_map();
+   cd.gpos.assign(cd.ncol, 0.0);
+   bool genetic = opt_.uses_map() && !opt_.pmap;
+   for (size_t k = 0; k < cd.n_sites(); k++) {
+@@ -301,6 +303,7 @@ bool InputReader::next_chromosome(ChromData& cd) {
+     // Phase 1 (serial): parse record headers from the current buffer(s)
+     // without refilling, enforcing chromosome boundaries, SNP filters,
+     // sortedness, and duplicate-position rules.
++    auto _p1 = prof::now();
+     batch_.clear();
+     bool chrom_ended = false;
+     std::string phase1_error;
+@@ -409,6 +412,7 @@ bool InputReader::next_chromosome(ChromData& cd) {
+       last_pos = pos;
+     }
+ 
++    prof::add(prof::PHASE1, _p1);
+     // Commit the pending site from the previous batch once a strictly greater
+     // position (or the end of the chromosome) has been seen.
+     if (pending_.valid && (!batch_.empty() || chrom_ended)) {
+@@ -418,6 +422,7 @@ bool InputReader::next_chromosome(ChromData& cd) {
+     // Phase 2 (parallel): decode genotypes, count alleles, and determine
+     // locus roles for all items in the batch.
+     const size_t K = batch_.size();
++    auto _p2 = prof::now();
+     if (K > 0) {
+       const size_t KG = K * static_cast<size_t>(G);
+       const size_t Knrow = K * nrow;
+@@ -457,6 +462,8 @@ bool InputReader::next_chromosome(ChromData& cd) {
+         }
+       }
+ 
++      prof::add(prof::PHASE2, _p2);
++      auto _p3 = prof::now();
+       // Phase 3 (serial): check errors and unphased genotypes in exact file
+       // order, and commit sites to ChromData (their genotypes are copied
+       // after the loop, in parallel).
+@@ -493,7 +500,8 @@ bool InputReader::next_chromosome(ChromData& cd) {
+         }
+       }
+       defer_copies_ = false;
+-      copy_columns(cd);
++      prof::add(prof::PHASE3, _p3);
++      { prof::Timer _tc(prof::COPY); copy_columns(cd); }
+     }
+ 
+     if (!phase1_error.empty()) {
+@@ -504,7 +512,7 @@ bool InputReader::next_chromosome(ChromData& cd) {
+ 
+   if (!started) return false;
+   if (pending_.valid) commit_pending(cd);
+-  finish_chromosome(cd);
++  { prof::Timer _tf(prof::FINISHCHR); finish_chromosome(cd); }
+   return true;
+ }
+ 
+diff --git a/src/scan.cpp b/src/scan.cpp
+index d067a3f..8513918 100644
+--- a/src/scan.cpp
++++ b/src/scan.cpp
+@@ -1,3 +1,4 @@
++#include "prof.h"
+ #include "scan.h"
+ 
+ #include <array>
+@@ -168,7 +169,9 @@ void Analysis::scan_chromosome(ChromData& cd) {
+   }
+   if (!tasks.empty()) {
+     ehh::GenotypeMatrix gm{cd.geno.data(), cd.nrow, cd.ncol};
++    auto _pk = prof::now();
+     int bad = ehh::run_scan(gm, tasks, params_, code_, opt_.threads);
++    prof::add(prof::KERNEL, _pk);
+     if (bad != 0) {
+       // the reader checks for missing genotypes first
+       throw Error("internal error: missing genotype found by the core on "
+@@ -240,13 +243,16 @@ void Analysis::scan_chromosome(ChromData& cd) {
+ }
+ 
+ void Analysis::run() {
++  prof::Timer _tt(prof::TOTAL);
+   auto t0 = std::chrono::steady_clock::now();
+   log_.line(version_string());
+   log_.line("command: " + opt_.command_line);
+   log_.line("started: " + now_string());
+   log_.line("");
+ 
++  auto _po = prof::now();
+   VcfFile vcf(opt_.vcf, 1 << 23, opt_.threads);
++  prof::add(prof::VCF_OPEN, _po);
+   std::unique_ptr<VcfFile> ref;
+   if (!opt_.vcf_ref.empty()) {
+     ref.reset(new VcfFile(opt_.vcf_ref, 1 << 23, opt_.threads));
+@@ -289,7 +295,9 @@ void Analysis::run() {
+     if (opt_.pmap) {
+       log_.line("  distances: physical positions in Mb (--pmap)");
+     } else {
+-      map.load(opt_.map_file);
++      if (prof::on("GENSEL_MAP_BG")) {
++        prof::map_thread = new std::thread([&map, this] { map.load(opt_.map_file); });
++      } else { prof::Timer _tm(prof::MAP); map.load(opt_.map_file); }
+       log_.line("  genetic map: " + opt_.map_file + " (" +
+                 std::to_string(map.size()) + " sites)");
+     }
+@@ -333,7 +341,7 @@ void Analysis::run() {
+     for (size_t o = 0; o < summary_.size(); o++) {
+       before[o] = summary_[o].status[ehh::LS_OK];
+     }
+-    scan_chromosome(cd);
++    { prof::Timer _ts(prof::SCAN); scan_chromosome(cd); }
+     double secs = std::chrono::duration<double>(
+                     std::chrono::steady_clock::now() - tc).count();
+     std::string msg = "chromosome " + cd.name + ": " +
+@@ -398,7 +406,7 @@ void Analysis::run() {
+   log_.line("results:");
+   const bool by_freq = ehh::standardised_in_bins(opt_.stat);
+   for (size_t o = 0; o < writers_.size(); o++) {
+-    writers_[o]->finish(by_freq, opt_.bins, opt_.min_bin_size);
++    { prof::Timer _tw(prof::FINISH_OUT); writers_[o]->finish(by_freq, opt_.bins, opt_.min_bin_size); }
+     const OutputSummary& sm = summary_[o];
+     std::string pop = out_names_[o].empty() ? "" : out_names_[o] + ": ";
+     log_.line("  " + pop + "loci used " + std::to_string(sm.used) +
+diff --git a/src/util.cpp b/src/util.cpp
+index e8872ae..a351f3f 100644
+--- a/src/util.cpp
++++ b/src/util.cpp
+@@ -1,3 +1,5 @@
++#include "prof.h"
++#include <sys/mman.h>
+ #include "util.h"
+ 
+ #include <charconv>
+@@ -140,6 +142,11 @@ unsigned char* ByteBuffer::append(size_t n) {
+     if (q == nullptr) throw std::bad_alloc();
+     p_ = static_cast<unsigned char*>(q);
+     cap_ = cap;
++    if (prof::on("GENSEL_THP")) {
++      uintptr_t a = (reinterpret_cast<uintptr_t>(p_) + 4095) & ~uintptr_t(4095);
++      uintptr_t e = (reinterpret_cast<uintptr_t>(p_) + cap) & ~uintptr_t(4095);
++      if (e > a) madvise(reinterpret_cast<void*>(a), e - a, MADV_HUGEPAGE);
++    }
+   }
+   unsigned char* out = p_ + size_;
+   size_ += n;
+diff --git a/src/vcf.cpp b/src/vcf.cpp
+index 754e73f..73a7baf 100644
+--- a/src/vcf.cpp
++++ b/src/vcf.cpp
+@@ -6,6 +6,7 @@
+ // GPL-3, by the same research group). Here the genotypes are decoded into
+ // tidygensel's byte encoding (keeping the phase), for the selected samples
+ // only, and nothing is written to disk.
++#include "prof.h"
+ #include "vcf.h"
+ 
+ #include <algorithm>
+@@ -157,6 +158,7 @@ LineReader::LineReader(const std::string& path, size_t buffer_size,
+   if (fp_ == nullptr) {
+     throw Error("cannot open file " + path);
+   }
++  if (prof::on("GENSEL_SETVBUF")) std::setvbuf(fp_, nullptr, _IOFBF, 1 << 20);
+   unsigned char header[18];
+   size_t n = std::fread(header, 1, sizeof(header), fp_);
+   if (n == sizeof(header) && is_bgzf_header(header)) {
+@@ -226,6 +228,7 @@ size_t LineReader::read_bgzf(size_t n_data, size_t min_bytes) {
+   size_t n_blocks = 0;
+   size_t total = 0;
+   block_offset_.assign(1, 0);
++  auto _pf = prof::now();
+   while (total < min_bytes) {
+     if (n_blocks == blocks_.size()) {
+       blocks_.resize(n_blocks + 64);
+@@ -245,7 +248,9 @@ size_t LineReader::read_bgzf(size_t n_data, size_t min_bytes) {
+     block_offset_.push_back(total);
+     n_blocks++;
+   }
++  prof::add(prof::FREAD, _pf);
+   if (n_blocks == 0) return 0;
++  auto _pi = prof::now();
+   if (buffer_.size() < n_data + total) {
+     buffer_.resize(n_data + total);
+   }
+@@ -392,6 +397,8 @@ size_t LineReader::read_bgzf(size_t n_data, size_t min_bytes) {
+                   " (corrupted block?)");
+     }
+   }
++  prof::add(prof::INFLATE, _pi);
++  prof::Timer _tn(prof::NLPUSH);
+   for (size_t i = 0; i < n_blocks; i++) {
+     const size_t b = n_data + block_offset_[i];
+     for (uint16_t k : block_nl_[i]) nl_pos_.push_back(b + k);
+@@ -438,6 +445,7 @@ size_t LineReader::read_bytes(char* dest, size_t n) {
+ }
+ 
+ bool LineReader::refill_chunk() {
++  prof::Timer _tr(prof::REFILL);
+   chunk_first_lineno_ += chunk_starts_.size();
+   chunk_starts_.clear();
+   chunk_id_++;
+@@ -714,6 +722,7 @@ bool VcfFile::ensure_record() {
+ }
+ 
+ void VcfFile::parse_chunk() {
++  prof::Timer _tp(prof::PARSE);
+   const size_t n = reader_.chunk_size();
+   parsed_chunk_ = reader_.chunk_id();
+   if (parsed_.size() < n) parsed_.resize(n);
