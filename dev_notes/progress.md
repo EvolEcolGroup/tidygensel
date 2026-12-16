@@ -2,6 +2,16 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-16 (laptopX1gen14): branches merged and deleted; the website public
+
+- **Asked (Andrea):** bring in the docs branches, also to `main`; the speed-up belongs to `dev`; delete the old branches; public pages.
+- **Merged into `dev`:** #30 (with Jiaxu's later paper edits and the R-universe link of `main`; 0.1.1.9003), #31 (notes), #21 (grouped results in C++; conflicts only in the version, NEWS and the notes; 0.1.1.9004).
+- **`main`:** `dev_notes/`, copied from `dev`, and the README's mention of gensel. The other docs that differ (README's example, vignettes, `ehh_decay()`'s help) describe #26's code and wait for the next release.
+- **Website:** GitHub Pages serves `pkgdown-site` (root): `main` at the root, `dev` in `dev/`. The repository was already public.
+- **README** (`main` and `dev`, 0.1.1.9005): the opening section points to gensel (Andrea).
+- **Benchmark article** (#33, into `main`, for review): Andrea found it table heavy; now figures and simple descriptions first, as in tidygenclust, with the tables further down.
+- **Deleted:** every merged branch; `docs/benchmark-article` and `notes/gensel-reader` had one commit each outside `main` and `dev`, carried by #29 and superseded by #31.
+
 ## 2026-12-11 (laptopX1gen14): the overlapping reader left as an experiment
 
 - **Andrea:** leave it (no clean version, no full pipeline): the prototype's ~6% at 8 threads is below the 10% bar. Recorded in `speed_2026-12.md` (decisions table, the prototype's section; its open question removed).
