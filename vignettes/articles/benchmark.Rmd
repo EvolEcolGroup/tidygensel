@@ -169,19 +169,25 @@ chrom_8 <- chrom |>
     dataset_name = dataset_factor(dataset)
   )
 
+# the analyses summarised in the text, as in the paper: those above, and the
+# samples of at least 100,000 haplotypes
+summarised <- cells |>
+  dplyr::filter(
+    dataset %in% c(names(dataset_labels), "scale_100k", "scale_500k")
+  )
+
 # the scan time of selscan divided by that of tidygensel and gensel
-selscan_runs <- chrom |>
+selscan_runs <- summarised |>
   dplyr::filter(startsWith(tool, "selscan")) |>
   dplyr::select(dataset, stat, phasing, threads, selscan_s = scan_s)
-speedups <- chrom |>
+speedups <- summarised |>
   dplyr::filter(tool %in% c("tidygensel", "gensel")) |>
   dplyr::inner_join(selscan_runs,
     by = c("dataset", "stat", "phasing", "threads")
   ) |>
   dplyr::mutate(speedup = selscan_s / scan_s)
 
-# whole runs from the VCF file, with the one-off build of the gen_tibble of
-# each dataset
+# the total times, with the one-off import of each dataset into a gen_tibble
 build_s <- timings |>
   dplyr::filter(
     tool == "tidygensel", stat == "build", status == "ok", threads == 8
@@ -189,7 +195,9 @@ build_s <- timings |>
   dplyr::group_by(dataset) |>
   dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
   dplyr::summarise(build_s = min(wall_s), .groups = "drop")
-whole <- chrom_8 |>
+whole <- summarised |>
+  dplyr::filter(threads == 8) |>
+  dplyr::mutate(tool_name = tool_factor(tool)) |>
   dplyr::select(dataset, statistic, phasing, tool_name, total_s) |>
   tidyr::pivot_wider(names_from = tool_name, values_from = total_s) |>
   dplyr::left_join(build_s, by = "dataset")
@@ -200,25 +208,23 @@ whole_speedup <- list(
 )
 
 # numbers for the text: a ratio, the range and the median of some ratios, the
-# range of some amounts of memory, and the times of a scan and of a workflow
+# largest memory of a program, and the times of a run and of a workflow
 ratio <- function(x) {
   ifelse(x < 10, sprintf("%.1f", x),
-    trimws(format(signif(x, 2), big.mark = ",", scientific = FALSE))
+    formatC(signif(x, 2), format = "d", big.mark = ",")
   )
 }
 ratio_range <- function(x) paste(ratio(min(x)), "to", ratio(max(x)), "times")
 ratio_median <- function(x) ratio(stats::median(x))
-speedup_of <- function(tool_id) {
-  speedups$speedup[speedups$tool == tool_id & speedups$threads == 8]
+max_memory <- function(tool_id) {
+  sprintf("%.1f GB", max(chrom_8$memory_gb[chrom_8$tool == tool_id]))
 }
-memory_range <- function(tool_id) {
-  gb <- chrom_8$memory_gb[chrom_8$tool == tool_id]
-  sprintf("%.1f to %.1f GB", min(gb), max(gb))
-}
-scan_time <- function(tool_id, dataset_id, n_threads, phase = "phased") {
+# the total time of phased iHS
+total_time <- function(tool_id, dataset_id, n_threads) {
   keep <- cells$tool == tool_id & cells$dataset == dataset_id &
-    cells$stat == "ihs" & cells$phasing == phase & cells$threads == n_threads
-  if (any(keep)) format_time(cells$scan_s[keep][1]) else "–"
+    cells$stat == "ihs" & cells$phasing == "phased" &
+    cells$threads == n_threads
+  if (any(keep)) format_time(cells$total_s[keep][1]) else "–"
 }
 workflow_time <- function(tool_id, workflow_id) {
   format_time(workflows$total_s[
@@ -263,6 +269,11 @@ desktop, on its eight performance cores unless stated otherwise. The actual
 times depend on the machine and the data, so they only give a general idea of
 the relative speeds.
 
+We compare the total times of whole runs, from starting the program to the
+scores. selscan and `gensel` read the VCF file at every run. `tidygensel`
+imports it once into a `gen_tibble`, from which every analysis of the same data
+then starts, so we give the time of the import separately.
+
 The [results](#results) come first, as figures. The tables with all the
 numbers are in the [detailed results](#detailed-results), and the last
 section describes [how the benchmark was run](#how-the-benchmark-was-run).
@@ -274,70 +285,44 @@ section describes [how the benchmark was run](#how-the-benchmark-was-run).
 - **Same results.** `tidygensel` and `gensel` reproduce the scores of selscan
   wherever EHH is defined (see
   [Do the programs give the same results?](#same-results)).
-- **Much faster scans.** On whole chromosomes, the scans of `tidygensel` were
-  `r ratio_range(speedup_of("tidygensel"))` as fast as those of selscan
-  (median `r ratio_median(speedup_of("tidygensel"))`), and those of `gensel`
-  `r ratio_range(speedup_of("gensel"))` (median
-  `r ratio_median(speedup_of("gensel"))`; see
-  [How long does a scan take?](#scan-times)).
-- **Whole runs are faster too.** Including the reading of the VCF file, a
-  first analysis with `tidygensel` was typically
-  `r ratio_median(whole_speedup$first)` times as fast as with selscan, and
-  each further analysis of the same data
-  `r ratio_median(whole_speedup$further)` times (medians; see
-  [How long does a whole run take?](#whole-runs)).
-- **Large samples are practical.** With 500,000 haplotypes, a scan of phased
-  iHS took `r scan_time("tidygensel", "scale_500k", 8)` in `tidygensel` and
-  `r scan_time("selscan3", "scale_500k", 8)` in selscan (see
+- **Much faster.** With eight threads, `tidygensel` was
+  `r ratio_range(whole_speedup$further)` as fast as selscan (median
+  `r ratio_median(whole_speedup$further)`), and `gensel`
+  `r ratio_range(whole_speedup$gensel)` (median
+  `r ratio_median(whole_speedup$gensel)`). Even a single analysis with
+  `tidygensel`, with the import, was `r ratio_range(whole_speedup$first)` as
+  fast (median `r ratio_median(whole_speedup$first)`; see
+  [How long does an analysis take?](#whole-runs)).
+- **Many populations in seconds.** iHS and nSL in each of 26 populations, for
+  chromosome 19, took `r workflow_time("tidygensel", "pop_chr19")` with
+  `tidygensel`, with the import, and
+  `r workflow_time("selscan3", "pop_chr19")` with selscan (see
+  [How long do many populations take?](#many-populations)).
+- **Large samples are practical.** With 500,000 haplotypes, phased iHS took
+  `r total_time("tidygensel", "scale_500k", 8)` with `tidygensel` and
+  `r total_time("selscan3", "scale_500k", 8)` with selscan (see
   [How do the programs scale with sample size?](#sample-size)).
-- **Memory is modest.** On whole chromosomes, `tidygensel` used
-  `r memory_range("tidygensel")`, similar to selscan
-  (`r memory_range("selscan3")`); `gensel`, which holds the genotypes in
-  memory, mostly used more (`r memory_range("gensel")`; see
+- **Memory is modest.** On whole chromosomes and genomes, `tidygensel` used at
+  most `r max_memory("tidygensel")`, selscan `r max_memory("selscan3")` and
+  `gensel`, which holds the genotypes in memory, `r max_memory("gensel")` (see
   [How much memory do they use?](#memory)).
 
-## How long does a scan take? {#scan-times}
+## How long does an analysis take? {#whole-runs}
 
-The time of a scan leaves out reading the input. Each point is a statistic
-(iHS, nSL and iHH12, or XP-EHH and XP-nSL for CEU vs CHB), with eight
-threads; the scale is logarithmic, so each vertical line is a ten-fold
-difference:
-
-```{r scan-figure, fig.height = 4}
-ggplot(chrom_8, aes(scan_s, dataset_name,
-  colour = tool_name, shape = tool_name
-)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  facet_wrap(~phasing) +
-  scale_x_log10(labels = scales::label_comma(drop0trailing = TRUE)) +
-  scale_tools() +
-  labs(x = "Scan time (s, log scale)", y = NULL, colour = NULL, shape = NULL)
-```
-
-`tidygensel` and `gensel` took at most a few seconds on every dataset,
-whereas selscan took from about ten seconds to almost a quarter of an hour.
-The gap is widest for iHS and iHH12 on the simulated sweep, where haplotypes
-stay identical over long distances: selscan follows them anew for each core,
-and `tidygensel` does not (see [Why is it fast?](#why-fast)). It is narrower
-for nSL, which looks at most 100 loci away from each core. `gensel` is often a
-little faster than `tidygensel`, which also has to build its results as R
-objects ([times of each scan](#table-scans)).
-
-## How long does a whole run take? {#whole-runs}
-
-A whole run starts from the VCF file. selscan and `gensel` read it at every
-run. `tidygensel` imports it once into a `gen_tibble`, from which every
-analysis then starts, so its first analysis costs the import and a run, and
-each further one only a run (which includes starting R). For one statistic
-per dataset (phased iHS, or XP-EHH for CEU vs CHB), with eight threads:
+The total time of one statistic for each dataset (phased iHS, or XP-EHH for CEU
+vs CHB), with eight threads. The open circles add the import to the time of
+`tidygensel`, as for the first analysis of a dataset. The scale is logarithmic,
+so each vertical line is a ten-fold difference:
 
 ```{r whole-figure, fig.height = 3.8}
 run_levels <- c(
-  "selscan", "gensel", "tidygensel, first analysis (with the import)",
-  "tidygensel, each further analysis"
+  "selscan", "gensel", "tidygensel, with the import", "tidygensel"
 )
 whole |>
-  dplyr::filter(phasing == "phased", statistic %in% c("iHS", "XP-EHH")) |>
+  dplyr::filter(
+    dataset %in% names(dataset_labels), phasing == "phased",
+    statistic %in% c("iHS", "XP-EHH")
+  ) |>
   dplyr::transmute(
     dataset_name = dataset_factor(dataset),
     selscan, gensel,
@@ -357,28 +342,24 @@ whole |>
     run_levels
   )) +
   scale_shape_manual(values = stats::setNames(c(15, 17, 1, 16), run_levels)) +
-  guides(
-    colour = guide_legend(nrow = 2, byrow = TRUE),
-    shape = guide_legend(nrow = 2, byrow = TRUE)
-  ) +
   labs(
-    x = "Time of the whole run (s, log scale)", y = NULL, colour = NULL,
+    x = "Total time (s, log scale)", y = NULL, colour = NULL,
     shape = NULL
   )
 ```
 
-Over all the statistics, phased and unphased, a whole run of `gensel` was
-`r ratio_range(whole_speedup$gensel)` as fast as one of selscan (median
-`r ratio_median(whole_speedup$gensel)`). For `tidygensel`, a first analysis
-was `r ratio_range(whole_speedup$first)` as fast (median
-`r ratio_median(whole_speedup$first)`), and each further one
-`r ratio_range(whole_speedup$further)` (median
-`r ratio_median(whole_speedup$further)`). `gensel` is therefore the quickest
-way to run a single analysis of a VCF file, and the import of `tidygensel`
-soon pays off when the same data are analysed more than once
-([times of each run](#table-whole)).
+`tidygensel` and `gensel` took seconds, where selscan took from half a minute to
+almost a quarter of an hour. The other statistics, phased and unphased, give
+the same picture ([all the times](#table-whole)). The gain is largest for iHS
+and iHH12 on the simulated sweep, where haplotypes stay identical over long
+distances, and smallest for nSL and the comparisons of two populations, which
+look at shorter stretches around each locus
+(see [Why are they fast?](#why-fast)).
 
-### Scanning many populations
+For a single analysis of a VCF file, `gensel` is the quickest. The import of
+`tidygensel` soon pays off when the same data are analysed more than once.
+
+## How long do many populations take? {#many-populations}
 
 Selection scans are usually run population by population. We timed two such
 analyses of chromosome 19 (3,202 individuals), from the VCF file to
@@ -430,24 +411,25 @@ file, and finish in
 ## How do the programs scale with sample size? {#sample-size}
 
 We simulated samples of 10,000 to 500,000 haplotypes, with about 12,000 sites
-to score, and ran iHS with eight threads:
+to score, and ran phased iHS with eight threads:
 
 ```{r scaling, fig.height = 3.5}
 cells |>
-  dplyr::filter(startsWith(dataset, "scale_"), stat == "ihs", threads == 8) |>
+  dplyr::filter(
+    startsWith(dataset, "scale_"), stat == "ihs", phasing == "phased",
+    threads == 8
+  ) |>
   dplyr::left_join(dplyr::select(sites, dataset, n_hap), by = "dataset") |>
-  tidyr::pivot_longer(c(scan_s, memory_gb),
+  tidyr::pivot_longer(c(total_s, memory_gb),
     names_to = "measure", values_to = "value"
   ) |>
   dplyr::mutate(
     measure = factor(
-      measure, c("scan_s", "memory_gb"), c("Scan time (s)", "Memory (GB)")
+      measure, c("total_s", "memory_gb"), c("Total time (s)", "Memory (GB)")
     ),
     tool_name = tool_factor(tool)
   ) |>
-  ggplot(aes(n_hap, value,
-    colour = tool_name, shape = tool_name, linetype = phasing
-  )) +
+  ggplot(aes(n_hap, value, colour = tool_name, shape = tool_name)) +
   geom_line(linewidth = 0.7) +
   geom_point(size = 2.2) +
   scale_x_log10(labels = scales::label_comma()) +
@@ -455,23 +437,16 @@ cells |>
   facet_wrap(~measure, scales = "free_y") +
   scale_tools() +
   labs(
-    x = "Haplotypes (log scale)", y = NULL, colour = NULL, shape = NULL,
-    linetype = NULL
+    x = "Haplotypes (log scale)", y = NULL, colour = NULL, shape = NULL
   )
 ```
 
-The time of every program grows roughly in proportion to the number of
-haplotypes, and `tidygensel` and `gensel` stay well over an order of magnitude
-faster than selscan throughout.
-
-For the largest samples, more threads are not always better. With 500,000
-haplotypes, phased iHS was faster with four threads than with eight, in
-`tidygensel` (`r scan_time("tidygensel", "scale_500k", 4)` against
-`r scan_time("tidygensel", "scale_500k", 8)`) and in `gensel`
-(`r scan_time("gensel", "scale_500k", 4)` against
-`r scan_time("gensel", "scale_500k", 8)`), because the working data of eight
-threads no longer fit in the cache of the processor (see the argument
-`n_cores` of `?loci_ihs`, and the [times of each run](#table-scaling)).
+`tidygensel` took about a second for up to 100,000 haplotypes, most of it spent
+starting R and loading the data, and stayed more than ten times as fast as
+selscan for every sample size. For the largest samples, fewer threads can be
+faster: with 500,000 haplotypes, `tidygensel` took
+`r total_time("tidygensel", "scale_500k", 4)` with four threads
+([details](#table-scaling)).
 
 ## How much memory do they use? {#memory}
 
@@ -491,18 +466,20 @@ ggplot(chrom_8, aes(memory_gb, dataset_name,
   )
 ```
 
-`gensel` holds all the genotypes in memory, so it uses the most on the large
-datasets. `tidygensel` reads them from the file of the `gen_tibble`, which the
-system keeps in memory only as far as there is room, and which is not counted
-here ([memory of each run, and of the import](#table-memory)).
+On most of the real chromosomes, `tidygensel` used somewhat more memory than
+selscan, and on the simulated genome and the comparison of two populations, less. It reads
+the genotypes from the file of the `gen_tibble`, which the system keeps in
+memory only as far as there is room, and which is not counted here. `gensel`
+holds all the genotypes in memory, so it used the most on the large datasets
+([memory of each run, and of the import](#table-memory)).
 
 ## How do rehh and hapbin compare? {#all-tools}
 
 rehh and hapbin would take too long, or too much memory, on whole
 chromosomes, so all five programs were compared on two small datasets: 5 Mb of
 chromosome 19 (phased iHS, 3,202 individuals) and 50 Mb of chromosome 1
-(phased XP-EHH, CEU vs CHB). The times are those of whole runs, except that
-`tidygensel` starts from a `gen_tibble`:
+(phased XP-EHH, CEU vs CHB). As above, the total time of `tidygensel` leaves
+out the import:
 
 ```{r alltools-figure, fig.height = 3.2}
 small <- cells |>
@@ -528,7 +505,7 @@ small |>
   scale_x_log10(labels = scales::label_comma(drop0trailing = TRUE)) +
   scale_colour_manual(values = tool_colours, guide = "none") +
   scale_shape_manual(values = c("1 thread" = 1, "8 threads" = 16)) +
-  labs(x = "Time (s, log scale)", y = NULL, shape = NULL)
+  labs(x = "Total time (s, log scale)", y = NULL, shape = NULL)
 ```
 
 `gensel` and `tidygensel` took less than two seconds, even with one thread;
@@ -550,13 +527,285 @@ with fewer than two individuals homozygous for one of the alleles, where EHH
 is undefined; `tidygensel` does not score them
 ([all the comparisons](#table-agreement)).
 
-## Why is it fast? {#why-fast}
+## Why are they fast? {#why-fast}
 
 selscan extends each core separately, so its cost grows with how far the
-haplotypes around the core stay identical. `tidygensel` sweeps each chromosome
-once in each direction, and shares that work between all the cores.
+haplotypes around the core stay identical. `tidygensel` and `gensel` sweep each
+chromosome once in each direction, and share that work between all the cores.
+Their time therefore grows far more slowly than that of selscan when the
+haplotypes are long, as an [experiment](#table-extension) confirms.
 
-To test this directly, we changed how far each core may extend, with one
+# Detailed results {#detailed-results}
+
+The datasets are named as in the table of [the data](#the-data).
+
+## Total times {#table-whole}
+
+The total times of gensel and tidygensel include the standardisation of the
+scores, which selscan does in a separate run (`selscan norm`) that is not
+counted here. The run of tidygensel includes starting R and loading the
+`gen_tibble`.
+
+```{r whole-runs}
+whole |>
+  dplyr::transmute(
+    dataset, statistic, phasing,
+    selscan = format_time(selscan),
+    gensel = format_time(gensel),
+    `tidygensel: import (once) + run` = paste(
+      format_time(build_s), "+", format_time(tidygensel)
+    )
+  ) |>
+  dplyr::arrange(dataset, statistic, phasing) |>
+  knitr::kable(caption = "Total time of each analysis, with eight threads.")
+```
+
+```{r whole-speedup}
+tibble::tibble(
+  comparison = c(
+    "gensel",
+    "tidygensel, with the import",
+    "tidygensel, from an existing gen_tibble"
+  ),
+  analyses = lengths(whole_speedup),
+  `median speed-up over selscan` = paste(
+    ratio(vapply(whole_speedup, stats::median, 1)), "x"
+  ),
+  range = paste0(
+    ratio(vapply(whole_speedup, min, 1)), "-",
+    ratio(vapply(whole_speedup, max, 1)), " x"
+  )
+) |>
+  knitr::kable(caption = paste(
+    "Total time of selscan divided by that of gensel or tidygensel, with",
+    "eight threads, over the analyses above."
+  ))
+```
+
+## Many populations {#table-workflows}
+
+selscan reads one population per VCF file, so its workflow first writes one
+file per population or group (`bcftools +split`, one thread), then runs
+selscan for each population or pair and statistic, and `selscan norm` on each
+output. gensel scans all the populations of a sample file in one run per
+statistic, and each pair in one run; it standardises the scores itself.
+tidygensel imports the data once, with the population and group of each
+individual, and scans the grouped `gen_tibble` (one R process per statistic,
+and one for all the pairs).
+
+```{r workflows}
+workflows |>
+  dplyr::transmute(
+    workflow = dplyr::recode(workflow,
+      pop_chr19 = "iHS and nSL, each of 26 populations",
+      xp_chr19 = "XP-EHH, each pair of 5 groups"
+    ),
+    tool = dplyr::recode(tool,
+      selscan3 = paste("selscan", version_of("selscan"))
+    ),
+    runs,
+    preparation = dplyr::if_else(prep_s == 0, "none", format_time(prep_s)),
+    analyses = format_time(analysis_s),
+    total = format_time(total_s),
+    `speed-up` = sprintf("%.0f x", speedup_total),
+    `scored loci` = loci,
+    `peak memory` = sprintf("%.2f GB", peak_gb)
+  ) |>
+  knitr::kable(
+    format.args = list(big.mark = ","),
+    caption = paste(
+      "Workflows from the VCF file of chromosome 19, at eight threads",
+      "(fastest of two repeats; peak resident memory of the largest step)."
+    )
+  )
+```
+
+## Sample size {#table-scaling}
+
+```{r scaling-table}
+cells |>
+  dplyr::filter(startsWith(dataset, "scale_"), stat == "ihs") |>
+  dplyr::left_join(dplyr::select(sites, dataset, n_hap), by = "dataset") |>
+  dplyr::arrange(n_hap, phasing, tool_factor(tool), threads) |>
+  dplyr::transmute(
+    haplotypes = n_hap, phasing, tool = label, threads,
+    scan = format_time(scan_s), total = format_time(total_s),
+    memory = sprintf("%.2f GB", memory_gb)
+  ) |>
+  knitr::kable(
+    format.args = list(big.mark = ","),
+    caption = "iHS on the simulated samples of increasing size."
+  )
+```
+
+Each chunk of a sweep has its own positional Burrows-Wheeler transform, of 16
+bytes per haplotype: with 500,000 haplotypes, those of eight chunks running at
+once no longer fit in the 36 MB cache of the processor, whereas those of four
+do.
+
+## Memory {#table-memory}
+
+Memory is the peak memory allocated by each process (anonymous resident
+memory, RssAnon, sampled every 0.2 s; for gensel's runs shorter than that, its
+peak resident memory). tidygensel reads the genotypes through a memory map of
+the backing file of the `gen_tibble`, whose pages are counted separately by
+the operating system and can be released under memory pressure.
+
+```{r memory}
+chrom_8 |>
+  dplyr::mutate(memory = sprintf("%.2f GB", memory_gb)) |>
+  dplyr::select(dataset, statistic, phasing, tool = label, memory) |>
+  tidyr::pivot_wider(names_from = tool, values_from = memory) |>
+  dplyr::arrange(dataset, statistic, phasing) |>
+  knitr::kable(caption = "Peak allocated memory with eight threads.")
+```
+
+```{r build}
+timings |>
+  dplyr::filter(tool == "tidygensel", stat == "build", status == "ok") |>
+  dplyr::group_by(dataset, threads) |>
+  dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
+  dplyr::summarise(
+    time = format_time(min(wall_s)),
+    # the memory sampler can only miss the peak: the largest of the repeats
+    memory = sprintf("%.2f GB", max(anon_kb) / 1024^2),
+    .groups = "drop"
+  ) |>
+  tidyr::pivot_wider(
+    names_from = threads, values_from = c(time, memory),
+    names_glue = "{.value}, {threads} thread(s)"
+  ) |>
+  knitr::kable(
+    caption = "Import of the VCF file into a `gen_tibble` (once per dataset)."
+  )
+```
+
+## All the programs on small datasets {#table-all-tools}
+
+```{r alltools-table}
+small |>
+  dplyr::mutate(total = format_time(total_s)) |>
+  dplyr::select(dataset, statistic, tool = label, threads, total) |>
+  tidyr::pivot_wider(
+    names_from = threads, values_from = total,
+    names_glue = "{threads} thread(s)"
+  ) |>
+  dplyr::arrange(dataset, tool) |>
+  knitr::kable(caption = "Total time.")
+```
+
+## Agreement with selscan {#table-agreement}
+
+The comparisons of this section were made on 8 December 2026, on the outputs
+of a first run of this benchmark; the outputs of the versions timed here were
+identical to them in `r ident_same` of the `r ident_n` outputs compared (every
+analysis timed: gensel with 1, 4 and 8 threads, tidygensel with one thread,
+leaving out the names of the loci, stored here as integers).
+
+The first table gives the number of loci each program scored, and the
+percentage of the common loci at which the two integrals and the score agree
+to the precision selscan prints, with and without `--trunc-ok` (cores whose
+extension reaches the end of the chromosome kept or dropped). The largest
+relative difference among the unphased XP-EHH scores on chromosome 1 was
+$6 \times 10^{-5}$, on a score of $-5 \times 10^{-7}$. The second table gives
+the correlations between the unstandardised scores of each pair of programs.
+gensel and tidygensel were compared for every dataset, statistic and phasing,
+with 1 and 16 threads: they scored the same loci, and every value was equal to
+the 10 significant digits gensel writes.
+
+```{r accuracy}
+accuracy |>
+  dplyr::filter(startsWith(ref, "selscan")) |>
+  dplyr::transmute(
+    dataset,
+    statistic = unname(stat_label[stat]), phasing,
+    `truncated cores` = dplyr::if_else(trunc_ok == 1, "kept", "dropped"),
+    `selscan loci` = n_selscan, `tidygensel loci` = n_tidygensel,
+    `identical (%)` = sprintf("%.3f", 100 * frac_identical),
+    verdict
+  ) |>
+  knitr::kable(format.args = list(big.mark = ","))
+```
+
+```{r crosstool}
+crosstool |>
+  dplyr::filter(measure == "unstandardised") |>
+  dplyr::transmute(
+    dataset, statistic = unname(stat_label[stat]), phasing,
+    tools = paste(
+      sub("selscan3", "selscan", tool_a), "vs",
+      sub("selscan3", "selscan", tool_b)
+    ),
+    `common loci` = n_common,
+    Pearson = sprintf("%.6f", pearson)
+  ) |>
+  knitr::kable(format.args = list(big.mark = ","))
+```
+
+## Scan times {#table-scans}
+
+The scan time is the part of the total time spent computing the statistic: it
+leaves out reading the input, that is, the parsing of the VCF file by selscan
+and gensel, and the start of R and the loading of the `gen_tibble` for
+tidygensel. Each point is a statistic, with eight threads:
+
+```{r scan-figure, fig.height = 4}
+ggplot(chrom_8, aes(scan_s, dataset_name,
+  colour = tool_name, shape = tool_name
+)) +
+  geom_point(size = 2.5, alpha = 0.8) +
+  facet_wrap(~phasing) +
+  scale_x_log10(labels = scales::label_comma(drop0trailing = TRUE)) +
+  scale_tools() +
+  labs(x = "Scan time (s, log scale)", y = NULL, colour = NULL, shape = NULL)
+```
+
+```{r chromosomes-table}
+summarised |>
+  dplyr::filter(threads == 8) |>
+  dplyr::mutate(scan = format_time(scan_s)) |>
+  dplyr::select(dataset, statistic, phasing, tool = label, scan) |>
+  tidyr::pivot_wider(names_from = tool, values_from = scan) |>
+  dplyr::arrange(dataset, statistic, phasing) |>
+  knitr::kable(caption = "Scan time with eight threads.")
+```
+
+```{r speedup}
+speedups |>
+  dplyr::group_by(tool, threads) |>
+  dplyr::summarise(
+    analyses = dplyr::n(),
+    `median speed-up over selscan` =
+      sprintf("%.0f x", stats::median(speedup)),
+    range = sprintf("%.0f-%.0f x", min(speedup), max(speedup)),
+    .groups = "drop"
+  ) |>
+  knitr::kable(caption = paste(
+    "Scan time of selscan divided by that of tidygensel or gensel. With one",
+    "thread, selscan was run on few of the datasets."
+  ))
+```
+
+The scan times with one and eight threads:
+
+```{r chromosomes-figure, fig.height = 6.5}
+ggplot(chrom, aes(scan_s, paste(statistic, phasing),
+  colour = tool_factor(tool), shape = tool_factor(tool)
+)) +
+  geom_point(size = 2) +
+  scale_x_log10(labels = scales::label_comma(drop0trailing = TRUE)) +
+  facet_grid(dataset ~ threads_label(threads),
+    scales = "free_y", space = "free_y"
+  ) +
+  scale_tools() +
+  labs(x = "Scan time (s, log scale)", y = NULL, colour = NULL, shape = NULL) +
+  theme(strip.text.y = element_text(angle = 0, hjust = 0))
+```
+
+## Length of the extensions {#table-extension}
+
+To measure how the cost of a scan grows with the length of the haplotypes, we
+changed how far each core may extend, and timed the scan alone, with one
 thread: nSL on 5 Mb of chromosome 19, and iHS on the simulated sweep (without
 selscan, which would have taken hours per point).
 
@@ -636,257 +885,11 @@ extensions keep more of the curve). On the simulated sweep, a
 `r fold(growth_of("sim_sweep_ihs", "tidygensel", "t_ratio"))`-fold longer
 extension added only `r pct(growth_of("sim_sweep_ihs", "gensel"))` to the time
 of gensel and `r pct(growth_of("sim_sweep_ihs", "tidygensel"))` to that of
-tidygensel ([length of the extensions](#table-extension)).
+tidygensel.
 
-# Detailed results {#detailed-results}
-
-The datasets are named as in the table of [the data](#the-data).
-
-## Scans of whole chromosomes {#table-scans}
-
-```{r chromosomes-table}
-chrom_8 |>
-  dplyr::mutate(scan = format_time(scan_s)) |>
-  dplyr::select(dataset, statistic, phasing, tool = label, scan) |>
-  tidyr::pivot_wider(names_from = tool, values_from = scan) |>
-  dplyr::arrange(dataset, statistic, phasing) |>
-  knitr::kable(caption = "Scan time with eight threads.")
-```
-
-```{r speedup}
-speedups |>
-  dplyr::group_by(tool, threads) |>
-  dplyr::summarise(
-    analyses = dplyr::n(),
-    `median speed-up over selscan` =
-      sprintf("%.0f x", stats::median(speedup)),
-    range = sprintf("%.0f-%.0f x", min(speedup), max(speedup)),
-    .groups = "drop"
-  ) |>
-  knitr::kable(caption = paste(
-    "Scan time of selscan divided by that of tidygensel or gensel. With one",
-    "thread, selscan was run on few of the datasets."
-  ))
-```
-
-The scan times with one and eight threads:
-
-```{r chromosomes-figure, fig.height = 6.5}
-ggplot(chrom, aes(scan_s, paste(statistic, phasing),
-  colour = tool_factor(tool), shape = tool_factor(tool)
-)) +
-  geom_point(size = 2) +
-  scale_x_log10(labels = scales::label_comma(drop0trailing = TRUE)) +
-  facet_grid(dataset ~ threads_label(threads),
-    scales = "free_y", space = "free_y"
-  ) +
-  scale_tools() +
-  labs(x = "Scan time (s, log scale)", y = NULL, colour = NULL, shape = NULL) +
-  theme(strip.text.y = element_text(angle = 0, hjust = 0))
-```
-
-## Whole runs from the VCF file {#table-whole}
-
-```{r whole-runs}
-whole |>
-  dplyr::transmute(
-    dataset, statistic, phasing,
-    selscan = format_time(selscan),
-    gensel = format_time(gensel),
-    `tidygensel: import (once) + run` = paste(
-      format_time(build_s), "+", format_time(tidygensel)
-    )
-  ) |>
-  dplyr::arrange(dataset, statistic, phasing) |>
-  knitr::kable(caption = "Whole runs from the VCF file, with eight threads.")
-```
-
-```{r whole-speedup}
-tibble::tibble(
-  comparison = c(
-    "gensel, each analysis",
-    "tidygensel, first analysis (import + run)",
-    "tidygensel, each further analysis (run)"
-  ),
-  analyses = lengths(whole_speedup),
-  `median speed-up over selscan` = paste(
-    ratio(vapply(whole_speedup, stats::median, 1)), "x"
-  ),
-  range = paste0(
-    ratio(vapply(whole_speedup, min, 1)), "-",
-    ratio(vapply(whole_speedup, max, 1)), " x"
-  )
-) |>
-  knitr::kable(caption = paste(
-    "Whole run of selscan divided by that of gensel or tidygensel, with",
-    "eight threads."
-  ))
-```
-
-## Many populations {#table-workflows}
-
-selscan reads one population per VCF file, so its workflow first writes one
-file per population or group (`bcftools +split`, one thread), then runs
-selscan for each population or pair and statistic, and `selscan norm` on each
-output. gensel scans all the populations of a sample file in one run per
-statistic, and each pair in one run; it standardises the scores itself.
-tidygensel imports the data once, with the population and group of each
-individual, and scans the grouped `gen_tibble` (one R process per statistic,
-and one for all the pairs).
-
-```{r workflows}
-workflows |>
-  dplyr::transmute(
-    workflow = dplyr::recode(workflow,
-      pop_chr19 = "iHS and nSL, each of 26 populations",
-      xp_chr19 = "XP-EHH, each pair of 5 groups"
-    ),
-    tool = dplyr::recode(tool,
-      selscan3 = paste("selscan", version_of("selscan"))
-    ),
-    runs,
-    preparation = dplyr::if_else(prep_s == 0, "none", format_time(prep_s)),
-    analyses = format_time(analysis_s),
-    total = format_time(total_s),
-    `speed-up` = sprintf("%.0f x", speedup_total),
-    `scored loci` = loci,
-    `peak memory` = sprintf("%.2f GB", peak_gb)
-  ) |>
-  knitr::kable(
-    format.args = list(big.mark = ","),
-    caption = paste(
-      "Workflows from the VCF file of chromosome 19, at eight threads",
-      "(fastest of two repeats; peak resident memory of the largest step)."
-    )
-  )
-```
-
-## Sample size {#table-scaling}
-
-```{r scaling-table}
-cells |>
-  dplyr::filter(startsWith(dataset, "scale_"), stat == "ihs") |>
-  dplyr::left_join(dplyr::select(sites, dataset, n_hap), by = "dataset") |>
-  dplyr::arrange(n_hap, phasing, tool_factor(tool), threads) |>
-  dplyr::transmute(
-    haplotypes = n_hap, phasing, tool = label, threads,
-    scan = format_time(scan_s), `whole run` = format_time(total_s),
-    memory = sprintf("%.2f GB", memory_gb)
-  ) |>
-  knitr::kable(
-    format.args = list(big.mark = ","),
-    caption = "iHS on the simulated samples of increasing size."
-  )
-```
-
-Each chunk of a sweep has its own positional Burrows-Wheeler transform, of 16
-bytes per haplotype: with 500,000 haplotypes, those of eight chunks running at
-once no longer fit in the 36 MB cache of the processor, whereas those of four
-do.
-
-## Memory {#table-memory}
-
-Memory is the peak memory allocated by each process (anonymous resident
-memory, RssAnon, sampled every 0.2 s; for gensel's runs shorter than that, its
-peak resident memory). tidygensel reads the genotypes through a memory map of
-the backing file of the `gen_tibble`, whose pages are counted separately by
-the operating system and can be released under memory pressure.
-
-```{r memory}
-chrom_8 |>
-  dplyr::mutate(memory = sprintf("%.2f GB", memory_gb)) |>
-  dplyr::select(dataset, statistic, phasing, tool = label, memory) |>
-  tidyr::pivot_wider(names_from = tool, values_from = memory) |>
-  dplyr::arrange(dataset, statistic, phasing) |>
-  knitr::kable(caption = "Peak allocated memory with eight threads.")
-```
-
-```{r build}
-timings |>
-  dplyr::filter(tool == "tidygensel", stat == "build", status == "ok") |>
-  dplyr::group_by(dataset, threads) |>
-  dplyr::filter(dplyr::n() < 3 | rep != min(rep)) |>
-  dplyr::summarise(
-    time = format_time(min(wall_s)),
-    # the memory sampler can only miss the peak: the largest of the repeats
-    memory = sprintf("%.2f GB", max(anon_kb) / 1024^2),
-    .groups = "drop"
-  ) |>
-  tidyr::pivot_wider(
-    names_from = threads, values_from = c(time, memory),
-    names_glue = "{.value}, {threads} thread(s)"
-  ) |>
-  knitr::kable(
-    caption = "Import of the VCF file into a `gen_tibble` (once per dataset)."
-  )
-```
-
-## All the programs on small datasets {#table-all-tools}
-
-```{r alltools-table}
-small |>
-  dplyr::mutate(total = format_time(total_s)) |>
-  dplyr::select(dataset, statistic, tool = label, threads, total) |>
-  tidyr::pivot_wider(
-    names_from = threads, values_from = total,
-    names_glue = "{threads} thread(s)"
-  ) |>
-  dplyr::arrange(dataset, tool) |>
-  knitr::kable(caption = "Time of the whole run.")
-```
-
-## Agreement with selscan {#table-agreement}
-
-The comparisons of this section were made on 8 December 2026, on the outputs
-of a first run of this benchmark; the outputs of the versions timed here were
-identical to them in `r ident_same` of the `r ident_n` outputs compared (every
-analysis timed: gensel with 1, 4 and 8 threads, tidygensel with one thread,
-leaving out the names of the loci, stored here as integers).
-
-The first table gives the number of loci each program scored, and the
-percentage of the common loci at which the two integrals and the score agree
-to the precision selscan prints, with and without `--trunc-ok` (cores whose
-extension reaches the end of the chromosome kept or dropped). The largest
-relative difference among the unphased XP-EHH scores on chromosome 1 was
-$6 \times 10^{-5}$, on a score of $-5 \times 10^{-7}$. The second table gives
-the correlations between the unstandardised scores of each pair of programs.
-gensel and tidygensel were compared for every dataset, statistic and phasing,
-with 1 and 16 threads: they scored the same loci, and every value was equal to
-the 10 significant digits gensel writes.
-
-```{r accuracy}
-accuracy |>
-  dplyr::filter(startsWith(ref, "selscan")) |>
-  dplyr::transmute(
-    dataset,
-    statistic = unname(stat_label[stat]), phasing,
-    `truncated cores` = dplyr::if_else(trunc_ok == 1, "kept", "dropped"),
-    `selscan loci` = n_selscan, `tidygensel loci` = n_tidygensel,
-    `identical (%)` = sprintf("%.3f", 100 * frac_identical),
-    verdict
-  ) |>
-  knitr::kable(format.args = list(big.mark = ","))
-```
-
-```{r crosstool}
-crosstool |>
-  dplyr::filter(measure == "unstandardised") |>
-  dplyr::transmute(
-    dataset, statistic = unname(stat_label[stat]), phasing,
-    tools = paste(
-      sub("selscan3", "selscan", tool_a), "vs",
-      sub("selscan3", "selscan", tool_b)
-    ),
-    `common loci` = n_common,
-    Pearson = sprintf("%.6f", pearson)
-  ) |>
-  knitr::kable(format.args = list(big.mark = ","))
-```
-
-## Length of the extensions {#table-extension}
-
-The mean extension (in loci, per direction) shows how far each core reaches,
-and so how much work selscan does that a single sweep shares between cores:
+The mean extension (in loci, per direction) in each analysis shows how far each
+core reaches, and so how much work selscan does that a single sweep shares
+between cores:
 
 ```{r extension}
 mean_extension |>
