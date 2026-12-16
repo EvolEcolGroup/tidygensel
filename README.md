@@ -153,59 +153,38 @@ i9-13900, with one thread or with its eight performance cores, made on 9
 and 10 December 2026 with the final versions (`tidygensel` 0.1.1, reading
 the VCF files with integer locus names, `names_as_int = TRUE`).
 
-**Scans.** These times leave out reading the input: selscan's and gensel's
-parsing of the VCF file, and tidygensel's loading of the `gen_tibble`.
-
-| statistic | data | threads | selscan v3.1.0 | gensel | tidygensel |
-|---|---|---:|---:|---:|---:|
-| iHS | human chr19 (6,404 haplotypes, 1.4 M sites) | 1 | 6.8 min | 4.7 s | 5.6 s |
-| iHS | human chr19 | 8 | 52 s | 0.7 s | 1.1 s |
-| nSL | human chr19 | 8 | 24 s | 0.5 s | 0.8 s |
-| iHH12 | human chr19 | 8 | 39 s | 0.7 s | 1.0 s |
-| iHS | human chr1 (5,006 haplotypes, 5.8 M sites) | 8 | 2.0 min | 1.8 s | 2.7 s |
-| nSL | human chr1 | 8 | 58 s | 1.3 s | 2.2 s |
-| iHH12 | human chr1 | 8 | 1.5 min | 1.7 s | 2.6 s |
-| XP-EHH | human chr1, CEU (198 haplotypes) vs CHB (206), 1.3 M sites | 8 | 27 s | 1.0 s | 0.8 s |
-| XP-nSL | human chr1, CEU vs CHB | 8 | 15 s | 0.8 s | 0.7 s |
-| iHS | simulated sweep (20,000 haplotypes, 0.8 M sites) | 8 | 10.8 min | 0.4 s | 0.8 s |
-| iHS | simulated, neutral (10,000 haplotypes, 3.9 M sites) | 8 | 13.6 min | 4.3 s | 5.2 s |
-| iHS | simulated (500,000 haplotypes, 54,000 sites) | 8 | 6.1 min | 5.6 s | 6.2 s |
-
-Over the 38 analyses run with eight threads on whole chromosomes and on
-samples of at least 100,000 haplotypes (the five statistics, phased and
-unphased), the scan of `tidygensel` was 19 to 820 times as fast as that of
-selscan (median 38), and the scan of gensel 15 to 1,700 times (median 59).
-gensel and `tidygensel` give identical results. With very large samples,
-fewer threads can be faster: with 500,000 haplotypes, phased iHS took 4.2 s
-with four threads in `tidygensel` (3.6 s in gensel).
-
-**Whole runs from the VCF file.** These times include reading the input.
-selscan and gensel parse the VCF file on every run (gensel in parallel);
+**Total times.** These are the times of whole runs, from the VCF file to the
+scores. selscan and gensel parse the VCF file on every run (gensel in parallel);
 `tidygensel` imports it into a `gen_tibble` once, with as many threads as
 the run, and every analysis of the same data then starts from it (the run
 includes starting R and loading the `gen_tibble`).
 
 | statistic | data | threads | selscan v3.1.0 | gensel | tidygensel: import (once) + run |
 |---|---|---:|---:|---:|---:|
-| iHS | human chr19 | 1 | 7.2 min | 9.5 s | 11 s + 6.8 s |
+| iHS | human chr19 (6,404 haplotypes, 1.4 M sites) | 1 | 7.2 min | 9.5 s | 11 s + 6.8 s |
 | iHS | human chr19 | 8 | 1.1 min | 1.9 s | 5.4 s + 2.3 s |
 | nSL | human chr19 | 8 | 36 s | 1.6 s | 5.4 s + 2.0 s |
 | iHH12 | human chr19 | 8 | 52 s | 1.9 s | 5.4 s + 2.2 s |
-| iHS | human chr1 | 8 | 2.7 min | 5.2 s | 17 s + 5.5 s |
+| iHS | human chr1 (5,006 haplotypes, 5.8 M sites) | 8 | 2.7 min | 5.2 s | 17 s + 5.5 s |
 | nSL | human chr1 | 8 | 1.6 min | 4.1 s | 17 s + 5.0 s |
 | iHH12 | human chr1 | 8 | 2.2 min | 5.1 s | 17 s + 5.3 s |
-| XP-EHH | human chr1, CEU vs CHB | 8 | 29 s | 1.6 s | 3.1 s + 1.9 s |
+| XP-EHH | human chr1, CEU (198 haplotypes) vs CHB (206), 1.3 M sites | 8 | 29 s | 1.6 s | 3.1 s + 1.9 s |
 | XP-nSL | human chr1, CEU vs CHB | 8 | 16 s | 1.3 s | 3.1 s + 1.7 s |
-| iHS | simulated sweep | 8 | 11.1 min | 1.6 s | 5.5 s + 1.8 s |
-| iHS | simulated, neutral | 8 | 14.5 min | 9.8 s | 17 s + 7.4 s |
-| iHS | simulated, 500,000 haplotypes | 8 | 6.7 min | 12 s | 7.9 s + 7.1 s |
+| iHS | simulated sweep (20,000 haplotypes, 0.8 M sites) | 8 | 11.1 min | 1.6 s | 5.5 s + 1.8 s |
+| iHS | simulated, neutral (10,000 haplotypes, 3.9 M sites) | 8 | 14.5 min | 9.8 s | 17 s + 7.4 s |
+| iHS | simulated (500,000 haplotypes, 54,000 sites) | 8 | 6.7 min | 12 s | 7.9 s + 7.1 s |
 
-Over the same 38 analyses, a whole run of gensel was 10 to 420 times as
-fast as a run of selscan (median 27). A single analysis with `tidygensel`,
-import included, was 2.7 to 91 times as fast (median 6.7), and each further
-analysis of the same data 7.9 to 370 times (median 25).
+Over the 38 analyses run with eight threads on whole chromosomes and on
+samples of at least 100,000 haplotypes (the five statistics, phased and
+unphased), a run of `tidygensel` from an existing `gen_tibble` was 7.9 to 370
+times as fast as a run of selscan (median 25), and a run of gensel 10 to 420
+times (median 27). A single analysis with `tidygensel`, import included, was
+2.7 to 91 times as fast (median 6.7). gensel and `tidygensel` give identical
+results. With very large samples, fewer threads can be faster: with 500,000
+haplotypes, phased iHS took `tidygensel` 5.2 s with four threads (9.1 s in
+gensel).
 
-**Whole workflows.** Scans of a whole sample usually run population by
+**Many populations.** Scans of a whole sample usually run population by
 population. From the VCF file of human chromosome 19 (all 3,202
 individuals), with eight threads:
 
@@ -218,6 +197,29 @@ selscan needs one VCF file per population (written with `bcftools +split`)
 and one run per population or pair and statistic, each followed by
 `selscan norm`; `tidygensel` imports the data once and scans the
 `gen_tibble` grouped by population. The three programs scored the same loci.
+
+**Scan times.** The time of the scan alone leaves out reading the input:
+selscan's and gensel's parsing of the VCF file, and tidygensel's loading of the
+`gen_tibble`.
+
+| statistic | data | threads | selscan v3.1.0 | gensel | tidygensel |
+|---|---|---:|---:|---:|---:|
+| iHS | human chr19 | 1 | 6.8 min | 4.7 s | 5.6 s |
+| iHS | human chr19 | 8 | 52 s | 0.7 s | 1.1 s |
+| nSL | human chr19 | 8 | 24 s | 0.5 s | 0.8 s |
+| iHH12 | human chr19 | 8 | 39 s | 0.7 s | 1.0 s |
+| iHS | human chr1 | 8 | 2.0 min | 1.8 s | 2.7 s |
+| nSL | human chr1 | 8 | 58 s | 1.3 s | 2.2 s |
+| iHH12 | human chr1 | 8 | 1.5 min | 1.7 s | 2.6 s |
+| XP-EHH | human chr1, CEU vs CHB | 8 | 27 s | 1.0 s | 0.8 s |
+| XP-nSL | human chr1, CEU vs CHB | 8 | 15 s | 0.8 s | 0.7 s |
+| iHS | simulated sweep | 8 | 10.8 min | 0.4 s | 0.8 s |
+| iHS | simulated, neutral | 8 | 13.6 min | 4.3 s | 5.2 s |
+| iHS | simulated, 500,000 haplotypes | 8 | 6.1 min | 5.6 s | 6.2 s |
+
+Over the same 38 analyses, the scan of `tidygensel` was 19 to 820 times as
+fast as that of selscan (median 38), and the scan of gensel 15 to 1,700 times
+(median 59).
 
 The benchmark scripts are in `paper/benchmark/`, and the full results are
 in the
