@@ -1,0 +1,5 @@
+round	name	threads	wall_s	scan_s	read_s	maxrss_kb	identical	load1
+1	base	1	9.68	4.95	4.73	667160	yes	1.61
+1	fix3	1	9.45	4.77	4.68	679776	yes	1.40
+2	fix3	1	9.43	4.73	4.70	679808	yes	1.33
+2	base	1	9.50	4.77	4.73	667160	yes	1.28

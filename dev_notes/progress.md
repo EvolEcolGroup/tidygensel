@@ -2,6 +2,27 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-11 (laptopX1gen14): the overlapping reader left as an experiment
+
+- **Andrea:** leave it (no clean version, no full pipeline): the prototype's ~6% at 8 threads is below the 10% bar. Recorded in `speed_2026-12.md` (decisions table, the prototype's section; its open question removed).
+- **Cleanup:** the prototype's worktree `wt_proto` and branch `proto/reader-pipeline` deleted (its two commits are in `speed_2026-12/reader_pipeline/patches/`, identical patch ids); manica01's `proto_2026-12-10` and `proto2_2026-12-10` deleted (results identical to `reader_pipeline/run1/` and `run2/`).
+
+## 2026-12-10 (laptopX1gen14, manica01): a prototype of the overlapping reader
+
+- **Andrea:** how fragile would overlapping decompression and decoding be; then: prototype it (and will install clang for ThreadSanitizer).
+- **Prototype** (gensel `proto/reader-pipeline`, local; patches in `speed_2026-12/reader_pipeline/patches/`): in the decoding region, the threads go on to decompress the next chunk while the main thread commits the batch; then the matrix's pages made ready before the region. Outputs identical; new tests over many chunks and for errors deep in the file.
+- **manica01:** chr1 at 8 threads 4.54 to 4.26 s (~6%), chr19 1.71 to 1.62 s; 2-3% at 4 threads, nothing at 2. Below the 10% bar: the region is limited by decoding and decompressing themselves.
+- **Open (Andrea):** a clean version, the full pipeline, or leave it; `speed_2026-12.md`.
+
+## 2026-12-10 (laptopX1gen14, manica01): gensel's reader, its serial steps (gensel#9)
+
+- **Asked by Andrea:** any speed lead left in tidygensel or gensel? gensel's reader: at 8 threads it read chr1 as if 2 of its 3.4 s ran on one thread. tidygensel's gap to gensel is its allele-count pass and R's garbage collections (the locus names, not the alleles: tidypopgen stores alleles as character from both bed and VCF).
+- **gensel#9** (`perf/reader-serial`, into `dev`, 0.1.0.9001): the matrix's pages prepared ahead (`MADV_POPULATE_WRITE`), the map parsed in parallel and sorted only if needed, BGZF blocks decompressed from an `mmap`. Outputs identical; ctest 11/11.
+- **manica01** (after retime4, other sessions held): chr1 ihs at 8 threads 5.22 to 4.52 s (read 3.44 to 2.74); chr19 1.93 to 1.70 s; 1 thread 2-3%. Details: `speed_2026-12.md`, raw data `speed_2026-12/reader_serial/`.
+- **Dropped:** transparent huge pages, parallel copies of small batches, a larger stdio buffer.
+- **Discussed, not decided:** pipelining the reader (decompress the next chunk while this one is decoded): prototype first; the fused-region design is the less fragile one.
+- Notes on `notes/gensel-reader-dev`, rebased onto #30 (`merge/main-into-dev`) at tidygensel-32's request, as a PR into `dev` (Andrea agreed); the first push, `notes/gensel-reader`, is superseded.
+
 ## 2026-12-10 (laptopX1): `main` merged into `dev`
 
 - #27 merged into `main` (Andrea, 08:08), then #28, #29 and Jiaxu's paper commits. Branch `merge/main-into-dev` (from `dev`, 0.1.1.9002 after #26) merges `main`: conflicts only in `progress.md` and `summary.md`, both sides kept. Version 0.1.1.9003 (the README is in the built package). PR #30 into `dev`, for Andrea to merge.
