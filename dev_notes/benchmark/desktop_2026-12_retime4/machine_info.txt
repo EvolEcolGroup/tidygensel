@@ -1,0 +1,15 @@
+date: 2026-12-10T03:58:02+00:00
+host: manica01
+benchmark scripts: c8bcfd55db31fe56d209e8121c57b51dcb2ded0e
+tidygensel: af15dc2833cf5114a927a191cb079a48b2bbd4f5 (0.1.1)
+tidypopgen: cc7285539b04ec1635b808beaf750b19516c5c7e (1.1.0.9027)
+gensel: not run
+tidygensel locus names: integer (names_as_int = TRUE)
+cpu: Model name:                              13th Gen Intel(R) Core(TM) i9-13900
+gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+R: Rscript (R) version 4.5.2 (2025-10-31)
+threads: 1 8 (1: core 2; 8: cores 0-7; 4, for scale_500k: cores 0-3)
+datasets: chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral chr19_small xp_chr1_small scale_10k scale_50k
+extension experiment: tidygensel at 1 thread (selscan: a separate run with RUN_EXT_SELSCAN=1)
+import (tidygensel build): pinned at each of 1 8 threads, n_cores as many, inside each headline phase
+workflows: tidygensel rerun (import pinned), selscan and gensel steps from /home/andrea/project_temp/claude/tidygensel/bench/results_retime2/workflows/timings.tsv

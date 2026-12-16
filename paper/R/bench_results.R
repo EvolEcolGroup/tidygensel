@@ -14,7 +14,13 @@
 #   tidygensel's import pinned at 1 and 8 threads (those of retime2 and
 #   retime2s were not pinned, and are left out), selscan, rehh and hapbin
 #   with one thread, selscan's extension runs, and the workflows with
-#   tidygensel's import pinned.
+#   tidygensel's import pinned;
+# - desktop_2026-12_retime4/ (run_retime.sh, December 2026): tidygensel
+#   0.1.1 alone, its VCFs read with integer locus names (names_as_int =
+#   TRUE): imports pinned at 1 and 8 threads, scans, the extension
+#   experiment and the workflows. When it is in, every tidygensel row of the
+#   earlier re-timings is replaced by its own (tg_from_retime4()); gensel,
+#   selscan, rehh and hapbin keep theirs (they do not read gen_tibbles).
 # Until retime3 is in, the December single-threaded runs of selscan, rehh
 # and hapbin stand in for its own.
 #
@@ -30,8 +36,30 @@ bench_dir <- file.path("..", "dev_notes", "benchmark", "desktop_2026-12")
 retime_dirs <- file.path(
   "..", "dev_notes", "benchmark",
   c("desktop_2026-12_retime2", "desktop_2026-12_retime2s",
-    "desktop_2026-12_retime3")
+    "desktop_2026-12_retime3", "desktop_2026-12_retime4")
 )
+
+#' Take tidygensel's rows from retime4 when it has them
+#'
+#' @param parts a list of data frames (or NULL), one per element of
+#'   `retime_dirs`, each with a `tool` column.
+#' @return `parts`, without the tidygensel rows of the earlier re-timings if
+#'   retime4 (the last element) has tidygensel rows.
+#' @examples
+#' parts <- lapply(retime_dirs, function(d) bench_read("timings.tsv", d))
+#' tg_from_retime4(parts)
+tg_from_retime4 <- function(parts) {
+  last <- parts[[length(parts)]]
+  if (is.null(last) || !"tidygensel" %in% last$tool) {
+    return(parts)
+  }
+  for (i in seq_len(length(parts) - 1)) {
+    if (!is.null(parts[[i]])) {
+      parts[[i]] <- parts[[i]][parts[[i]]$tool != "tidygensel", , drop = FALSE]
+    }
+  }
+  parts
+}
 # the thread count of the multi-threaded runs
 bench_threads <- 8
 
@@ -57,7 +85,7 @@ bench_read <- function(file, dir = bench_dir) {
 #' @examples
 #' bench_read_retime("timings.tsv")
 bench_read_retime <- function(file) {
-  x <- lapply(retime_dirs, function(d) bench_read(file, d))
+  x <- tg_from_retime4(lapply(retime_dirs, function(d) bench_read(file, d)))
   x <- x[!vapply(x, is.null, logical(1))]
   if (!length(x)) {
     return(NULL)
@@ -78,12 +106,13 @@ bench_timings <- function() {
   parts <- lapply(retime_dirs, function(d) {
     x <- bench_read("timings.tsv", d)
     # the imports of retime2 and retime2s were not pinned
-    if (!is.null(x) && !endsWith(d, "retime3")) {
+    if (!is.null(x) && !endsWith(d, "retime3") && !endsWith(d, "retime4")) {
       x <- x[x$stat != "build", , drop = FALSE]
     }
     x
   })
   have_retime3 <- !is.null(parts[[3]])
+  parts <- tg_from_retime4(parts)
   parts <- parts[!vapply(parts, is.null, logical(1))]
   if (!length(parts)) {
     return(NULL)
@@ -526,8 +555,12 @@ bench_numbers <- function(cells, timings) {
     if (length(x)) sprintf("%.1f", max(x)) else "–"
   }
   c19 <- function(tool_id, th) get(tool_id, "chr19", "ihs", "phased", th)
-  p500 <- function(tool_id, phasing_id, th) {
-    bench_time(get(tool_id, "scale_500k", "ihs", phasing_id, th))
+  p500 <- function(tool_id, phasing_id, th, what = "scan_s") {
+    bench_time(get(tool_id, "scale_500k", "ihs", phasing_id, th, what))
+  }
+  # total time of phased iHS (the whole run) of a tool on a dataset
+  tot <- function(tool_id, dataset_id, th) {
+    get(tool_id, dataset_id, "ihs", "phased", th, "total_s")
   }
   # the outputs of the re-timings, compared with those of December
   ident <- bench_read_retime("identical.tsv")
@@ -544,13 +577,23 @@ bench_numbers <- function(cells, timings) {
     tbar[, c("dataset", "stat", "phasing", "mean_T_per_dir")],
     by = c("dataset", "stat", "phasing")
   )
+  # the same with the speedups of the whole runs (total times)
+  x_tbar_t <- merge(
+    merge(
+      cells[cells$tool == "selscan3" & in_set, c(k, "total_s")],
+      cells[cells$tool == "tidygensel" & in_set, c(k, "total_s")],
+      by = k, suffixes = c("_ss", "_tg")
+    ),
+    tbar[, c("dataset", "stat", "phasing", "mean_T_per_dir")],
+    by = c("dataset", "stat", "phasing")
+  )
   tbar_of <- function(dataset_id, stat_id, phasing_id = "phased") {
     bench_tbar(tbar, dataset_id, stat_id, phasing_id)
   }
   # scan speedup of gensel over selscan for one analysis
-  gs_x_of <- function(dataset_id, stat_id) {
-    ss <- get("selscan3", dataset_id, stat_id, "phased", th)
-    times(ss / get("gensel", dataset_id, stat_id, "phased", th))
+  gs_x_of <- function(dataset_id, stat_id, what = "scan_s") {
+    ss <- get("selscan3", dataset_id, stat_id, "phased", th, what)
+    times(ss / get("gensel", dataset_id, stat_id, "phased", th, what))
   }
   list(
     c19_loci = format(max(timings$n_scored[is_c19], na.rm = TRUE),
@@ -636,6 +679,42 @@ bench_numbers <- function(cells, timings) {
     # gensel's scans (the kernel, the genotypes in memory): XP-EHH against
     # iHS on chromosome 1
     xp_gs_x = gs_x_of("xp_chr1", "xpehh"), c1_gs_x = gs_x_of("chr1", "ihs"),
+    # the same with whole runs (total times)
+    xp_gs_xt = gs_x_of("xp_chr1", "xpehh", "total_s"),
+    c1_gs_xt = gs_x_of("chr1", "ihs", "total_s"),
+    # whole runs (total times) of phased iHS
+    c19_tg_t1 = bench_time(tot("tidygensel", "chr19", 1)),
+    c19_tg_t = bench_time(tot("tidygensel", "chr19", th)),
+    c19_gs_t1 = bench_time(tot("gensel", "chr19", 1)),
+    c19_gs_t = bench_time(tot("gensel", "chr19", th)),
+    c19_ss_t1 = bench_time(tot("selscan3", "chr19", 1)),
+    c19_ss_t = bench_time(tot("selscan3", "chr19", th)),
+    c19_xt1 = times(tot("selscan3", "chr19", 1) / tot("tidygensel", "chr19", 1)),
+    c19_xt = times(tot("selscan3", "chr19", th) / tot("tidygensel", "chr19", th)),
+    sw_ss_t = bench_time(tot("selscan3", "sim_sweep", th)),
+    sw_tg_t = bench_time(tot("tidygensel", "sim_sweep", th)),
+    sw_gs_t = bench_time(tot("gensel", "sim_sweep", th)),
+    c1_tg_t = bench_time(tot("tidygensel", "chr1", th)),
+    c1_ss_t = bench_time(tot("selscan3", "chr1", th)),
+    nn_tg_t = bench_time(tot("tidygensel", "sim_neutral", th)),
+    nn_ss_t = bench_time(tot("selscan3", "sim_neutral", th)),
+    tg_total_med = bench_time(stats::median(cells$total_s[is_tg])),
+    p500t_tg4 = p500("tidygensel", "phased", 4, "total_s"),
+    p500t_tg = p500("tidygensel", "phased", th, "total_s"),
+    p500t_gs4 = p500("gensel", "phased", 4, "total_s"),
+    p500t_gs = p500("gensel", "phased", th, "total_s"),
+    u500t_tg4 = p500("tidygensel", "unphased", 4, "total_s"),
+    u500t_tg = p500("tidygensel", "unphased", th, "total_s"),
+    c1_tg_totals = bench_time(sum_of("tidygensel", "chr1", th, "total_s")),
+    c1_tg_totals1 = bench_time(sum_of("tidygensel", "chr1", 1, "total_s")),
+    tbar_r_total = if (nrow(x_tbar_t) > 2) {
+      sprintf("%.2f", stats::cor(
+        log(x_tbar_t$mean_T_per_dir),
+        log(x_tbar_t$total_s_ss / x_tbar_t$total_s_tg)
+      ))
+    } else {
+      "–"
+    },
     ident_n = if (is.null(ident)) "–" else nrow(ident),
     ident_ok = !is.null(ident) && all(startsWith(ident$verdict, "identical"))
   )
@@ -648,10 +727,11 @@ bench_numbers <- function(cells, timings) {
 #' @examples
 #' bench_workflows()
 bench_workflows <- function() {
-  # retime3: tidygensel's import pinned (with retime2's selscan and gensel
-  # steps); before it, retime2
+  # retime4: tidygensel 0.1.1 with integer locus names; else retime3:
+  # tidygensel's import pinned (both with retime2's selscan and gensel
+  # steps); before them, retime2
   paths <- file.path(
-    retime_dirs[c(3, 1)], "workflows", "tables", "workflows.csv"
+    retime_dirs[c(4, 3, 1)], "workflows", "tables", "workflows.csv"
   )
   paths <- paths[file.exists(paths)]
   if (!length(paths)) {

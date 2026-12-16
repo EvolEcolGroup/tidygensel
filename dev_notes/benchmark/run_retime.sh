@@ -98,6 +98,22 @@ WF_BASE=${WF_BASE:-$WORK/results_retime2/workflows/timings.tsv}
 RUN_ONE_THREAD=${RUN_ONE_THREAD:-0}
 ONE_THREAD_DATASETS=${ONE_THREAD_DATASETS:-"chr19 xp_chr1 chr19_small xp_chr1_small"}
 RUN_EXT_SELSCAN=${RUN_EXT_SELSCAN:-0}
+# retime4 (Andrea, 2026-12-10: tidygensel 0.1.1 with integer locus names,
+# read with names_as_int = TRUE, NAMES_AS_INT below): tidygensel only.
+# RUN_GENSEL=0 skips gensel's phases of the headline loop; TG_BUILD_PINNED=1
+# times the import of each headline dataset pinned at each of THREADS
+# inside its tidygensel phase (BUILD_THREADS of 06_run_tidygensel.R), as
+# retime3's RUN_IMPORT did; EXT_TOOLS are the tools of the extension
+# experiment.
+#   TAG=retime4 HEADLINE="<all 13 datasets>" RUN_GENSEL=0 TG_BUILD_PINNED=1 \
+#     RUN_SELSCAN=0 RUN_WORKFLOWS=0 RUN_WF_TIDYGENSEL=1 RUN_EXTENSION=1 \
+#     EXT_TOOLS=tidygensel ...
+RUN_GENSEL=${RUN_GENSEL:-1}
+TG_BUILD_PINNED=${TG_BUILD_PINNED:-0}
+EXT_TOOLS=${EXT_TOOLS:-"gensel tidygensel"}
+# the names of the loci in tidygensel's imports: integers (1) or the IDs of
+# the VCF (0, as in every run before retime4); read by lib/phased_vcf.R
+export NAMES_AS_INT=${NAMES_AS_INT:-1}
 # The small datasets (Andrea, 2026-12-09) were re-timed in a second run
 # beside retime2, with the same commits:
 #   TAG=retime2s HEADLINE="chr19_small xp_chr1_small scale_10k scale_50k" \
@@ -200,7 +216,12 @@ versions() {
     echo "benchmark scripts: $(git -C "$REPO" rev-parse HEAD)"
     echo "tidygensel: $TG_REF ($(Rscript -e "cat(as.character(packageVersion('tidygensel', lib.loc = '$RLIB')))" 2>/dev/null))"
     echo "tidypopgen: $TP_REF ($(Rscript -e "cat(as.character(packageVersion('tidypopgen', lib.loc = '$RLIB')))" 2>/dev/null))"
-    echo "gensel: $GENSEL_REF ($("$GENSEL" --version 2>/dev/null))"
+    if [ "$RUN_GENSEL" = 1 ] || { [ "$RUN_EXTENSION" = 1 ] && [[ " $EXT_TOOLS " == *" gensel "* ]]; }; then
+      echo "gensel: $GENSEL_REF ($("$GENSEL" --version 2>/dev/null))"
+    else
+      echo "gensel: not run"
+    fi
+    echo "tidygensel locus names: $([ "$NAMES_AS_INT" = 0 ] && echo "character (VCF IDs)" || echo "integer (names_as_int = TRUE)")"
     # the single-threaded runs of selscan, rehh and hapbin come from the
     # December run unless this one makes them (RUN_ONE_THREAD)
     local one_note=" (1 thread: December 2026 runs, results/timings.tsv)"
@@ -215,7 +236,8 @@ versions() {
       echo "rehh: $(Rscript -e "cat(as.character(packageVersion('rehh', lib.loc = '$REHH_LIB')))" 2>/dev/null) at 8 threads$one_note"
       echo "hapbin: $(. "$BENCH/config.sh" && echo "$HAPBIN_TAG") at 8 threads$one_note"
     fi
-    [ "$RUN_EXTENSION" = 1 ] && echo "extension experiment: gensel and tidygensel at 1 thread$([ "$RUN_EXT_SELSCAN" = 1 ] || echo " (selscan: a separate run with RUN_EXT_SELSCAN=1)")"
+    [ "$RUN_EXTENSION" = 1 ] && echo "extension experiment: $EXT_TOOLS at 1 thread$([ "$RUN_EXT_SELSCAN" = 1 ] || echo " (selscan: a separate run with RUN_EXT_SELSCAN=1)")"
+    [ "$TG_BUILD_PINNED" = 1 ] && echo "import (tidygensel build): pinned at each of $THREADS threads, n_cores as many, inside each headline phase"
     [ "$RUN_IMPORT" = 1 ] && echo "import (tidygensel build): pinned at each of $THREADS threads, n_cores as many, on $IMPORT_DATASETS"
     [ "$RUN_WF_TIDYGENSEL" = 1 ] && echo "workflows: tidygensel rerun (import pinned), selscan and gensel steps from $WF_BASE"
     if [ "$RUN_ONE_THREAD" = 1 ]; then
@@ -287,8 +309,12 @@ fi
 for ds in $HEADLINE; do
   th=$THREADS
   case " $EXTRA_T4 " in *" $ds "*) th="1 4 8" ;; esac
-  phase "tg_$ds" env DATASETS="$ds" THREADS="$th" Rscript "$BENCH/06_run_tidygensel.R" all "$ds"
-  phase "gs_$ds" env DATASETS="$ds" THREADS="$th" bash "$BENCH/05d_run_gensel.sh" "$ds"
+  bt=""
+  [ "$TG_BUILD_PINNED" = 1 ] && bt="$THREADS"
+  phase "tg_$ds" env DATASETS="$ds" THREADS="$th" BUILD_THREADS="$bt" \
+    Rscript "$BENCH/06_run_tidygensel.R" all "$ds"
+  [ "$RUN_GENSEL" = 1 ] &&
+    phase "gs_$ds" env DATASETS="$ds" THREADS="$th" bash "$BENCH/05d_run_gensel.sh" "$ds"
   # the gen_tibbles of the re-timing are only needed for the scans above
   [ -e "$DONE/tg_$ds" ] && rm -f "$GT_DIR/$ds".bk "$GT_DIR/$ds".rds "$GT_DIR/$ds".gt
 done
@@ -335,7 +361,7 @@ if [ "$RUN_EXTENSION" = 1 ]; then
   # the gen_tibbles it scans, built outside the timed results
   phase ext_build env RES_DIR="$RES_DIR/ext_build" DATASETS="sim_sweep chr19_small" \
     Rscript "$BENCH/06_run_tidygensel.R" build sim_sweep chr19_small
-  phase extension env TOOLS="gensel tidygensel" bash "$BENCH/09_extension.sh"
+  phase extension env TOOLS="$EXT_TOOLS" bash "$BENCH/09_extension.sh"
   [ -e "$DONE/extension" ] && rm -f "$GT_DIR/sim_sweep".{bk,rds,gt} "$GT_DIR/chr19_small".{bk,rds,gt}
   pushed=$(sync_results extension)
   say "pushed the extension re-timing: ${pushed:-none}"
