@@ -31,6 +31,46 @@ ehh_results_cpp <- function(res, task_loci, n_loci, stat, phased, freqs, n_bins,
     .Call(`_tidygensel_ehh_results_cpp`, res, task_loci, n_loci, stat, phased, freqs, n_bins, min_n, detailed)
 }
 
+#' Results of the loci of a scan of several groups (internal)
+#'
+#' As ehh_results_cpp() for each group, with the columns of the groups one
+#' after the other (the rows of group g are (g - 1) * n_loci + 1 to g *
+#' n_loci): the long columns are allocated once and each group fills its
+#' rows, the groups in parallel. Building one table per group and binding
+#' them in R copied every column twice, in serial code, which took as long
+#' as the scan itself with many groups (26 populations of chromosome 19).
+#'
+#' @param res,task_loci the results and the loci of every task, as in
+#'   ehh_results_cpp()
+#' @param task_group the (1-based) group of each task
+#' @param n_loci the number of loci (rows) of each group
+#' @param freqs list of the frequencies of each group (the single frequency
+#'   column of the statistic)
+#' @param stat,phased,n_bins,min_n,detailed as in ehh_results_cpp()
+#' @param n_cores number of threads
+#' @returns a named list of columns of n_loci * n_groups rows, as
+#'   ehh_results_cpp()
+#' @keywords internal
+#' @noRd
+ehh_results_groups_cpp <- function(res, task_loci, task_group, n_loci, stat, phased, freqs, n_bins, min_n, detailed, n_cores) {
+    .Call(`_tidygensel_ehh_results_groups_cpp`, res, task_loci, task_group, n_loci, stat, phased, freqs, n_bins, min_n, detailed, n_cores)
+}
+
+#' Repeat a vector several times (internal)
+#'
+#' As rep(x, times = times), keeping the attributes of factors: the copies
+#' of integer, double and logical vectors are made in parallel.
+#'
+#' @param x an integer (or factor), double, logical or character vector
+#' @param times the number of copies
+#' @param n_cores number of threads
+#' @returns x repeated `times` times
+#' @keywords internal
+#' @noRd
+ehh_rep_times_cpp <- function(x, times, n_cores) {
+    .Call(`_tidygensel_ehh_rep_times_cpp`, x, times, n_cores)
+}
+
 #' Labels of the locus statuses (internal)
 #'
 #' @returns the labels of the status codes 0, 1, ... (ehh::LocusStatus)
