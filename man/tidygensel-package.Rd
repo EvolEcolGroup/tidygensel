@@ -22,8 +22,8 @@ Useful links:
 
 Authors:
 \itemize{
-  \item Andrea Manica \email{am315@cam.ac.uk} (\href{https://orcid.org/0000-0003-1895-450X}{ORCID}) [copyright holder]
   \item Jia-Xu Han (\href{https://orcid.org/0000-0002-6230-2325}{ORCID})
+  \item Andrea Manica \email{am315@cam.ac.uk} (\href{https://orcid.org/0000-0003-1895-450X}{ORCID}) [copyright holder]
 }
 
 }
