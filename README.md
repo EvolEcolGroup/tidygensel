@@ -21,6 +21,9 @@ backed matrix of the `gen_tibble`. The cost of a scan is linear in the number
 of haplotypes and loci, and grows far more slowly than selscan's with how far
 EHH extends from each core.
 
+A full description of the algorithm and implementation is found in
+[Han & Manica (2026)](https://www.biorxiv.org/content/10.64898/2026.12.15.774234v1).
+
 To run the same scans from the command line, directly on VCF files and
 without R, use [gensel](https://github.com/EvolEcolGroup/gensel), which is
 built on the same C++ code as `tidygensel`.
@@ -235,6 +238,9 @@ on the website.
 
 ## References
 
+- Han J-X, Manica A (2026) tidygensel and gensel: exact EHH-based selection
+  scans with the positional Burrows-Wheeler transform. bioRxiv.
+  <https://www.biorxiv.org/content/10.64898/2026.12.15.774234v1>
 - Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
   analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
   <https://doi.org/10.47248/hpgg2606020005>
