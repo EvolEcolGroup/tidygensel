@@ -1,5 +1,7 @@
 # tidygensel (development version)
 
+* Jia-Xu Han is an author of the package
+
 * new example data (`example_phased_gt()`): two populations of 50
   individuals typed at 14,922 loci of a chromosome of 4 Mb, simulated with
   msprime, with a sweep in `pop1`. The scans now find the sweep, so the
