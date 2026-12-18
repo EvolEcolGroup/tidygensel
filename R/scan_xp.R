@@ -81,12 +81,12 @@ loci_xpehh <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
                        map = c("genetic", "physical"), phased = NULL,
                        n_cores = 1) {
   map <- match.arg(map)
-  .scan_xp(.x,
-    stat = "xpehh", pop_a = pop_a, pop_b = pop_b, cutoff = cutoff,
-    max_extend = max_extend, gap_scale = gap_scale, max_gap = max_gap,
-    trunc_ok = trunc_ok, alt = alt, map = map, phased = phased,
-    n_cores = n_cores
-  )
+  .check_gen_tibble(.x)
+  # (one statistic: see .scan_multi(), in R/scan_multi.R)
+  .scan_multi(.x, list(xpehh = stat_xpehh(
+    cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
+    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, map = map
+  )), pop_a = pop_a, pop_b = pop_b, phased = phased, n_cores = n_cores)[[1]]
 }
 
 #' @rdname loci_xpehh
@@ -95,119 +95,9 @@ loci_xpnsl <- function(.x, pop_a = NULL, pop_b = NULL, cutoff = 0.05,
                        max_extend = 100, gap_scale = 20000, max_gap = 2e5,
                        trunc_ok = FALSE, alt = FALSE, phased = NULL,
                        n_cores = 1) {
-  .scan_xp(.x,
-    stat = "xpnsl", pop_a = pop_a, pop_b = pop_b, cutoff = cutoff,
-    max_extend = max_extend, gap_scale = gap_scale, max_gap = max_gap,
-    trunc_ok = trunc_ok, alt = alt, map = "physical", phased = phased,
-    n_cores = n_cores
-  )
-}
-
-.scan_xp <- function(.x, stat, pop_a, pop_b, cutoff, max_extend, gap_scale,
-                     max_gap, trunc_ok, alt, map, phased, n_cores) {
   .check_gen_tibble(.x)
-  .check_number(cutoff, "cutoff", 0, 1)
-  .check_number(max_extend, "max_extend")
-  .check_number(gap_scale, "gap_scale", 1)
-  .check_number(max_gap, "max_gap", 1)
-  .check_flag(trunc_ok, "trunc_ok")
-  .check_flag(alt, "alt")
-  .check_n_cores(n_cores)
-  if (!dplyr::is_grouped_df(.x)) {
-    stop("`.x` should be grouped by population (see dplyr::group_by())",
-      call. = FALSE
-    )
-  }
-  phased <- .resolve_phased(.x, phased)
-  rows_all <- .group_rows(.x)
-  if (is.null(pop_a) && is.null(pop_b)) {
-    if (length(rows_all) != 2) {
-      stop("`.x` has ", length(rows_all), " groups: set `pop_a` and `pop_b`",
-        call. = FALSE
-      )
-    }
-    pop_a <- names(rows_all)[1]
-    pop_b <- names(rows_all)[2]
-  }
-  if (is.null(pop_a) || is.null(pop_b) || length(pop_a) != 1 ||
-    length(pop_b) != 1) {
-    stop("`pop_a` and `pop_b` should each be the name of one group",
-      call. = FALSE
-    )
-  }
-  pop_a <- as.character(pop_a)
-  pop_b <- as.character(pop_b)
-  # groups are found with match(), as their keys can be NA (a grouping
-  # column with NAs) or "", which can not be used to index by name
-  ab <- match(c(pop_a, pop_b), names(rows_all))
-  if (anyNA(ab)) {
-    stop("`pop_a` and `pop_b` should be groups of `.x` (",
-      paste(names(rows_all), collapse = ", "), ")",
-      call. = FALSE
-    )
-  }
-  if (ab[1] == ab[2]) {
-    stop("`pop_a` and `pop_b` should be different groups", call. = FALSE)
-  }
-  rows_list <- rows_all[ab]
-  # (empty groups exist with group_by(.drop = FALSE) and unused levels)
-  empty <- lengths(rows_list) == 0
-  if (any(empty)) {
-    stop("group ", paste(c(pop_a, pop_b)[empty], collapse = " and "),
-      " has no individuals",
-      call. = FALSE
-    )
-  }
-  fbm <- .get_fbm(.x)
-  loci <- tidypopgen::show_loci(.x)
-  .check_loci_order(.x, genetic_dist = stat == "xpehh" && map == "genetic")
-  gpos <- if (stat == "xpehh") .map_positions(loci, map) else loci$position
-
-  # as in selscan v3.1.0, the loci that segregate in the pooled sample build
-  # haplotypes and are the cores (monomorphic loci split no haplotypes, but
-  # would count in XP-nSL's distance and change the gap scaling):
-  # ehh::locus_role(), in src/ehh_results.cpp; with the frequency of the
-  # alternate allele in each population and the number of loci with missing
-  # genotypes, from one pass over the genotypes (in C++: R vectors of one
-  # value per locus made the scans of large data sets spend much time in
-  # garbage collection)
-  set <- ehh_scan_loci_cpp(fbm, rows_list, loci$big_index, loci$chromosome,
-    stat,
-    maf = 0, keep_low_freq = FALSE, n_cores = n_cores
-  )[[1]]
-  freq <- set$freq
-  if (set$n_missing > 0) {
-    stop(set$n_missing, " loci have missing ",
-      "genotypes; EHH-based statistics require complete data (remove loci ",
-      "with missing data, e.g. with ",
-      "select_loci_if(loci_missingness(genotypes) == 0), or impute them)",
-      call. = FALSE
-    )
-  }
-  rows <- c(rows_list[[1]], rows_list[[2]])
-  pop <- rep(c(0L, 1L), lengths(rows_list))
-  tasks <- .chromosome_tasks(loci, set, rows = rows, pop = pop)
-  rm(set)
-  # (XP statistics have no maf: ehh::scan_params())
-  params <- list(
-    stat = stat, phased = phased,
+  .scan_multi(.x, list(xpnsl = stat_xpnsl(
     cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
-    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt,
-    min_chunk = .min_chunk()
-  )
-  res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
-    params,
-    n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
-  )
-  task_loci <- lapply(tasks, `[[`, "loci_index")
-  rm(tasks)
-  # scores, statuses and standardisation (genome-wide)
-  out <- .scan_output(loci, res, task_loci,
-    stat = stat, phased = phased,
-    freqs = freq
-  )
-  rm(res)
-  attr(out, "pop_a") <- pop_a
-  attr(out, "pop_b") <- pop_b
-  out
+    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt
+  )), pop_a = pop_a, pop_b = pop_b, phased = phased, n_cores = n_cores)[[1]]
 }

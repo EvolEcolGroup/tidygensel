@@ -147,12 +147,14 @@ loci_ihs <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
                      map = c("genetic", "physical"), phased = NULL,
                      n_bins = 100, detailed = FALSE, n_cores = 1) {
   map <- match.arg(map)
-  .scan_single(.x,
-    stat = "ihs", maf = maf, cutoff = cutoff, max_extend = max_extend,
+  .check_gen_tibble(.x)
+  # (one statistic: see .scan_multi(), in R/scan_multi.R)
+  .scan_multi(.x, list(ihs = stat_ihs(
+    maf = maf, cutoff = cutoff, max_extend = max_extend,
     gap_scale = gap_scale, max_gap = max_gap, keep_low_freq = keep_low_freq,
-    trunc_ok = trunc_ok, alt = alt, map = map, phased = phased,
-    n_bins = n_bins, detailed = detailed, n_cores = n_cores
-  )
+    trunc_ok = trunc_ok, alt = alt, map = map, n_bins = n_bins,
+    detailed = detailed
+  )), phased = phased, n_cores = n_cores)[[1]]
 }
 
 #' @rdname loci_ihs
@@ -161,98 +163,12 @@ loci_nsl <- function(.x, maf = 0.05, max_extend = 100, gap_scale = 20000,
                      max_gap = 2e5, keep_low_freq = FALSE, trunc_ok = FALSE,
                      alt = FALSE, phased = NULL, n_bins = 100,
                      detailed = FALSE, n_cores = 1) {
-  .scan_single(.x,
-    stat = "nsl", maf = maf, cutoff = 0, max_extend = max_extend,
-    gap_scale = gap_scale, max_gap = max_gap, keep_low_freq = keep_low_freq,
-    trunc_ok = trunc_ok, alt = alt, map = "physical", phased = phased,
-    n_bins = n_bins, detailed = detailed, n_cores = n_cores
-  )
-}
-
-.scan_single <- function(.x, stat, maf, cutoff, max_extend, gap_scale,
-                         max_gap, keep_low_freq, trunc_ok, alt, map, phased,
-                         n_bins, detailed, n_cores) {
   .check_gen_tibble(.x)
-  .check_maf(maf)
-  .check_number(cutoff, "cutoff", 0, 1)
-  .check_number(max_extend, "max_extend")
-  .check_number(gap_scale, "gap_scale", 1)
-  .check_number(max_gap, "max_gap", 1)
-  .check_flag(keep_low_freq, "keep_low_freq")
-  .check_flag(trunc_ok, "trunc_ok")
-  .check_flag(alt, "alt")
-  .check_flag(detailed, "detailed")
-  .check_number(n_bins, "n_bins", 1, whole = TRUE)
-  .check_n_cores(n_cores)
-  phased <- .resolve_phased(.x, phased)
-  fbm <- .get_fbm(.x)
-  loci <- tidypopgen::show_loci(.x)
-  .check_loci_order(.x, genetic_dist = stat == "ihs" && map == "genetic")
-  gpos <- if (stat == "ihs") .map_positions(loci, map) else loci$position
-
-  rows_list <- .group_rows(.x)
-  # the loci of each group, from one pass over the genotypes (in C++: R
-  # vectors of one value per locus made the scans of large data sets spend
-  # much time in garbage collection): the frequency of the alternate
-  # allele, the number of loci used with missing genotypes, and the tasks
-  # (one per chromosome) of the loci used to build haplotypes (as selscan
-  # v3, and its manual: not those with a minor allele frequency below maf,
-  # unless keep_low_freq) and the cores (ehh::locus_role(), in the file
-  # src/ehh_results.cpp)
-  sets <- ehh_scan_loci_cpp(fbm, rows_list, loci$big_index, loci$chromosome,
-    stat,
-    maf = maf, keep_low_freq = keep_low_freq, n_cores = n_cores
-  )
-
-  # (the fixed settings of each statistic, e.g. the cutoff of 0 of nSL, are
-  # applied by ehh::scan_params(), in src/ehh_results.cpp)
-  params <- list(
-    stat = stat, phased = phased,
-    cutoff = cutoff, max_extend = max_extend, gap_scale = gap_scale,
-    max_gap = max_gap, trunc_ok = trunc_ok, alt = alt, maf = maf,
-    min_chunk = .min_chunk()
-  )
-
-  # build the tasks (one per group and chromosome)
-  tasks <- list()
-  task_group <- integer(0)
-  freqs <- list()
-  for (k in seq_along(rows_list)) {
-    freqs[[k]] <- sets[[k]]$freq[[1]]
-    if (sets[[k]]$n_missing_retained > 0) {
-      grp <- names(rows_list)[k]
-      stop(sets[[k]]$n_missing_retained, " of the loci used ",
-        if (dplyr::is_grouped_df(.x)) paste0("in group ", grp, " "),
-        "have missing genotypes; EHH-based statistics require complete ",
-        "data (remove loci with missing data, e.g. with ",
-        "select_loci_if(loci_missingness(genotypes) == 0), or impute them)",
-        call. = FALSE
-      )
-    }
-    grp_tasks <- .chromosome_tasks(loci, sets[[k]], rows = rows_list[[k]])
-    sets[k] <- list(NULL)
-    tasks <- c(tasks, grp_tasks)
-    task_group <- c(task_group, rep(k, length(grp_tasks)))
-  }
-  # (objects that are no longer needed are removed as soon as possible, to
-  # limit the peak memory with many groups)
-  rm(sets)
-
-  res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
-    params,
-    n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
-  )
-  # (only the loci of the tasks are needed from now on)
-  task_loci <- lapply(tasks, `[[`, "loci_index")
-  rm(tasks)
-
-  # the output of the groups (scores, statuses and standardisation), built
-  # in one step for all the groups (.collect_groups())
-  .collect_groups(loci, res, task_loci, task_group, freqs,
-    groups = names(rows_list), grouped = dplyr::is_grouped_df(.x),
-    stat = stat, phased = phased, n_bins = n_bins, detailed = detailed,
-    n_cores = n_cores
-  )
+  .scan_multi(.x, list(nsl = stat_nsl(
+    maf = maf, max_extend = max_extend, gap_scale = gap_scale,
+    max_gap = max_gap, keep_low_freq = keep_low_freq, trunc_ok = trunc_ok,
+    alt = alt, n_bins = n_bins, detailed = detailed
+  )), phased = phased, n_cores = n_cores)[[1]]
 }
 
 # bind the results of each group (adding a group column if grouped; see

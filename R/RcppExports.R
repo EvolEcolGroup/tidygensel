@@ -137,7 +137,9 @@ ehh_kernel_params_cpp <- function(params) {
 #'   instead of cols, pos and gpos
 #' @param lut_phased integer matrix 256 x 2 of haplotype alleles per byte
 #' @param lut_unphased integer vector of 256 dosages per byte
-#' @param params a list of parameters: stat, phased, cutoff, max_extend,
+#' @param params a list of parameters (or a list of such lists, one per
+#'   statistic of a scan of several statistics, see below): stat, phased,
+#'   cutoff, max_extend,
 #'   gap_scale, max_gap, trunc_ok, alt, maf and min_chunk (optional). With
 #'   stat the name of a statistic (ehh::statistic_name(), as the scans
 #'   do), the kernel's parameters are those of ehh::scan_params(), which
@@ -158,7 +160,11 @@ ehh_kernel_params_cpp <- function(params) {
 #'   not count when it decides to collect garbage
 #' @returns a list (one element per task) of lists with elements values
 #'   (matrix) and status (matrix, downstream and upstream), or, with
-#'   external = TRUE, of external pointers to the same (EhhTaskOutput)
+#'   external = TRUE, of external pointers to the same (EhhTaskOutput).
+#'   With a list of parameter lists, the statistics share the decoding and
+#'   the PBWT of each sweep (ehh::run_scan() with several ScanParams; they
+#'   must agree on phased and xp), and the value is a list with one such
+#'   list per statistic
 #' @keywords internal
 #' @noRd
 ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci = NULL, external = FALSE) {
@@ -198,19 +204,22 @@ ehh_flat_chroms_cpp <- function(chrom, gpos) {
 #'   each locus
 #' @param stat the name of the statistic (ehh::statistic_name())
 #' @param maf,keep_low_freq the parameters of the scan (single population
-#'   statistics only)
+#'   statistics only): vectors of the same length, one value per set of
+#'   roles (a scan of several statistics with different maf, see
+#'   .scan_multi()), all computed from the same counts
 #' @param n_cores number of threads (for the counts)
 #' @returns for single population statistics, a list with one element per
 #'   group; for XP statistics, a list of one element (the two populations
 #'   pooled). Each element is a list of freq (a list of the frequency of
 #'   the alternate allele, n_alt / n_valid, in each population: one, or two
-#'   for XP statistics), tasks (one per chromosome with retained loci, each
-#'   a list of loci_index, the 1-based indices of its retained loci, and
-#'   is_core, whether each is a core), first (the 1-based index of the
-#'   first retained locus of each task), n_missing_retained (the number of
-#'   retained loci with missing genotypes in any of its populations) and
-#'   n_missing (the number of loci with missing genotypes in its
-#'   populations pooled); the counts are integers if they fit
+#'   for XP statistics), n_missing (the number of loci with missing
+#'   genotypes in its populations pooled) and roles, a list with one element
+#'   per value of maf, each a list of tasks (one per chromosome with
+#'   retained loci, each a list of loci_index, the 1-based indices of its
+#'   retained loci, and is_core, whether each is a core), first (the
+#'   1-based index of the first retained locus of each task) and
+#'   n_missing_retained (the number of retained loci with missing genotypes
+#'   in any of its populations); the counts are integers if they fit
 #' @keywords internal
 #' @noRd
 ehh_scan_loci_cpp <- function(BM, rows_list, cols, chrom, stat, maf, keep_low_freq, n_cores) {

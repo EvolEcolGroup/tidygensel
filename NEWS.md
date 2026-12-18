@@ -1,5 +1,11 @@
 # tidygensel (development version)
 
+* new `loci_ehh_stats()` computes several statistics (or one statistic
+  with several sets of parameters) in one call, with statistics given by
+  `stat_ihs()`, `stat_nsl()`, `stat_ihh12()`, `stat_xpehh()` and
+  `stat_xpnsl()`; statistics with the same loci share the pass over the
+  genotypes
+
 * Jia-Xu Han is an author of the package
 
 * new example data (`example_phased_gt()`): two populations of 50
