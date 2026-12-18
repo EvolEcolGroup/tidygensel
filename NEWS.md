@@ -1,5 +1,12 @@
 # tidygensel (development version)
 
+* the C++ kernel, shared with the command line program gensel, also reads
+  genotypes packed two bits per individual (`ehh::PackedGenotypeMatrix`,
+  with masks for missing genotypes), which gensel stores in a quarter of
+  the memory of one byte per genotype; the results are identical to those
+  from bytes, and tidygensel's own scans, which read the bytes of the
+  `gen_tibble`, are unchanged
+
 * a locus that splits the haplotypes exactly as the previous segregating
   locus (perfect LD, or complementary alleles) no longer reorders them,
   and as a core it reuses the EHH curves of the previous core, shifted:
