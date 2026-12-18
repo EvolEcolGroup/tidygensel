@@ -62,6 +62,55 @@ test_that("each statistic is identical to its own scan", {
   }
 })
 
+test_that("statistics that share the curves of a core keep their results", {
+  # the scorers of one kind share the EHH curves of a core (CurveCache,
+  # XpCurveCache), each reading them up to its own cap: the results must not
+  # depend on which statistic built the curves, i.e. on the cutoffs, the
+  # extensions, alt and the order of the statistics
+  old <- options(tidygensel.min_chunk = 7, bigstatsr.ncores.max = 4)
+  on.exit(options(old), add = TRUE)
+  haps <- sim_haplotypes(60, 400, seed = 43)
+  loci <- sim_loci(400, n_chrom = 1, seed = 44, big_gaps = 2)
+  x <- sim_phased_gt(haps, loci, pops = rep(c("a", "b"), each = 15))
+  xg <- dplyr::group_by(x, population)
+  for (phased in c(TRUE, FALSE)) {
+    res <- loci_ehh_stats(xg,
+      ihs = stat_ihs(alt = TRUE), nsl = stat_nsl(max_extend = 20),
+      ihs_c = stat_ihs(cutoff = 0.01, max_extend = 5e4, trunc_ok = TRUE),
+      nsl_a = stat_nsl(alt = TRUE, max_extend = 200),
+      phased = phased, n_cores = 2
+    )
+    expect_identical(res$ihs, loci_ihs(xg, alt = TRUE, phased = phased))
+    expect_identical(
+      res$nsl,
+      loci_nsl(xg, max_extend = 20, phased = phased)
+    )
+    expect_identical(res$ihs_c, loci_ihs(xg,
+      cutoff = 0.01, max_extend = 5e4, trunc_ok = TRUE, phased = phased
+    ))
+    expect_identical(
+      res$nsl_a,
+      loci_nsl(xg, alt = TRUE, max_extend = 200, phased = phased)
+    )
+    res <- loci_ehh_stats(xg,
+      xpnsl = stat_xpnsl(max_extend = 20), xpehh = stat_xpehh(alt = TRUE),
+      xpehh_c = stat_xpehh(cutoff = 0.2, trunc_ok = TRUE),
+      pop_a = "a", pop_b = "b", phased = phased, n_cores = 2
+    )
+    expect_identical(
+      res$xpnsl,
+      loci_xpnsl(xg, "a", "b", max_extend = 20, phased = phased)
+    )
+    expect_identical(
+      res$xpehh,
+      loci_xpehh(xg, "a", "b", alt = TRUE, phased = phased)
+    )
+    expect_identical(res$xpehh_c, loci_xpehh(xg, "a", "b",
+      cutoff = 0.2, trunc_ok = TRUE, phased = phased
+    ))
+  }
+})
+
 test_that("statistics are grouped into passes by their loci and map", {
   sets <- .sweep_sets(
     list(
