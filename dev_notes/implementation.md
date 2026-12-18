@@ -577,7 +577,12 @@ The interface of the kernel (`ehh_core.h`) is:
   once per locus and calls a scorer per statistic at each core
   (`SingleScorer`, `XpScorer`, `Ihh12Scorer`, the former per-core bodies of
   the sweeps); the single-statistic `run_scan()` is the same path with one
-  scorer. Details in `multi_stat.md`.
+  scorer. Details in `multi_stat.md`. The scorers of one kind also share
+  the EHH curves of a core (`CurveCache` for iHS and nSL, `XpCurveCache`
+  for XP-EHH and XP-nSL): a curve built to a cap holds every event up to
+  it whatever the statistic, so each scorer builds only what the shared
+  curve lacks and reads it up to its own cap; they are called by
+  increasing cutoff (nSL first). Details in `joint_curves.md`.
 
 The kernel only returns, for each core and direction, the integrals and a
 status code. Everything that both programs then do with them, and the

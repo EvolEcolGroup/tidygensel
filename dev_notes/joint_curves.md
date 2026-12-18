@@ -1,9 +1,8 @@
 # Joint curves: one EHH curve for several statistics at a core
 
-**Status (2026-12-18, laptopX1gen14):** prototype on the local branch
-`feat/joint-curves` (commits f8fc01b, 7426dce, from `dev` bac66b6), not
-pushed. Results identical to separate calls; a combined call now costs
-about as much as its slowest statistic alone.
+**Status (2026-12-18, laptopX1gen14):** branch `feat/joint-curves` (from
+`dev` bac66b6). Results identical to separate calls; a combined call now
+costs about as much as its slowest statistic alone.
 
 ## What it is
 
@@ -14,7 +13,7 @@ allele block, for iHS and again for nSL, on the same PBWT divergences;
 Curve building was 64% of the kernel time of a combined iHS + nSL call
 (perf, W, 1 thread), the PBWT update 17%.
 
-## Design (decided while exploring; Andrea asked for the exploration)
+## Design (2026-12-18; Andrea asked to explore joint curves, then for the PR)
 
 - **The curves do not depend on the statistic.** The events of a block's
   curve up to a cap depend only on the core, the block and the PBWT
@@ -48,7 +47,13 @@ Curve building was 64% of the kernel time of a combined iHS + nSL call
   gaps, XP pairs (alt, unphased, several cutoffs and extensions, swapped
   populations): all `identical()` to `dev` (`lib_multi`, bac66b6).
 - `save_outputs.R` on S (1 and 4 threads, all sets) and L: all match.
-- Test suite 2138 passed; gensel ctest 17/17 built against the branch.
+- Test suite passed; gensel ctest 17/17 built against the branch.
+- `test-scan_multi.R`, "statistics that share the curves of a core keep
+  their results": iHS and nSL (alt, cutoffs, extensions, nSL first or
+  not) and the XP pair, phased and unphased, small chunks. It fails if a
+  scorer reuses a shared curve built to a smaller cap (checked by
+  mutation); dropping the read limit of `first_decay()` and
+  `first_distinct()` changed no result in the tests.
 
 ## Numbers (laptopX1gen14, 2026-12-18; indicative: Zoom and the file
 indexer running, other sessions holding their work)
@@ -73,20 +78,3 @@ gensel on L as a VCF (1000 individuals, 100k loci, whole run; dev 2b6d301
 vs built with `-DGENSEL_CORE_DIR` on the branch): `ihs,nsl` 1.52 to 1.14 s
 (1 thread), 0.68 to 0.61 s (4); `xpehh,xpnsl` 1.59 to 1.31 s, 0.74 to
 0.66 s; all four 2.77 to 2.10 s, 1.06 to 0.88 s; `ihs` alone unchanged.
-
-## Next steps
-
-- Decide whether to open a PR (tests: an R test that a combined call is
-  identical to the separate calls with nSL given before and after iHS
-  already exists in spirit in `test-scan_multi.R`; add one with `alt`
-  mixed and unphased); notes in `implementation.md` section 2.8/3 and
-  NEWS ("faster").
-- Desktop timings if needed for the paper.
-
-## Other next steps (from `feat/multi-stat`)
-
-- gensel: several parameter sets per statistic (selscan's `--multi-param`);
-  the kernel and R already allow it (specs of the same statistic).
-- gensel: write selscan's `.multi.log` in combined runs?
-- If needed for the paper: timings on manica01, and
-  `selscan --ihs --nsl --ihh12` vs `gensel ihs,nsl,ihh12`.

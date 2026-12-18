@@ -2,6 +2,15 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-18 (laptopX1gen14): joint curves (`feat/joint-curves`)
+
+- **Andrea:** after #45 and gensel#11 merged, explore joint curves; then open the PR.
+- **tidygensel `feat/joint-curves`** (from dev bac66b6): f8fc01b iHS and nSL share the curves of a core; 7426dce XP-EHH and XP-nSL too; a test that fails if a scorer reuses a too-short curve. Version 0.1.1.9010.
+- **Checks:** 88 combined variants and `save_outputs.R` identical to `dev`; suite passed; gensel ctest 17/17 against the branch.
+- **Speed (laptop, 8000 haplotypes):** iHS+nSL 2.46 to 1.63 s (iHS alone 1.55), XP pair 5.79 to 4.49 s (XP-EHH alone 4.40); single statistics unchanged; gensel all four 2.77 to 2.10 s.
+- **Andrea:** gensel should also take several parameter sets in one run, both on the command line and as selscan's `--multi-param` file (next gensel PR).
+- Topic document: `joint_curves.md`.
+
 ## 2026-12-18 (laptopX1gen14): several statistics in one sweep (`feat/multi-stat`)
 
 - **Andrea:** a syntax and implementation computing several statistics in one PBWT sweep, in tidygensel and gensel; decisions on the API (named list, `stat_*()` specs, sweep only, passes by maf/map) in `multi_stat.md`.

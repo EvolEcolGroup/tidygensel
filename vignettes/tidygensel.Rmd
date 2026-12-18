@@ -261,7 +261,9 @@ ihs_unphased[ihs_unphased$status == "ok", c(
 
 Most of the time of a scan goes into sorting the haplotypes along the
 chromosome (see "How it works" below), which is the same for every
-statistic. `loci_ehh_stats()` computes several statistics in one pass:
+statistic, and iHS and nSL (or XP-EHH and XP-nSL) also use the same EHH
+curves. `loci_ehh_stats()` computes several statistics in one pass, so
+that iHS and nSL together take little more time than iHS alone:
 each statistic is given as a named argument, built with `stat_ihs()`,
 `stat_nsl()`, `stat_ihh12()`, `stat_xpehh()` or `stat_xpnsl()`, which take
 the same arguments, with the same defaults, as the matching `loci_*()`
