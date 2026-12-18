@@ -1,10 +1,11 @@
 # tidygensel (development version)
 
-* the scans skip the work of a core whose haplotypes are split exactly as
-  at the previous core (loci in perfect LD, or complementary): its EHH
-  curves are those of the previous core, shifted. Calls run 3-13% faster
-  on the 1000 Genomes data, where 5-6% of the cores are such loci, with
-  identical results
+* a locus that splits the haplotypes exactly as the previous segregating
+  locus (perfect LD, or complementary alleles) no longer reorders them,
+  and as a core it reuses the EHH curves of the previous core, shifted:
+  calls run 2-4% faster on 1000 Genomes chromosomes 1 and 19 (where 5-6%
+  of the loci are such), and up to 13% on small groups, with identical
+  results
 
 * iHS and nSL guess where EHH decays at each core from the recent cores
   with a similar allele frequency, so that fewer EHH curves are built
