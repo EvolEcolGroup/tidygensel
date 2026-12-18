@@ -1,5 +1,10 @@
 # tidygensel (development version)
 
+* `loci_ehh_stats()` with iHH12 and iHS or nSL builds the EHH curves of
+  the alleles and the EHH12 step function in one pass: such calls run
+  about 6-9% faster on one thread (1000 Genomes chromosomes 1 and 19),
+  with identical results
+
 * the scans build their EHH curves with AVX2 instructions where the CPU has
   them (chosen at run time, with SSE2 or portable code otherwise), and
   with 16-bit indices for panels of up to 65,534 haplotypes: iHS and nSL,
