@@ -658,16 +658,26 @@ test_that("the packed input gives the results of the bytes, on every path", {
   # 6-70), and scattered rows in any order (copied run by run); with the
   # PBWT update reading the bits (pack_min = 0) or bytes expanded from them
   # (pack_min above the number of haplotypes); on one thread and in chunks;
-  # and on every vector path of the expansion (scalar, SSE2, AVX2)
+  # and on every vector path of the expansion (scalar, SSE2, AVX2). Some
+  # neighbouring loci are identical, or complementary, so that the reuse of
+  # neighbouring cores compares the packed alleles; the XP populations
+  # alternate with period 3, so that a wrong order of the haplotypes within
+  # a word of bits is not the same relabelling in every population
   on.exit(ehh_simd_level_cpp(-1L, FALSE), add = TRUE)
   n_loci <- 120
   H <- sim_haplotypes(150, n_loci, seed = 211)
+  for (j in c(20, 50, 90)) {
+    H[, j + 1] <- H[, j]
+    H[, j + 2] <- 1L - H[, j]
+    H[, j + 3] <- H[, j]
+    H[, j + 4] <- 1L - H[, j]
+  }
   loci <- sim_loci(n_loci, seed = 212)
   x <- edge_gt(H, loci)
   fbm <- .get_fbm(x)
   task_of <- function(rows) {
     list(
-      rows = rows, pop = rep(0:1, length.out = length(rows)),
+      rows = rows, pop = as.integer(seq_along(rows) %% 3 == 0),
       cols = seq_len(n_loci), pos = as.numeric(loci$position),
       gpos = loci$genetic_dist, is_core = rep(TRUE, n_loci)
     )
@@ -705,6 +715,31 @@ test_that("the packed input gives the results of the bytes, on every path", {
           )
         }
       }
+    }
+  }
+  # Missing genotypes whose bits of the missing mask (one per row) are
+  # copied across a word: individual 66 (row 65) in tasks whose runs cross
+  # bit 64 from bits 5 and 39, and individual 65 (row 64) in a task of rows
+  # 60-64, whose 5 bits end exactly one bit into the next word. Each task
+  # alone must stop with the error, with both inputs
+  H_na <- H
+  H_na[2 * 65 - 1, 50] <- NA
+  H_na[2 * 66, 51] <- NA
+  fbm_na <- .get_fbm(edge_gt(H_na, loci))
+  params <- list(
+    stat = 0L, phased = TRUE, xp = FALSE, cutoff = 0.05, max_extend = 1e6,
+    gap_scale = 20000, max_gap = 2e5, trunc_ok = TRUE, alt = FALSE,
+    maf = 0.05, min_chunk = 10L
+  )
+  for (rows in list(6:70, scattered, 61:65)) {
+    for (packed in c(FALSE, TRUE)) {
+      expect_error(
+        ehh_scan_cpp(fbm_na, list(task_of(rows)), .lut_phased(),
+          .lut_unphased(fbm_na), params,
+          n_cores = 1L, packed = packed
+        ),
+        "missing genotypes found in task 1"
+      )
     }
   }
 })
