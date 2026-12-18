@@ -218,17 +218,41 @@ struct PairCurve {
   // so that the result is that of the curve built to the cap
   int first_decay(double cutoff, double H0, int limit = T_INF) const {
     if (H0 <= cutoff) return 0;
+    // H(P) <= cutoff exactly when P <= P_star (see decay_pairs()): the
+    // loop compares numbers of pairs instead of dividing at every event
+    const double P_star = decay_pairs(cutoff);
     double P = P0;
     size_t j = 0;
     const size_t nc = tc.size();
     while (j < nc && tc[j] <= 1 && tc[j] <= limit) P -= wc[j++];
-    if (H(P) <= cutoff) return 1;
+    if (P <= P_star) return 1;
     while (j < nc && tc[j] <= limit) {
       int t = tc[j];
       P -= wc[j++];
-      if (H(P) <= cutoff) return t;
+      if (P <= P_star) return t;
     }
     return T_INF;
+  }
+
+  // The largest number of pairs P (an integer from -1 to P0) with
+  // H(P) <= cutoff, or -1 if there is none. The numbers of pairs of a curve
+  // are integers, exact in a double (below 2^53), and H() is nondecreasing
+  // in P (a correctly rounded division, or sum, by a fixed positive number
+  // is monotone), so H(P) <= cutoff if and only if P <= decay_pairs(cutoff),
+  // with the same rounding as H() itself: a first guess from the inverse of
+  // H() is corrected with H() in a few steps.
+  double decay_pairs(double cutoff) const {
+    double g;
+    if (alt) {
+      g = std::floor((cutoff * (m * m) - m) / 2.0);
+    } else {
+      g = std::floor(cutoff * (m * (m - 1.0) / 2.0));
+    }
+    if (!(g >= -1.0)) g = -1.0; // also NaN
+    if (g > P0) g = P0;
+    while (g + 1.0 <= P0 && H(g + 1.0) <= cutoff) g += 1.0;
+    while (g >= 0.0 && H(g) > cutoff) g -= 1.0;
+    return g;
   }
 
   // first offset t >= 1 at which no pairs are left, i.e. all the
