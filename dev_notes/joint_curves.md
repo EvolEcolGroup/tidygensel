@@ -24,7 +24,8 @@ Curve building was 64% of the kernel time of a combined iHS + nSL call
   (three allele blocks, the cap up to which each holds events, the work
   buffers) for iHS and nSL; `XpCurveCache` (pooled, pop 0, pop 1) for
   XP-EHH and XP-nSL. A scorer alone gets a cache of its own (same work as
-  before). iHH12 builds EHH12 step functions of its own: not shared.
+  before). Until December 2026 iHH12 built EHH12 step functions of its
+  own: see "iHH12 joins the sweep" below.
 - **Each scorer reads up to its own cap.** `first_decay()` and
   `first_distinct()` take a limit (events beyond it are ignored, as if
   the curve had been built to the cap); the integrals never go beyond
@@ -37,6 +38,42 @@ Curve building was 64% of the kernel time of a combined iHS + nSL call
 - **Order of the scorers:** by kind, then by increasing cutoff (nSL, with
   cutoff 0, before iHS), so that the longest curves are built first. The
   results do not depend on the order.
+
+## iHH12 joins the sweep (December 2026)
+
+Draft `perf/ihh12-shared-curves` (6957285), ported onto the AVX2 kernel
+of `perf/simd-curves` in `perf/ihh12-shared-curves-port` (lead 6 of the
+local notes `speed_leads.md`).
+
+- **EHH12 is cached too.** `CurveCache` also holds the EHH12 step
+  function of the core (`sf`, exact up to `sf_cap`), shared by the iHH12
+  scorers of the sweep: a scorer reads it up to its own cap, and extends
+  it (`ensure_ehh12()`) only if the decay is not found there.
+- **One pass for the three.** When iHH12 shares the sweep with iHS or
+  nSL, `build_phased_with_ehh12()` builds the curves of blocks 0 and 1
+  and the step function together: the kept edges of each block are
+  counting-sorted by offset, the offsets above the EHH12 cap are merged
+  for the curves only, and from that cap down to 1 each merge updates the
+  curve weights and the block sizes of EHH12 (`BlockSizes`) at once. The
+  EHH12 cap is the largest first cap of the iHH12 scorers
+  (`max_ihh12_first_cap()`); the curve caps are raised to it.
+- **It falls back to separate builds** when a cap is far above the
+  number of kept edges (`16 n + 256`, as `build_block_curve()`), or the
+  EHH12 cap above `8 M + 64` (as `ehh12_steps()`).
+- **Port onto the AVX2 kernel.** The draft used dev's 32-bit order and
+  run arrays of `BlockCurveWork`; the AVX2 kernel moved them into
+  `IndexScratch` (16-bit up to 65,534 kept edges). The joint pass uses
+  `IndexScratch`'s 32-bit arrays, allocated on demand (`ensure32()`), and
+  selects its edges with `select_edges()` and `sum_run_two_P()`, so it
+  takes the same vector paths (and the same `set_simd_level()` switch)
+  as `build_block_curve()`. A 16-bit version of the joint pass is a
+  possible follow-up.
+- **Checks:** the 18 + 13 combined variants of `joint_check.R` and
+  `joint_check_h12.R` (S and L, 1 and 4 threads, default chunks and 37)
+  all `identical()` to dev; test suite 2240 passed; the new tests of
+  `test-scan_multi.R` ("iHH12 keeps its results when it shares a pass
+  with iHS and nSL", and the scalar/SSE2/AVX2 paths test) cover the
+  joint pass.
 
 ## Checks
 

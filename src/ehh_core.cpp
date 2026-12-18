@@ -1662,18 +1662,6 @@ struct Scorer {
   virtual void score(int r, int s, Pbwt& pb) = 0;
 };
 
-// The curves of the allele blocks at the current core, shared by the
-// single-population scorers of a sweep (iHS and nSL, possibly several
-// times with different parameters). The curve of block b holds the events
-// of its edges up to offset cap[b], whatever the statistic: the blocks and
-// their divergences are those of the PBWT after the core, the same for all
-// scorers (only the cutoff of the early check in build_block_curve() and
-// the alt rule of H() depend on the statistic, and are applied by each
-// scorer). A scorer asks for the events up to its own cap: if the curve
-// already has them, it is not built again, and the scorer reads only the
-// events up to its cap (PairCurve::first_decay() and first_distinct() with
-// a limit; the integrals never go beyond it), so that its results are
-// those of its own curves.
 /******************************************************************************/
 // iHH12 (selscan --ihh12; Torres et al. 2018) for one sweep
 
@@ -2004,11 +1992,29 @@ inline int select_block_to_cutoff(const int* EHH_RESTRICT d_blk, int mb, int q,
   }
 }
 
+// The curves of the allele blocks at the current core, shared by the
+// single-population scorers of a sweep (iHS and nSL, possibly several
+// times with different parameters). The curve of block b holds the events
+// of its edges up to offset cap[b], whatever the statistic: the blocks and
+// their divergences are those of the PBWT after the core, the same for all
+// scorers (only the cutoff of the early check in build_block_curve() and
+// the alt rule of H() depend on the statistic, and are applied by each
+// scorer). A scorer asks for the events up to its own cap: if the curve
+// already has them, it is not built again, and the scorer reads only the
+// events up to its cap (PairCurve::first_decay() and first_distinct() with
+// a limit; the integrals never go beyond it), so that its results are
+// those of its own curves.
+// The cache also holds the EHH12 step function of the core (sf, exact up
+// to offset sf_cap), shared by the iHH12 scorers. When iHH12 shares the
+// sweep with iHS or nSL, build_phased_with_ehh12() builds the curves of
+// blocks 0 and 1 and the step function together, in one descending pass
+// over the merged edges (the curves are those of build_block_curve(), the
+// step function that of ehh12_steps()); otherwise each is built on its own.
 struct CurveCache {
   int M_hap = 0;
   int q = -1;                // the core of the curves
   int cap[3] = {-1, -1, -1}; // events up to cap[b] (-1: not built)
-  int sf_cap = -1;           // EHH12 step function events up to sf_cap (-1: not built)
+  int sf_cap = -1;           // sf exact up to offset sf_cap (-1: not built)
   PairCurve cv[3];
   StepFunction sf;
   BlockCurveWork wk;
@@ -2016,18 +2022,16 @@ struct CurveCache {
   std::unique_ptr<Ehh12Work> wk12;
   std::vector<Ihh12Scorer*> ihh12_users;
 
-  explicit CurveCache(int M, bool with_ehh12 = false)
-    : M_hap(M), wk(M),
-      wk1(with_ehh12 ? new BlockCurveWork(M) : nullptr),
-      wk12(with_ehh12 ? new Ehh12Work(M) : nullptr) {
+  explicit CurveCache(int M) : M_hap(M), wk(M) {
     for (int b = 0; b < 3; b++) {
       cv[b].tc.reserve(M);
       cv[b].wc.reserve(M);
     }
   }
 
+  // called by each iHH12 scorer of the cache (the workspace of block 1,
+  // used only by the joint sweep, is allocated by its first call)
   void enable_ehh12() {
-    if (!wk1) wk1.reset(new BlockCurveWork(M_hap));
     if (!wk12) wk12.reset(new Ehh12Work(M_hap));
   }
 
@@ -2046,7 +2050,8 @@ struct CurveCache {
   bool build_phased_with_ehh12(const int* EHH_RESTRICT d_all, int m0, int m1,
                                int q_now, int c0_init, int c1_init, int c_12,
                                int t_cap_s, double cutoff, bool alt) {
-    if (!wk1 || !wk12 || c_12 < 0) return false;
+    if (!wk12 || c_12 < 0) return false;
+    if (!wk1) wk1.reset(new BlockCurveWork(M_hap));
     // the joint sweep orders and merges the edges with the 32-bit arrays
     wk.idx.ensure32(M_hap);
     wk1->idx.ensure32(M_hap);
@@ -2067,8 +2072,13 @@ struct CurveCache {
                                           cutoff, cv[0], wk);
     const int n1 = select_block_to_cutoff(d_all + m0, m1, q_now, c1, t_cap_s,
                                           cutoff, cv[1], *wk1);
-    if ((n0 > 0 && static_cast<int64_t>(c0) > 16 * static_cast<int64_t>(n0) + 256) ||
-        (n1 > 0 && static_cast<int64_t>(c1) > 16 * static_cast<int64_t>(n1) + 256)) {
+    // (caps far above the number of kept edges: build_block_curve() uses
+    // its monotone stack instead, see BlockCurveWork)
+    auto too_sparse = [](int nb, int cb) {
+      return nb > 0 &&
+             static_cast<int64_t>(cb) > 16 * static_cast<int64_t>(nb) + 256;
+    };
+    if (too_sparse(n0, c0) || too_sparse(n1, c1)) {
       return false;
     }
 
@@ -2167,7 +2177,8 @@ struct CurveCache {
       }
     }
 
-    // Initialize BlockSizes and total pairs P from the active runs at offset c_12.
+    // Initialize BlockSizes and the total pairs P from the active runs at
+    // offset c_12.
     BlockSizes& bs = wk12->bs;
     bs.clear();
     int64_t two_P = 0;
@@ -2666,7 +2677,7 @@ class Ihh12Scorer final : public Scorer {
               CurveCache* cache = nullptr)
     : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
       M(2 * static_cast<int>(task.rows.size())), dir(forward ? 0 : 1),
-      own(cache ? nullptr : new CurveCache(M, true)),
+      own(cache ? nullptr : new CurveCache(M)),
       cache(cache ? cache : own.get()) {
     this->cache->enable_ehh12();
     this->cache->ihh12_users.push_back(this);
@@ -2678,12 +2689,26 @@ class Ihh12Scorer final : public Scorer {
   }
 
   void score(int r, int s, Pbwt& pb) override {
+    // a core must be polymorphic, as for iHS (EHH12 would be defined at a
+    // monomorphic core, but neither tidygensel nor gensel uses such a core,
+    // and selscan's iHS skips it): other cores are skipped, with status
+    // ST_NOT_CORE
     if (pb.cnt[0] == M || pb.cnt[1] == M) return;
 
     int q = r;
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
+    // EHH12 itself decides when to stop (Torres et al. 2018; selscan from
+    // v3.1.0): its step function up to a cap c is exact, so that its decay
+    // is found if it is at or below c. The cap is a bound (see DecayCap):
+    // the groups of identical haplotypes at offset t from this core refine
+    // those at offset t - (q - q') from the previous core q', and EHH12
+    // never increases when its groups are refined, so a single attempt
+    // suffices (the loop is kept for safety). The step function may
+    // already be known up to sf_cap (built by another iHH12 scorer, or by
+    // the joint sweep of an iHS or nSL scorer): it is read up to this
+    // scorer's own cap, and extended only if the decay is not found there.
     cache->at_core(q);
     int T_12 = T_INF;
     bool found = false;
