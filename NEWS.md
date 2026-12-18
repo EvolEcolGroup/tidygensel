@@ -1,5 +1,10 @@
 # tidygensel (development version)
 
+* iHS and nSL guess where EHH decays at each core from the recent cores
+  with a similar allele frequency, so that fewer EHH curves are built
+  twice: iHS alone runs about 7% faster (1000 Genomes chromosome 19), with
+  identical results
+
 * `loci_ehh_stats()` with iHH12 and iHS or nSL builds the EHH curves of
   the alleles and the EHH12 step function in one pass: such calls run
   about 6-9% faster on one thread (1000 Genomes chromosomes 1 and 19),
