@@ -23,6 +23,7 @@
 #define EHH_CORE_H
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -207,6 +208,30 @@ struct ByteCode {
   int dosage[256];          // unphased: dosage (0/1/2)
 };
 
+// The genotypes packed two bits per individual (gensel stores them so, in a
+// quarter of the memory of the bytes): column j is the words_per_col 64-bit
+// words at base + j * words_per_col, and bits 2i and 2i + 1 of a column
+// (bit b is bit b % 64 of word b / 64) are the two alleles (0 or 1) of row
+// i: phased data, those of its first and second haplotype; unphased data,
+// any order (the dosage is their sum). Missing genotypes: missing_index[j]
+// is -1 if column j has none, otherwise the index k (0 <= k < n_masks) of
+// its missing mask, the mask words (nrow + 63) / 64 at missing + k * mask
+// words, in which bit i set means that the genotype of row i is missing
+// (its two bits are then not read). missing_index may be null when no
+// column has a missing genotype. As with the -1 entries of ByteCode, a
+// missing genotype at a row and column of a task stops the sweeps of that
+// task with an error (see run_scan()); elsewhere it is never read. The
+// matrix is only read, and only at the rows and columns of the tasks.
+struct PackedGenotypeMatrix {
+  const uint64_t* base = nullptr;
+  size_t nrow = 0;
+  size_t ncol = 0;
+  size_t words_per_col = 0;           // at least (2 * nrow + 63) / 64
+  const int64_t* missing_index = nullptr; // ncol entries, or null
+  const uint64_t* missing = nullptr;  // n_masks masks
+  size_t n_masks = 0;
+};
+
 // Number of values written per locus and per direction: 2 for XP (one per
 // population), 1 for iHH12, 2 for phased and 4 for unphased iHS/nSL. The
 // values of a task are out[(dir * values_per_direction + k) * n_loci + s]
@@ -240,8 +265,12 @@ enum ValidationStatus {
                      // a numeric parameter is out of range (see ScanParams);
                      // or the statistics of a scan disagree on phased or xp,
                      // or there are none
-  VAL_POSITIONS = 7  // pos (or, unless stat is 1, gpos) is not finite or
+  VAL_POSITIONS = 7, // pos (or, unless stat is 1, gpos) is not finite or
                      // decreases within a task
+  VAL_MATRIX = 8     // a PackedGenotypeMatrix whose words_per_col is too
+                     // small for nrow, whose base is null (with rows and
+                     // columns), or whose missing_index names a mask
+                     // beyond n_masks (or is set without missing)
 };
 
 // Check the tasks against the matrix and the parameters, without touching
@@ -311,6 +340,25 @@ int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
 // one. Returns the level now in use (the one asked for, capped by what the
 // CPU and the build support).
 int set_simd_level(int level, bool idx32 = false);
+
+// The same scans on packed genotypes (PackedGenotypeMatrix): the tasks, the
+// parameters, the checks (plus VAL_MATRIX), the errors and the results are
+// those of the scans on bytes above, for genotypes with the same alleles
+// (no ByteCode: the meaning of the bits is fixed). The PBWT reads the
+// alleles from the bits, without decoding bytes; a task whose rows are
+// consecutive reads one contiguous range of bits of each column.
+int validate_tasks(const PackedGenotypeMatrix& g,
+                   const std::vector<ScanTask>& tasks, const ScanParams& p,
+                   std::string* message = nullptr, int* task_index = nullptr);
+int run_scan(const PackedGenotypeMatrix& g, std::vector<ScanTask>& tasks,
+             const ScanParams& p, int n_cores);
+int validate_tasks(const PackedGenotypeMatrix& g,
+                   const std::vector<MultiScanTask>& tasks,
+                   const std::vector<ScanParams>& ps,
+                   std::string* message = nullptr, int* task_index = nullptr);
+int run_scan(const PackedGenotypeMatrix& g,
+             std::vector<MultiScanTask>& tasks,
+             const std::vector<ScanParams>& ps, int n_cores);
 
 } // namespace ehh
 

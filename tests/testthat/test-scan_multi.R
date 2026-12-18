@@ -256,4 +256,12 @@ test_that("the scalar, SSE2 and AVX2 paths of the kernel agree", {
       expect_identical(run_all(), ref, info = paste(level, idx32))
     }
   }
+  # the same scans on the genotypes packed two bits per individual (the
+  # kernel's packed input, which gensel uses), on every path
+  old <- options(tidygensel.packed_input = TRUE)
+  on.exit(options(old), add = TRUE)
+  for (level in 0:2) {
+    ehh_simd_level_cpp(level, FALSE)
+    expect_identical(run_all(), ref, info = paste("packed", level))
+  }
 })

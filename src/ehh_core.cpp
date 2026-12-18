@@ -1390,11 +1390,9 @@ struct Pbwt {
   void update_2_packed(int k, const unsigned char* EHH_RESTRICT x,
                        const int al_cnt[3]) {
     const int m = M;
-    cnt[0] = al_cnt[0];
-    cnt[1] = al_cnt[1];
-    cnt[2] = 0;
-    if (cnt[0] == m || cnt[1] == m) {
-      if (m > 0) d[0] = k + 1;
+    if (al_cnt[0] == m || al_cnt[1] == m) {
+      // (monomorphic: nothing to pack)
+      update_2_bits(k, nullptr, al_cnt);
       return;
     }
     const size_t n_words = (static_cast<size_t>(m) + 63) / 64;
@@ -1426,6 +1424,23 @@ struct Pbwt {
         }
         xb[w] = bits;
       }
+    }
+    update_2_bits(k, xb, al_cnt);
+  }
+
+  // update_2() with the allele of haplotype h read from bit h of xb (bit
+  // h % 64 of word h / 64): the second half of update_2_packed(), and the
+  // update of the packed input (PackedColumns) from pack_min haplotypes.
+  // xb is not read at a monomorphic locus (and may then be null).
+  void update_2_bits(int k, const uint64_t* EHH_RESTRICT xb,
+                     const int al_cnt[3]) {
+    const int m = M;
+    cnt[0] = al_cnt[0];
+    cnt[1] = al_cnt[1];
+    cnt[2] = 0;
+    if (cnt[0] == m || cnt[1] == m) {
+      if (m > 0) d[0] = k + 1;
+      return;
     }
     int* EHH_RESTRICT at0 = a_tmp.data();
     int* EHH_RESTRICT dt0 = d_tmp.data();
@@ -1641,6 +1656,265 @@ struct Decoder {
     }
   }
 };
+
+/******************************************************************************/
+// The genotypes of a sweep, one locus at a time: a column source gives the
+// alleles of the task's haplotypes at a locus and their counts (load()),
+// and adds them to the PBWT (update()). The sweeps (run_sweep(), and the
+// PBWT-only passes of run_tasks()) are templates on the source, so that
+// the byte input compiles to the same code as before the packed input
+// existed.
+
+// The matrix of bytes, decoded through the tables of a ByteCode
+struct ByteSource {
+  const Decoder& dec;
+  const unsigned char* base;
+  size_t nrow;
+};
+
+class ByteColumns {
+ public:
+  ByteColumns(const ByteSource& src, const TaskView& t, int M)
+    : src_(src), ra_(t.rows), x_(M) {}
+  // the alleles of column c (false if a genotype of the task is missing)
+  bool load(size_t c, int al_cnt[3]) {
+    return src_.dec.decode(src_.base + src_.nrow * c, ra_, x_, al_cnt);
+  }
+  // add them to the PBWT, as step r
+  void update(Pbwt& pb, int r, const int al_cnt[3]) {
+    pb.update(r, x_, al_cnt);
+  }
+
+ private:
+  const ByteSource& src_;
+  const RowAccess ra_;
+  std::vector<unsigned char> x_;
+};
+
+// The number of set bits of a 64-bit word (portable: the builtins need the
+// POPCNT instruction, which the default x86-64 target does not assume)
+inline int popcount64(uint64_t x) {
+  x = x - ((x >> 1) & 0x5555555555555555ULL);
+  x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);
+  x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0FULL;
+  return static_cast<int>((x * 0x0101010101010101ULL) >> 56);
+}
+
+// The n bits (1 <= n <= 64) from bit pos of the words src[0..n_words-1]
+// (bit b is bit b % 64 of word b / 64), in the low bits of the result;
+// never reads beyond the bits asked for
+inline uint64_t read_bits(const uint64_t* src, size_t pos, int n) {
+  const size_t w = pos >> 6;
+  const int b = static_cast<int>(pos & 63);
+  uint64_t v = src[w] >> b;
+  if (b + n > 64) v |= src[w + 1] << (64 - b);
+  return n == 64 ? v : (v & ((1ULL << n) - 1));
+}
+
+// Appends bits to a zeroed array of words, from bit 0 on
+struct BitWriter {
+  uint64_t* dst;
+  size_t pos = 0;
+  explicit BitWriter(uint64_t* d) : dst(d) {}
+  // the low n bits of v (1 <= n <= 64; the others are 0)
+  void put(uint64_t v, int n) {
+    const size_t w = pos >> 6;
+    const int b = static_cast<int>(pos & 63);
+    dst[w] |= v << b;
+    if (b + n > 64) dst[w + 1] = v >> (64 - b);
+    pos += n;
+  }
+};
+
+// The rows of a task as runs of consecutive rows, in the order of the task
+struct RowRuns {
+  std::vector<std::pair<size_t, size_t>> runs; // (first row, number of rows)
+  explicit RowRuns(const std::vector<size_t>& rows) {
+    for (size_t i = 0; i < rows.size(); i++) {
+      if (!runs.empty() && rows[i] == runs.back().first + runs.back().second) {
+        runs.back().second++;
+      } else {
+        runs.emplace_back(rows[i], 1);
+      }
+    }
+  }
+};
+
+// Copies the bits of the rows of a task (bits_per_row each, 1 or 2) from
+// a column into dst, n_dst words, in the order of the task (row i of the
+// task at bits_per_row * i), the bits beyond them 0
+void gather_rows(const uint64_t* EHH_RESTRICT col, const RowRuns& rr,
+                 int bits_per_row, uint64_t* EHH_RESTRICT dst, size_t n_dst) {
+  if (rr.runs.size() == 1 && rr.runs[0].first * bits_per_row % 64 == 0) {
+    // one run starting at a word: a copy, and the end of the last word
+    const size_t n_bits = rr.runs[0].second * bits_per_row;
+    const size_t w0 = rr.runs[0].first * bits_per_row / 64;
+    const size_t n_full = n_bits / 64;
+    std::memcpy(dst, col + w0, n_full * sizeof(uint64_t));
+    const int rest = static_cast<int>(n_bits % 64);
+    if (rest > 0) dst[n_full] = col[w0 + n_full] & ((1ULL << rest) - 1);
+    for (size_t w = n_full + (rest > 0); w < n_dst; w++) dst[w] = 0;
+    return;
+  }
+  std::memset(dst, 0, n_dst * sizeof(uint64_t));
+  BitWriter out(dst);
+  for (const auto& run : rr.runs) {
+    size_t pos = run.first * bits_per_row;
+    size_t left = run.second * bits_per_row;
+    while (left > 0) {
+      const int n = static_cast<int>(std::min<size_t>(64, left));
+      out.put(read_bits(col, pos, n), n);
+      pos += n;
+      left -= n;
+    }
+  }
+}
+
+#if defined(EHH_X86_AVX2)
+// expand_bits(), 32 bits at a time, from x[h] on (h a multiple of 32);
+// h is left at the first haplotype not done
+__attribute__((target("avx2")))
+void expand_bits_avx2(const uint64_t* EHH_RESTRICT xb, int m,
+                      unsigned char* EHH_RESTRICT x, int& h) {
+  // byte j of the 32 gets byte j / 8 of the bits, then is tested against
+  // bit j % 8
+  const __m256i spread = _mm256_setr_epi8(
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3);
+  const __m256i sel = _mm256_set1_epi64x(
+    static_cast<long long>(0x8040201008040201ULL));
+  const __m256i one = _mm256_set1_epi8(1);
+  for (; h + 32 <= m; h += 32) {
+    const uint32_t v = static_cast<uint32_t>(xb[h >> 6] >> (h & 63));
+    const __m256i b = _mm256_shuffle_epi8(
+      _mm256_set1_epi32(static_cast<int>(v)), spread);
+    const __m256i set = _mm256_cmpeq_epi8(_mm256_and_si256(b, sel), sel);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(x + h),
+                        _mm256_and_si256(set, one));
+  }
+}
+#endif
+
+// x[h] = bit h of xb (0 or 1), for h < m
+void expand_bits(const uint64_t* EHH_RESTRICT xb, int m,
+                 unsigned char* EHH_RESTRICT x) {
+  int h = 0;
+#if defined(EHH_X86_AVX2)
+  if (simd_level() >= 2) {
+    expand_bits_avx2(xb, m, x, h);
+  }
+#endif
+#if defined(__SSE2__)
+  if (simd_level() >= 1) {
+    // 16 bits at a time: the low byte of the 16 bits in bytes 0-7, the high
+    // byte in bytes 8-15, then byte j tested against bit j % 8
+    const __m128i sel = _mm_set_epi8(
+      static_cast<char>(0x80), 0x40, 0x20, 0x10, 8, 4, 2, 1,
+      static_cast<char>(0x80), 0x40, 0x20, 0x10, 8, 4, 2, 1);
+    const __m128i one = _mm_set1_epi8(1);
+    for (; h + 16 <= m; h += 16) {
+      const unsigned v =
+        static_cast<unsigned>(xb[h >> 6] >> (h & 63)) & 0xFFFFu;
+      const __m128i b = _mm_unpacklo_epi64(
+        _mm_set1_epi8(static_cast<char>(v & 0xFF)),
+        _mm_set1_epi8(static_cast<char>(v >> 8)));
+      const __m128i set = _mm_cmpeq_epi8(_mm_and_si128(b, sel), sel);
+      _mm_storeu_si128(reinterpret_cast<__m128i*>(x + h),
+                       _mm_and_si128(set, one));
+    }
+  }
+#endif
+  for (; h < m; h++) {
+    x[h] = static_cast<unsigned char>((xb[h >> 6] >> (h & 63)) & 1);
+  }
+}
+
+// The packed matrix (PackedGenotypeMatrix)
+struct PackedSource {
+  const PackedGenotypeMatrix& g;
+  bool phased;
+};
+
+class PackedColumns {
+ public:
+  PackedColumns(const PackedSource& src, const TaskView& t, int M)
+    : src_(src), rr_(t.rows), n_ind_(static_cast<int>(t.rows.size())),
+      M_(M), xb_((2 * t.rows.size() + 63) / 64), x_(M),
+      mb_((t.rows.size() + 63) / 64) {}
+
+  bool load(size_t c, int al_cnt[3]) {
+    const PackedGenotypeMatrix& g = src_.g;
+    // a missing genotype of the task (only for the columns with a mask)
+    if (g.missing_index != nullptr && g.missing_index[c] >= 0) {
+      const uint64_t* m = g.missing +
+        static_cast<size_t>(g.missing_index[c]) * ((g.nrow + 63) / 64);
+      gather_rows(m, rr_, 1, mb_.data(), mb_.size());
+      uint64_t any = 0;
+      for (uint64_t w : mb_) any |= w;
+      if (any != 0) return false;
+    }
+    // the two bits of each row of the task, in the order of the task
+    gather_rows(g.base + g.words_per_col * c, rr_, 2, xb_.data(), xb_.size());
+    if (src_.phased) {
+      // the bits are the alleles of the haplotypes 2i and 2i + 1
+      int n1 = 0;
+      for (uint64_t w : xb_) n1 += popcount64(w);
+      al_cnt[0] = M_ - n1;
+      al_cnt[1] = n1;
+      al_cnt[2] = 0;
+    } else {
+      // the dosage of row i is the sum of its two bits; the counts of the
+      // dosages 2 (both bits) and 1 (one bit)
+      const uint64_t lo = 0x5555555555555555ULL;
+      int n1 = 0, n2 = 0;
+      for (size_t w = 0; w < xb_.size(); w++) {
+        const uint64_t a = xb_[w] & lo, b = (xb_[w] >> 1) & lo;
+        n2 += popcount64(a & b);
+        n1 += popcount64(a ^ b);
+        const int i0 = static_cast<int>(32 * w);
+        const int end = std::min(n_ind_, i0 + 32);
+        for (int i = i0; i < end; i++) {
+          const int sh = 2 * (i - i0);
+          x_[i] = static_cast<unsigned char>(((a >> sh) & 1) + ((b >> sh) & 1));
+        }
+      }
+      al_cnt[0] = n_ind_ - n1 - n2;
+      al_cnt[1] = n1;
+      al_cnt[2] = n2;
+    }
+    return true;
+  }
+
+  void update(Pbwt& pb, int r, const int al_cnt[3]) {
+    if (!src_.phased) {
+      pb.update(r, x_, al_cnt);
+    } else if (M_ >= pb.pack_min) {
+      // from pack_min haplotypes, the update reads the bits (as the byte
+      // input does, once it has packed its bytes)
+      pb.update_2_bits(r, xb_.data(), al_cnt);
+    } else if (al_cnt[0] == M_ || al_cnt[1] == M_) {
+      // (monomorphic: the alleles are not read)
+      pb.update(r, x_, al_cnt);
+    } else {
+      // below, from one byte per haplotype, as the byte input
+      expand_bits(xb_.data(), M_, x_.data());
+      pb.update(r, x_, al_cnt);
+    }
+  }
+
+ private:
+  const PackedSource& src_;
+  const RowRuns rr_;
+  int n_ind_, M_;
+  std::vector<uint64_t> xb_;     // the bits of the task (2 per row)
+  std::vector<unsigned char> x_; // one allele per haplotype (bytes)
+  std::vector<uint64_t> mb_;     // the missing bits of the task
+};
+
+// the column reader of each source
+template <class Src> struct ColumnsOf;
+template <> struct ColumnsOf<ByteSource> { using type = ByteColumns; };
+template <> struct ColumnsOf<PackedSource> { using type = PackedColumns; };
 
 /******************************************************************************/
 // Single-population scan (iHS, nSL) for one sweep
@@ -2767,9 +3041,9 @@ int CurveCache::max_ihh12_first_cap(int q_now) const {
 // statistic scores the core. geos[k] is the geometry of statistic k. A
 // missing genotype sets *err (one flag per chunk of a sweep, so that
 // concurrent chunks never write to the same flag).
+template <class Src>
 void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
-               const std::vector<ScanParams>& ps, const Decoder& dec,
-               const unsigned char* base, size_t nrow_fbm, bool forward,
+               const std::vector<ScanParams>& ps, const Src& src, bool forward,
                int r_begin, int r_end,
                const std::vector<const SweepGeometry*>& geos, Pbwt& pb,
                int* err) {
@@ -2818,17 +3092,15 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
     if (kind(i) != kind(j)) return kind(i) < kind(j);
     return ps[i].cutoff < ps[j].cutoff;
   });
-  const RowAccess ra(task.rows);
-  std::vector<unsigned char> x(M);
+  typename ColumnsOf<Src>::type cols(src, task, M);
   int al_cnt[3];
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
-    const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, ra, x, al_cnt)) {
+    if (!cols.load(task.cols[s], al_cnt)) {
       *err = 1;
       return;
     }
-    pb.update(r, x, al_cnt);
+    cols.update(pb, r, al_cnt);
     if (!task.is_core[s]) continue;
     for (int k : order) scorers[k]->score(r, s, pb);
   }
@@ -2876,11 +3148,16 @@ const char* check_params(const ScanParams& p) {
   return nullptr;
 }
 
+// The dimensions of the genotype matrix (bytes or packed), for the checks
+struct MatrixShape {
+  size_t nrow, ncol;
+};
+
 // The checks of task i (0-based) against the matrix. xp: the statistics are
 // cross-population; use_gpos: some statistic uses gpos; max_loci: the most
 // loci a task can have; no_output: the task has loci and some output is
 // not allocated (or, multi_output, is missing)
-int check_task(const GenotypeMatrix& g, const TaskView& t, size_t i, bool xp,
+int check_task(const MatrixShape& g, const TaskView& t, size_t i, bool xp,
                bool use_gpos, size_t max_loci, bool no_output,
                bool multi_output, std::string* message) {
   // the sweeps index the haplotypes with int: at most 2 * rows + 2
@@ -3004,9 +3281,12 @@ int validate_params(const std::vector<ScanParams>& ps, std::string* message,
 
 } // namespace
 
-int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
-                   const ScanParams& p, std::string* message,
-                   int* task_index) {
+namespace {
+
+// validate_tasks() of a scan of one statistic, for a matrix of this shape
+int validate_single(const MatrixShape& g, const std::vector<ScanTask>& tasks,
+                    const ScanParams& p, std::string* message,
+                    int* task_index) {
   const std::vector<ScanParams> ps(1, p);
   int v = validate_params(ps, message, task_index);
   if (v != VAL_OK) return v;
@@ -3023,7 +3303,8 @@ int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
   return VAL_OK;
 }
 
-int validate_tasks(const GenotypeMatrix& g,
+// and of a scan of several statistics
+int validate_multi(const MatrixShape& g,
                    const std::vector<MultiScanTask>& tasks,
                    const std::vector<ScanParams>& ps, std::string* message,
                    int* task_index) {
@@ -3046,6 +3327,72 @@ int validate_tasks(const GenotypeMatrix& g,
   if (task_index) *task_index = -1;
   if (message) message->clear();
   return VAL_OK;
+}
+
+// The checks of a packed matrix itself (VAL_MATRIX), before those of the
+// tasks
+int check_packed(const PackedGenotypeMatrix& g, std::string* message,
+                 int* task_index) {
+  const char* bad = nullptr;
+  if (g.words_per_col < (2 * g.nrow + 63) / 64) {
+    bad = "words_per_col is too small for the rows of the packed matrix";
+  } else if (g.base == nullptr && g.nrow > 0 && g.ncol > 0) {
+    bad = "the packed matrix has no genotypes";
+  } else if (g.missing_index != nullptr) {
+    if (g.missing == nullptr && g.n_masks > 0) {
+      bad = "the packed matrix has no missing masks";
+    } else {
+      for (size_t j = 0; j < g.ncol && !bad; j++) {
+        const int64_t k = g.missing_index[j];
+        if (k < -1 || (k >= 0 && static_cast<uint64_t>(k) >= g.n_masks)) {
+          bad = "missing_index names a mask that the packed matrix does "
+            "not have";
+        }
+      }
+    }
+  }
+  if (bad) {
+    if (task_index) *task_index = -1;
+    if (message) *message = bad;
+    return VAL_MATRIX;
+  }
+  return VAL_OK;
+}
+
+} // namespace
+
+int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
+                   const ScanParams& p, std::string* message,
+                   int* task_index) {
+  return validate_single(MatrixShape{g.nrow, g.ncol}, tasks, p, message,
+                         task_index);
+}
+
+int validate_tasks(const GenotypeMatrix& g,
+                   const std::vector<MultiScanTask>& tasks,
+                   const std::vector<ScanParams>& ps, std::string* message,
+                   int* task_index) {
+  return validate_multi(MatrixShape{g.nrow, g.ncol}, tasks, ps, message,
+                        task_index);
+}
+
+int validate_tasks(const PackedGenotypeMatrix& g,
+                   const std::vector<ScanTask>& tasks, const ScanParams& p,
+                   std::string* message, int* task_index) {
+  int v = check_packed(g, message, task_index);
+  if (v != VAL_OK) return v;
+  return validate_single(MatrixShape{g.nrow, g.ncol}, tasks, p, message,
+                         task_index);
+}
+
+int validate_tasks(const PackedGenotypeMatrix& g,
+                   const std::vector<MultiScanTask>& tasks,
+                   const std::vector<ScanParams>& ps, std::string* message,
+                   int* task_index) {
+  int v = check_packed(g, message, task_index);
+  if (v != VAL_OK) return v;
+  return validate_multi(MatrixShape{g.nrow, g.ncol}, tasks, ps, message,
+                        task_index);
 }
 
 namespace {
@@ -3078,19 +3425,17 @@ struct SweepGeos {
 
 // Run the sweeps of all the tasks (validated), for all the statistics ps;
 // errors[i] is set to 1 for each task where a missing genotype was found
-void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
+template <class Src>
+void run_tasks(const Src& src, const std::vector<TaskView>& tasks,
                const std::vector<std::vector<ScanOutput>>& outs,
-               const std::vector<ScanParams>& ps, const ByteCode& code,
-               int n_cores, std::vector<int>& errors) {
+               const std::vector<ScanParams>& ps, int n_cores,
+               std::vector<int>& errors) {
   int n_tasks = static_cast<int>(tasks.size());
   errors.assign(n_tasks, 0);
   if (n_tasks == 0) return;
   if (n_cores < 1) n_cores = 1;
   const ScanParams& p = ps[0]; // phased, min_chunk and pack_min
 
-  const Decoder dec(p.phased, code);
-  const unsigned char* base = g.base;
-  size_t nrow_fbm = g.nrow;
   int min_chunk = std::max(1, p.min_chunk);
 
   // one flag per task, set (only on the error path) by any of the sweeps
@@ -3228,21 +3573,19 @@ void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
               pb_chunk.pack_min = p.pack_min;
               int e = 0;
               if (r_warm < r_begin && M > 0) {
-                const RowAccess ra(tp->rows);
-                std::vector<unsigned char> xw(M);
+                typename ColumnsOf<Src>::type cw(src, *tp, M);
                 int al_cnt[3];
                 for (int r = r_warm; r < r_begin; r++) {
                   int s = forward ? r : n - 1 - r;
-                  if (!dec.decode(base + nrow_fbm * tp->cols[s], ra, xw,
-                                  al_cnt)) {
+                  if (!cw.load(tp->cols[s], al_cnt)) {
                     e = 1;
                     break;
                   }
-                  pb_chunk.update(r, xw, al_cnt);
+                  cw.update(pb_chunk, r, al_cnt);
                 }
               }
               if (!e) {
-                run_sweep(*tp, *op, *ps_p, dec, base, nrow_fbm, forward, r_begin,
+                run_sweep(*tp, *op, *ps_p, src, forward, r_begin,
                           r_end, geo->of, pb_chunk, &e);
               }
               if (e) ep->store(1, std::memory_order_relaxed);
@@ -3260,21 +3603,19 @@ void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
                   pb_chunk.pack_min = p.pack_min;
                   int e = 0;
                   if (r_warm < r_begin && M > 0) {
-                    const RowAccess ra(tp->rows);
-                    std::vector<unsigned char> xw(M);
+                    typename ColumnsOf<Src>::type cw(src, *tp, M);
                     int al_cnt[3];
                     for (int r = r_warm; r < r_begin; r++) {
                       int s = forward ? r : n - 1 - r;
-                      if (!dec.decode(base + nrow_fbm * tp->cols[s], ra, xw,
-                                      al_cnt)) {
+                      if (!cw.load(tp->cols[s], al_cnt)) {
                         e = 1;
                         break;
                       }
-                      pb_chunk.update(r, xw, al_cnt);
+                      cw.update(pb_chunk, r, al_cnt);
                     }
                   }
                   if (!e) {
-                    run_sweep(*tp, *op, *ps_p, dec, base, nrow_fbm, forward,
+                    run_sweep(*tp, *op, *ps_p, src, forward,
                               r_begin, r_end, geo->of, pb_chunk, &e);
                   }
                   if (e) ep->store(1, std::memory_order_relaxed);
@@ -3292,8 +3633,7 @@ void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
             // chromosome: exact serial PBWT pre-pass.
             Pbwt pb(M, K);
             pb.pack_min = p.pack_min;
-            const RowAccess ra(tp->rows);
-            std::vector<unsigned char> x(M);
+            typename ColumnsOf<Src>::type cw(src, *tp, M);
             int al_cnt[3];
             for (int c = 0; c < n_chunks; c++) {
               int r_begin = static_cast<int>(static_cast<long long>(n) * c /
@@ -3302,7 +3642,7 @@ void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
                                            n_chunks);
               if (c == n_chunks - 1) {
                 int e = 0;
-                run_sweep(*tp, *op, *ps_p, dec, base, nrow_fbm, forward, r_begin,
+                run_sweep(*tp, *op, *ps_p, src, forward, r_begin,
                           r_end, geo->of, pb, &e);
                 if (e) ep->store(1, std::memory_order_relaxed);
                 break;
@@ -3325,7 +3665,7 @@ void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
                   pb_chunk.pack_min = p.pack_min;
                   st.reset();
                   int e = 0;
-                  run_sweep(*tp, *op, *ps_p, dec, base, nrow_fbm, forward,
+                  run_sweep(*tp, *op, *ps_p, src, forward,
                             r_begin, r_end, geo->of, pb_chunk, &e);
                   if (e) ep->store(1, std::memory_order_relaxed);
                 } catch (...) {
@@ -3339,8 +3679,8 @@ void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
               bool ok = true;
               for (int r = r_begin; r < r_end && ok; r++) {
                 int s = forward ? r : n - 1 - r;
-                ok = dec.decode(base + nrow_fbm * tp->cols[s], ra, x, al_cnt);
-                if (ok) pb.update(r, x, al_cnt);
+                ok = cw.load(tp->cols[s], al_cnt);
+                if (ok) cw.update(pb, r, al_cnt);
               }
               if (!ok) {
                 ep->store(1, std::memory_order_relaxed);
@@ -3367,12 +3707,12 @@ void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
 
 } // namespace
 
-int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
-             const ScanParams& p, const ByteCode& code, int n_cores) {
-  std::string msg;
-  if (validate_tasks(g, tasks, p, &msg, nullptr) != VAL_OK) {
-    throw std::invalid_argument(msg);
-  }
+namespace {
+
+// run_scan() of one statistic, on validated tasks, from the source src
+template <class Src>
+int run_single(const Src& src, std::vector<ScanTask>& tasks,
+               const ScanParams& p, int n_cores) {
   for (ScanTask& t : tasks) t.error = 0;
   std::vector<TaskView> views;
   std::vector<std::vector<ScanOutput>> outs;
@@ -3386,7 +3726,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
     outs.emplace_back(1, o);
   }
   std::vector<int> errors;
-  run_tasks(g, views, outs, std::vector<ScanParams>(1, p), code, n_cores,
+  run_tasks(src, views, outs, std::vector<ScanParams>(1, p), n_cores,
             errors);
   int first_error = 0;
   for (size_t i = 0; i < tasks.size(); i++) {
@@ -3396,13 +3736,10 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
   return first_error;
 }
 
-int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
-             const std::vector<ScanParams>& ps, const ByteCode& code,
-             int n_cores) {
-  std::string msg;
-  if (validate_tasks(g, tasks, ps, &msg, nullptr) != VAL_OK) {
-    throw std::invalid_argument(msg);
-  }
+// and of several statistics
+template <class Src>
+int run_multi(const Src& src, std::vector<MultiScanTask>& tasks,
+              const std::vector<ScanParams>& ps, int n_cores) {
   for (MultiScanTask& t : tasks) t.error = 0;
   std::vector<TaskView> views;
   std::vector<std::vector<ScanOutput>> outs;
@@ -3413,7 +3750,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
     outs.push_back(t.outputs);
   }
   std::vector<int> errors;
-  run_tasks(g, views, outs, ps, code, n_cores, errors);
+  run_tasks(src, views, outs, ps, n_cores, errors);
   int first_error = 0;
   for (size_t i = 0; i < tasks.size(); i++) {
     tasks[i].error = errors[i];
@@ -3422,6 +3759,47 @@ int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
   return first_error;
 }
 
+} // namespace
+
+int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
+             const ScanParams& p, const ByteCode& code, int n_cores) {
+  std::string msg;
+  if (validate_tasks(g, tasks, p, &msg, nullptr) != VAL_OK) {
+    throw std::invalid_argument(msg);
+  }
+  const Decoder dec(p.phased, code);
+  return run_single(ByteSource{dec, g.base, g.nrow}, tasks, p, n_cores);
+}
+
+int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
+             const std::vector<ScanParams>& ps, const ByteCode& code,
+             int n_cores) {
+  std::string msg;
+  if (validate_tasks(g, tasks, ps, &msg, nullptr) != VAL_OK) {
+    throw std::invalid_argument(msg);
+  }
+  const Decoder dec(ps[0].phased, code);
+  return run_multi(ByteSource{dec, g.base, g.nrow}, tasks, ps, n_cores);
+}
+
+int run_scan(const PackedGenotypeMatrix& g, std::vector<ScanTask>& tasks,
+             const ScanParams& p, int n_cores) {
+  std::string msg;
+  if (validate_tasks(g, tasks, p, &msg, nullptr) != VAL_OK) {
+    throw std::invalid_argument(msg);
+  }
+  return run_single(PackedSource{g, p.phased}, tasks, p, n_cores);
+}
+
+int run_scan(const PackedGenotypeMatrix& g,
+             std::vector<MultiScanTask>& tasks,
+             const std::vector<ScanParams>& ps, int n_cores) {
+  std::string msg;
+  if (validate_tasks(g, tasks, ps, &msg, nullptr) != VAL_OK) {
+    throw std::invalid_argument(msg);
+  }
+  return run_multi(PackedSource{g, ps[0].phased}, tasks, ps, n_cores);
+}
 
 int set_simd_level(int level, bool idx32) {
   g_simd_cap = (level < 0) ? -1 : level;
