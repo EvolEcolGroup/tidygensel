@@ -1368,7 +1368,10 @@ double integrate_curve(const PairCurve& cv, double H0, int T, int q,
     if (ts >= T) break;
     int tnext = (j < nc) ? cv.tc[j] : T_INF;
     int te = (tnext == T_INF) ? T : std::min(T, tnext - 1);
-    if (te > ts) sum += Hs * (g.cd(q, te) - g.cd(q, ts));
+    // without a branch (whether the next event is at the next offset is hard
+    // to predict): if te == ts, the difference of distances is exactly 0, and
+    // adding Hs * 0 = +0 leaves the sum as it is
+    sum += Hs * (g.cd(q, te) - g.cd(q, ts));
     tprev = te;
     prevH = Hs;
     if (te >= T) break;
