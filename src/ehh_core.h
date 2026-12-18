@@ -302,6 +302,16 @@ int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
              const std::vector<ScanParams>& ps, const ByteCode& code,
              int n_cores);
 
+// The vector paths of the kernel, for tests that compare them. level -1
+// (the default) uses the best the CPU supports; 0 the portable scalar code;
+// 1 at most SSE2; 2 at most AVX2 (detected at run time on x86-64 with GCC
+// or Clang). idx32 makes the curve builders use their 32-bit index arrays,
+// which otherwise serve only more than 65,534 kept edges. All paths give
+// identical results. Not thread-safe: call it between scans, never during
+// one. Returns the level now in use (the one asked for, capped by what the
+// CPU and the build support).
+int set_simd_level(int level, bool idx32 = false);
+
 } // namespace ehh
 
 #endif // EHH_CORE_H

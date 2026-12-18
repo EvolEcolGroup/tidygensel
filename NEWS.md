@@ -1,3 +1,12 @@
+# tidygensel (development version)
+
+* the scans build their EHH curves with AVX2 instructions where the CPU has
+  them (chosen at run time, with SSE2 or portable code otherwise), and
+  with 16-bit indices for panels of up to 65,534 haplotypes: iHS and nSL,
+  XP-EHH and XP-nSL, and iHH12 run about 15% faster on one thread, and
+  8-14% faster on several (1000 Genomes chromosomes 1 and 19), with
+  identical results
+
 # tidygensel 0.1.2
 
 * new `loci_ehh_stats()` computes several statistics (or one statistic

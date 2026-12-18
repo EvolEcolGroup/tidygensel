@@ -114,6 +114,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// ehh_simd_level_cpp
+int ehh_simd_level_cpp(int level, bool idx32);
+RcppExport SEXP _tidygensel_ehh_simd_level_cpp(SEXP levelSEXP, SEXP idx32SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type level(levelSEXP);
+    Rcpp::traits::input_parameter< bool >::type idx32(idx32SEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_simd_level_cpp(level, idx32));
+    return rcpp_result_gen;
+END_RCPP
+}
 // ehh_scan_cpp
 List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased, IntegerVector lut_unphased, List params, int n_cores, SEXP loci, bool external);
 RcppExport SEXP _tidygensel_ehh_scan_cpp(SEXP BMSEXP, SEXP tasksSEXP, SEXP lut_phasedSEXP, SEXP lut_unphasedSEXP, SEXP paramsSEXP, SEXP n_coresSEXP, SEXP lociSEXP, SEXP externalSEXP) {
@@ -183,6 +195,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_standardise_cpp", (DL_FUNC) &_tidygensel_ehh_standardise_cpp, 4},
     {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 6},
     {"_tidygensel_ehh_kernel_params_cpp", (DL_FUNC) &_tidygensel_ehh_kernel_params_cpp, 1},
+    {"_tidygensel_ehh_simd_level_cpp", (DL_FUNC) &_tidygensel_ehh_simd_level_cpp, 2},
     {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 8},
     {"_tidygensel_ehh_flat_chroms_cpp", (DL_FUNC) &_tidygensel_ehh_flat_chroms_cpp, 2},
     {"_tidygensel_ehh_scan_loci_cpp", (DL_FUNC) &_tidygensel_ehh_scan_loci_cpp, 8},

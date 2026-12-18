@@ -221,3 +221,39 @@ test_that("loci_ehh_stats() checks its arguments", {
   expect_error(stat_xpnsl(gap_scale = 0), "gap_scale")
   expect_output(print(stat_ihs()), "maf +\\(from the call\\)")
 })
+
+test_that("the scalar, SSE2 and AVX2 paths of the kernel agree", {
+  # the kernel picks its vector paths at run time (AVX2 where the CPU has
+  # it, else SSE2 on x86-64, else portable code), and its curve builders
+  # use 16-bit indices up to 65,534 kept edges: every path must give the
+  # same results, so each is forced in turn (paths the CPU lacks fall back
+  # to the best it has) and compared with the default
+  on.exit(ehh_simd_level_cpp(-1L, FALSE), add = TRUE)
+  haps <- sim_haplotypes(120, 400, seed = 61)
+  loci <- sim_loci(400, n_chrom = 1, seed = 62, big_gaps = 2)
+  xg <- dplyr::group_by(
+    sim_phased_gt(haps, loci, pops = rep(c("a", "b"), each = 30)),
+    population
+  )
+  run_all <- function() {
+    list(
+      single = loci_ehh_stats(xg,
+        ihs = stat_ihs(), nsl = stat_nsl(alt = TRUE), ihh12 = stat_ihh12()
+      ),
+      unphased = loci_ehh_stats(xg,
+        ihs = stat_ihs(), nsl = stat_nsl(), phased = FALSE
+      ),
+      xp = loci_ehh_stats(xg,
+        xpehh = stat_xpehh(), xpnsl = stat_xpnsl(), pop_a = "a", pop_b = "b"
+      )
+    )
+  }
+  ref <- run_all()
+  for (level in 0:2) {
+    for (idx32 in c(FALSE, TRUE)) {
+      used <- ehh_simd_level_cpp(level, idx32)
+      expect_lte(used, level)
+      expect_identical(run_all(), ref, info = paste(level, idx32))
+    }
+  }
+})
