@@ -96,6 +96,24 @@ const int T_INF = std::numeric_limits<int>::max();
 // no word of a bitset (an empty range of words starts there)
 const size_t NO_WORD = std::numeric_limits<size_t>::max();
 
+// The inputs of one task (a ScanTask or a MultiScanTask), read by the
+// sweeps without copying them
+struct TaskView {
+  const std::vector<size_t>& rows;
+  const std::vector<int>& pop;
+  const std::vector<size_t>& cols;
+  const std::vector<double>& pos;
+  const std::vector<double>& gpos;
+  const std::vector<int>& is_core;
+
+  explicit TaskView(const ScanTask& t)
+    : rows(t.rows), pop(t.pop), cols(t.cols), pos(t.pos), gpos(t.gpos),
+      is_core(t.is_core) {}
+  explicit TaskView(const MultiScanTask& t)
+    : rows(t.rows), pop(t.pop), cols(t.cols), pos(t.pos), gpos(t.gpos),
+      is_core(t.is_core) {}
+};
+
 /******************************************************************************/
 // Bit scans of a non-zero 64-bit word (both undefined for x == 0, as the
 // GCC builtins): the number of trailing zeros (index of the lowest set
@@ -171,16 +189,27 @@ struct PairCurve {
     return H(P);
   }
 
+  // the number of matching pairs at offset t (after the events up to t)
+  double P_at(int t) const {
+    double P = P0;
+    for (size_t j = 0; j < tc.size() && tc[j] <= t; j++) P -= wc[j];
+    return P;
+  }
+
   // first offset t >= 1 at which EHH <= cutoff (T_INF if never within the
-  // recorded change points), or 0 if EHH at the core (H0) is already <=
-  // cutoff (selscan then never enters its loop)
-  int first_decay(double cutoff, double H0) const {
+  // recorded change points up to offset limit), or 0 if EHH at the core
+  // (H0) is already <= cutoff (selscan then never enters its loop). The
+  // limit is the cap the curve was asked for: a curve shared by several
+  // statistics (CurveCache) may hold events beyond it, which are ignored,
+  // so that the result is that of the curve built to the cap
+  int first_decay(double cutoff, double H0, int limit = T_INF) const {
     if (H0 <= cutoff) return 0;
     double P = P0;
     size_t j = 0;
-    while (j < tc.size() && tc[j] <= 1) P -= wc[j++];
+    const size_t nc = tc.size();
+    while (j < nc && tc[j] <= 1 && tc[j] <= limit) P -= wc[j++];
     if (H(P) <= cutoff) return 1;
-    while (j < tc.size()) {
+    while (j < nc && tc[j] <= limit) {
       int t = tc[j];
       P -= wc[j++];
       if (H(P) <= cutoff) return t;
@@ -191,12 +220,13 @@ struct PairCurve {
   // first offset t >= 1 at which no pairs are left, i.e. all the
   // haplotypes of the curve are distinct (T_INF if never within the
   // recorded change points). Used with alt, whose EHH is then 1 / m > 0
-  int first_distinct() const {
+  int first_distinct(int limit = T_INF) const {
     double P = P0;
     size_t j = 0;
-    while (j < tc.size() && tc[j] <= 1) P -= wc[j++];
+    const size_t nc = tc.size();
+    while (j < nc && tc[j] <= 1 && tc[j] <= limit) P -= wc[j++];
     if (P < 0.5) return 1;
-    while (j < tc.size()) {
+    while (j < nc && tc[j] <= limit) {
       int t = tc[j];
       P -= wc[j++];
       if (P < 0.5) return t;
@@ -870,7 +900,7 @@ struct SweepGeometry {
   std::vector<double> cum;   // cumulative scaled distance from step 0
   std::vector<int> last_big; // last step u <= r with gap(u-1, u) > max_gap
 
-  SweepGeometry(const ScanTask& task, const ScanParams& p, bool forward) {
+  SweepGeometry(const TaskView& task, const ScanParams& p, bool forward) {
     n = static_cast<int>(task.pos.size());
     dist.assign(n, 0.0);
     cum.assign(n, 0.0);
@@ -1310,43 +1340,66 @@ struct Decoder {
 // unphased: ihh_2 (hom. derived), ihh_0 (hom. ancestral),
 //           ihh_not2 (non hom. derived), ihh_not0 (non hom. ancestral)
 
-// Each sweep function processes steps r_begin to r_end - 1 of a sweep,
-// starting from the PBWT state pb after step r_begin - 1 (see run_scan).
-// A missing genotype sets *err (one flag per chunk of a sweep, so that
-// concurrent chunks never write to the same flag).
+// Each scorer computes one statistic at the cores of one chunk of a sweep,
+// from the PBWT state after the core (see run_sweep()). Several scorers can
+// share one sweep, so that the decoding and the PBWT updates are done once
+// for all the statistics of a scan (see run_scan()). A scorer writes only
+// into its own outputs.
+struct Scorer {
+  virtual ~Scorer() = default;
+  // score the core at step r (locus s), with pb the PBWT state after step r
+  virtual void score(int r, int s, Pbwt& pb) = 0;
+};
 
-void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
-                  const unsigned char* base, size_t nrow_fbm, bool forward,
-                  int r_begin, int r_end, const SweepGeometry& g, Pbwt& pb,
-                  int* err) {
-  int n = static_cast<int>(task.cols.size());
-  int n_ind = static_cast<int>(task.rows.size());
-  int M = p.phased ? 2 * n_ind : n_ind;
-  int n_val = p.phased ? 2 : 4;
-  int dir = forward ? 0 : 1; // forward sweep = downstream extension
-  if (M == 0) return; // no haplotypes: no core can be scored
-  const RowAccess ra(task.rows);
-  std::vector<unsigned char> x(M);
-  int al_cnt[3];
-  BlockCurveWork wk(M);
-  DecayCap dcap[3]; // one per block (allele)
-  PairCurve cv[3], cc;
-  for (int b = 0; b < 3; b++) {
-    cv[b].tc.reserve(M);
-    cv[b].wc.reserve(M);
-  }
-  cc.tc.reserve(M);
-  cc.wc.reserve(M);
+// The curves of the allele blocks at the current core, shared by the
+// single-population scorers of a sweep (iHS and nSL, possibly several
+// times with different parameters). The curve of block b holds the events
+// of its edges up to offset cap[b], whatever the statistic: the blocks and
+// their divergences are those of the PBWT after the core, the same for all
+// scorers (only the cutoff of the early check in build_block_curve() and
+// the alt rule of H() depend on the statistic, and are applied by each
+// scorer). A scorer asks for the events up to its own cap: if the curve
+// already has them, it is not built again, and the scorer reads only the
+// events up to its cap (PairCurve::first_decay() and first_distinct() with
+// a limit; the integrals never go beyond it), so that its results are
+// those of its own curves.
+struct CurveCache {
+  int q = -1;               // the core of the curves
+  int cap[3] = {-1, -1, -1}; // events up to cap[b] (-1: not built)
+  PairCurve cv[3];
+  BlockCurveWork wk;
 
-  for (int r = r_begin; r < r_end; r++) {
-    int s = forward ? r : n - 1 - r;
-    const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, ra, x, al_cnt)) {
-      *err = 1;
-      return;
+  explicit CurveCache(int M) : wk(M) {
+    for (int b = 0; b < 3; b++) {
+      cv[b].tc.reserve(M);
+      cv[b].wc.reserve(M);
     }
-    pb.update(r, x, al_cnt);
-    if (!task.is_core[s]) continue;
+  }
+  // at a new core, forget the curves of the previous one
+  void at_core(int q_now) {
+    if (q_now == q) return;
+    q = q_now;
+    cap[0] = cap[1] = cap[2] = -1;
+  }
+};
+
+class SingleScorer final : public Scorer {
+ public:
+  // cache: shared with the other single-population scorers of the sweep,
+  // or null for a cache of its own
+  SingleScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
+               const SweepGeometry& g, bool forward,
+               CurveCache* cache = nullptr)
+    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
+      M(p.phased ? 2 * static_cast<int>(task.rows.size())
+                 : static_cast<int>(task.rows.size())),
+      n_val(p.phased ? 2 : 4), dir(forward ? 0 : 1), // forward = downstream
+      own(cache ? nullptr : new CurveCache(M)),
+      cache(cache ? cache : own.get()) {
+    cc.tc.reserve(M);
+    cc.wc.reserve(M);
+  }
+  void score(int r, int s, Pbwt& pb) override {
 
     int q = r;
     // counts of each allele at the core (the sizes of the blocks)
@@ -1354,11 +1407,11 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     // a core must be polymorphic, i.e. carry both alleles (unphased: allele
     // 1 is absent if all individuals are homozygous 0, allele 0 if all are
     // homozygous 2); other cores are skipped, with status ST_NOT_CORE, as in
-    // sweep_xp(). (An all-heterozygous unphased core carries both alleles:
+    // XpScorer. (An all-heterozygous unphased core carries both alleles:
     // it has too many hets if maf > 0, below, and too few homozygotes
     // otherwise.)
-    if (m[0] == M || m[p.phased ? 1 : 2] == M) continue;
-    int* status = task.status + dir * n;
+    if (m[0] == M || m[p.phased ? 1 : 2] == M) return;
+    int* status = o.status + dir * n;
 
     if (!p.phased) {
       // too many heterozygotes: decided from the counts alone, before the
@@ -1366,7 +1419,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
       double freq_het = m[1] / static_cast<double>(M);
       if (freq_het > 1 - p.maf) {
         status[s] = ST_HETS;
-        continue;
+        return;
       }
     }
     // too few haplotypes (phased) or homozygous individuals (unphased)
@@ -1374,7 +1427,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     // defined: fewer than 2, or 1 with alt (see ST_TOO_FEW in ehh_core.h)
     if (m[p.phased ? 1 : 2] < (p.alt ? 1 : 2) || m[0] < (p.alt ? 1 : 2)) {
       status[s] = ST_TOO_FEW;
-      continue;
+      return;
     }
 
     // the largest offset that can be needed
@@ -1395,29 +1448,53 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     // blocks 0 and 2 first get the events up to the larger guess, and every
     // block finally has the events up to min(T_star, t_cap).
     int start[3] = {0, m[0], m[0] + m[1]};
+    // the curves of the blocks, possibly shared with other scorers (see
+    // CurveCache); this scorer reads the events up to cap[b]
+    cache->at_core(q);
+    PairCurve* cv = cache->cv;
+    for (int b = 0; b < 3; b++) cv[b].alt = p.alt;
     int cap[3] = {-1, -1, -1}; // -1: block not built yet
     auto build = [&](int b, int c, bool check_cut) -> bool {
+      const bool check = check_cut && c < t_cap && cutoff < 1.0;
+      if (cache->cap[b] >= c) {
+        // the curve has the events up to c: only the early check of
+        // build_block_curve() (EHH at c above the cutoff; with m[b] <= 1 or
+        // c <= 0, P_at(c) is P0, as there)
+        if (check && cv[b].H(cv[b].P_at(c)) > cutoff) return false;
+        cap[b] = c;
+        return true;
+      }
       cv[b].P0 = n_pairs(m[b]);
       cv[b].m = m[b];
-      cv[b].alt = p.alt;
       bool built = build_block_curve(pb.d.data() + start[b], m[b], q, c,
-                                     cutoff, check_cut && c < t_cap && cutoff < 1.0,
-                                     cv[b], wk);
+                                     cutoff, check, cv[b], cache->wk);
+      cache->cap[b] = built ? c : -1;
       if (built) cap[b] = c;
       return built;
     };
     auto build_to_decay = [&](int b, int c0) -> int {
+      // the curve of another scorer may already show the decay: the first
+      // offset at which EHH falls to the cutoff is the same whatever the
+      // cap with which it is found (within t_cap), so no curve is built
+      const int c_have = std::min(cache->cap[b], t_cap);
+      if (c_have >= 0) {
+        int T = cv[b].first_decay(cutoff, 1.0, c_have);
+        if (T != T_INF) {
+          cap[b] = c_have;
+          return T;
+        }
+      }
       int c = c0;
       while (!build(b, c, true)) {
         c = DecayCap::next(c, t_cap);
       }
-      int T = cv[b].first_decay(cutoff, 1.0);
+      int T = cv[b].first_decay(cutoff, 1.0, cap[b]);
       while (T == T_INF && cap[b] < t_cap) {
         c = DecayCap::next(cap[b], t_cap);
         while (!build(b, c, true)) {
           c = DecayCap::next(c, t_cap);
         }
-        T = cv[b].first_decay(cutoff, 1.0);
+        T = cv[b].first_decay(cutoff, 1.0, cap[b]);
       }
       return T;
     };
@@ -1454,7 +1531,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
       for (int b = 0; b < (p.phased ? 2 : 3); b++) {
         if (m[b] < 2) continue;
         if (cap[b] < lim) build(b, lim, false);
-        int z = cv[b].first_distinct();
+        int z = cv[b].first_distinct(cap[b]);
         if (z == T_INF) {
           T_u = T_INF;
           break;
@@ -1471,7 +1548,7 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
       if (cap[1] < need) build(1, need, false);
     }
 
-    double* out = task.out;
+    double* out = o.out;
     int base_col = dir * n_val;
 
     int T_end = std::min(T_star, T_m);
@@ -1479,11 +1556,11 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
     int G = g.first_gap(q);
     if (G <= T_fin) {
       status[s] = ST_GAP;
-      continue;
+      return;
     }
     if (T_end > q && !p.trunc_ok) {
       status[s] = ST_EDGE;
-      continue;
+      return;
     }
     status[s] = ST_OK;
     out[(base_col + 0) * n + s] =
@@ -1504,119 +1581,153 @@ void sweep_single(ScanTask& task, const ScanParams& p, const Decoder& dec,
       }
     }
   }
-}
+
+ private:
+  const ScanParams p;
+  const ScanOutput o;
+  const SweepGeometry& g;
+  const int n, M, n_val, dir;
+  std::unique_ptr<CurveCache> own; // the cache, if not shared
+  CurveCache* cache;
+  DecayCap dcap[3]; // one per block (allele)
+  PairCurve cc;
+};
 
 /******************************************************************************/
 // Cross-population scan (XP-EHH, XP-nSL) for one sweep
 
 // Output columns (per direction): ihh_pop1, ihh_pop2
 
-void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
-              const unsigned char* base, size_t nrow_fbm, bool forward,
-              int r_begin, int r_end, const SweepGeometry& g, Pbwt& pb,
-              int* err) {
-  int n = static_cast<int>(task.cols.size());
-  int n_ind = static_cast<int>(task.rows.size());
-  int M = p.phased ? 2 * n_ind : n_ind;
-  int n_val = 2;
-  int dir = forward ? 0 : 1;
-  if (M == 0) return; // no haplotypes: no core can be scored
-  const RowAccess ra(task.rows);
-  std::vector<unsigned char> x(M);
-  int al_cnt[3];
-  std::vector<int> hap_pop(M);
-  for (int i = 0; i < n_ind; i++) {
-    if (p.phased) {
-      hap_pop[2 * i] = task.pop[i];
-      hap_pop[2 * i + 1] = task.pop[i];
-    } else {
-      hap_pop[i] = task.pop[i];
-    }
-  }
-  int m_pop[2] = {0, 0};
-  for (int h = 0; h < M; h++) m_pop[hap_pop[h]]++;
-  // Check whether all population-0 haplotypes precede all population-1
-  // haplotypes (always true in tidygensel): then hpop[h] is just (h >= m0).
-  bool pop_split = true;
-  for (int h = 0; h < m_pop[0]; h++) {
-    if (hap_pop[h] != 0) {
-      pop_split = false;
-      break;
-    }
-  }
-  // a population with fewer than 2 haplotypes (1 with alt), i.e. unphased
-  // data from a single individual: its EHH is not defined, and every core
-  // gets ST_TOO_FEW (see ehh_core.h)
-  const bool too_few = m_pop[0] < (p.alt ? 1 : 2) ||
-                       m_pop[1] < (p.alt ? 1 : 2);
-
-  XpCurveWork wk(M);
-  DecayCap dcap;
-  // pooled curve and curves of each population
+// The three curves of a cross-population core (pooled, population 0,
+// population 1), shared by the XP scorers of a sweep (XP-EHH and XP-nSL),
+// as CurveCache for the single-population scorers: they hold the events up
+// to cap, whatever the statistic, and each scorer reads them up to its own
+// cap.
+struct XpCurveCache {
+  int q = -1;   // the core of the curves
+  int cap = -1; // events up to cap (-1: not built)
   PairCurve cvs[3];
-  PairCurve& cv_pool = cvs[0];
-  PairCurve* cv_pop = cvs + 1;
-  for (int c = 0; c < 3; c++) {
-    cvs[c].tc.reserve(M);
-    cvs[c].wc.reserve(M);
-    cvs[c].alt = p.alt;
-  }
-  cv_pool.m = M;
-  cv_pop[0].m = m_pop[0];
-  cv_pop[1].m = m_pop[1];
+  XpCurveWork wk;
 
-  for (int r = r_begin; r < r_end; r++) {
-    int s = forward ? r : n - 1 - r;
-    const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, ra, x, al_cnt)) {
-      *err = 1;
-      return;
+  explicit XpCurveCache(int M) : wk(M) {
+    for (int c = 0; c < 3; c++) {
+      cvs[c].tc.reserve(M);
+      cvs[c].wc.reserve(M);
     }
-    pb.update(r, x, al_cnt);
-    if (!task.is_core[s]) continue;
+  }
+  void at_core(int q_now) {
+    if (q_now == q) return;
+    q = q_now;
+    cap = -1;
+  }
+};
+
+class XpScorer final : public Scorer {
+ public:
+  // cache: shared with the other XP scorers of the sweep, or null for a
+  // cache of its own
+  XpScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
+           const SweepGeometry& g, bool forward,
+           XpCurveCache* cache = nullptr)
+    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
+      M(p.phased ? 2 * static_cast<int>(task.rows.size())
+                 : static_cast<int>(task.rows.size())),
+      n_val(2), dir(forward ? 0 : 1), hap_pop(M),
+      own(cache ? nullptr : new XpCurveCache(M)),
+      cache(cache ? cache : own.get()) {
+    int n_ind = static_cast<int>(task.rows.size());
+    for (int i = 0; i < n_ind; i++) {
+      if (p.phased) {
+        hap_pop[2 * i] = task.pop[i];
+        hap_pop[2 * i + 1] = task.pop[i];
+      } else {
+        hap_pop[i] = task.pop[i];
+      }
+    }
+    for (int h = 0; h < M; h++) m_pop[hap_pop[h]]++;
+    // Check whether all population-0 haplotypes precede all population-1
+    // haplotypes (always true in tidygensel): then hpop[h] is just (h >= m0).
+    for (int h = 0; h < m_pop[0]; h++) {
+      if (hap_pop[h] != 0) {
+        pop_split = false;
+        break;
+      }
+    }
+    // a population with fewer than 2 haplotypes (1 with alt), i.e. unphased
+    // data from a single individual: its EHH is not defined, and every core
+    // gets ST_TOO_FEW (see ehh_core.h)
+    too_few = m_pop[0] < (p.alt ? 1 : 2) || m_pop[1] < (p.alt ? 1 : 2);
+  }
+
+  void score(int r, int s, Pbwt& pb) override {
     {
       // a core must segregate in the pooled sample: for unphased data, loci
       // where all individuals share the same genotype (e.g. all
       // heterozygous) are not cores, although both alleles are present
       const int* n_al = pb.cnt;
-      if (n_al[0] == M || n_al[1] == M || n_al[2] == M) continue;
+      if (n_al[0] == M || n_al[1] == M || n_al[2] == M) return;
     }
     if (too_few) {
-      task.status[dir * n + s] = ST_TOO_FEW;
-      continue;
+      o.status[dir * n + s] = ST_TOO_FEW;
+      return;
     }
 
     int q = r;
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
+    // the curves, possibly shared with another XP scorer (see
+    // XpCurveCache), read up to the cap of this scorer
+    cache->at_core(q);
+    PairCurve* cvs = cache->cvs;
+    PairCurve& cv_pool = cvs[0];
+    PairCurve* cv_pop = cvs + 1;
+    const int m_c[3] = {M, m_pop[0], m_pop[1]};
+    for (int c = 0; c < 3; c++) {
+      cvs[c].alt = p.alt;
+      cvs[c].m = m_c[c];
+    }
+    // the decay of the pooled EHH may already be in the shared curves (it
+    // is the same whatever the cap with which it is found, within t_cap)
+    int T_pool = T_INF;
+    bool found = false;
+    const int c_have = std::min(cache->cap, t_cap);
+    if (c_have >= 0) {
+      T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0), c_have);
+      found = (T_pool != T_INF || c_have >= t_cap);
+    }
     // Build the kept edges up to the decay cap and the three curves (the retry
     // loop is kept for safety; dcap.first(..., true) is a proven bound).
-    int T_pool;
-    for (int cap = dcap.first(q, t_cap, true);;
-         cap = DecayCap::next(cap, t_cap)) {
-      wk.build_from_pbwt(pb.a.data(), pb.d.data(), hap_pop.data(), pop_split,
-                         m_pop[0], pb.cnt, M, m_pop[1], q, cap);
-      build_xp_curves(wk, cap, cvs);
-      T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0));
-      if (cap >= t_cap || T_pool != T_INF) break;
+    if (!found) {
+      for (int cap = dcap.first(q, t_cap, true);;
+           cap = DecayCap::next(cap, t_cap)) {
+        if (cap > cache->cap) {
+          cache->wk.build_from_pbwt(pb.a.data(), pb.d.data(), hap_pop.data(),
+                                    pop_split, m_pop[0], pb.cnt, M, m_pop[1],
+                                    q, cap);
+          build_xp_curves(cache->wk, cap, cvs);
+          cache->cap = cap;
+        }
+        T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0), cap);
+        if (cap >= t_cap || T_pool != T_INF) break;
+      }
     }
     dcap.update(q, T_pool);
 
-    int* status = task.status + dir * n;
+    int* status = o.status + dir * n;
     int base_col = dir * n_val;
-    double* out = task.out;
+    double* out = o.out;
 
     int T_end = std::min(T_pool, T_m);
     int T_fin = std::min(T_end, q);
     int G = g.first_gap(q);
     if (G <= T_fin) {
       status[s] = ST_GAP;
-      continue;
+      return;
     }
     if (T_end > q && !p.trunc_ok) {
       status[s] = ST_EDGE;
-      continue;
+      return;
     }
     status[s] = ST_OK;
     for (int k = 0; k < 2; k++) {
@@ -1624,7 +1735,20 @@ void sweep_xp(ScanTask& task, const ScanParams& p, const Decoder& dec,
         integrate_curve(cv_pop[k], cv_pop[k].at(0), T_fin, q, g);
     }
   }
-}
+
+ private:
+  const ScanParams p;
+  const ScanOutput o;
+  const SweepGeometry& g;
+  const int n, M, n_val, dir;
+  std::vector<int> hap_pop;
+  int m_pop[2] = {0, 0};
+  bool pop_split = true;
+  bool too_few = false;
+  std::unique_ptr<XpCurveCache> own; // the cache, if not shared
+  XpCurveCache* cache;
+  DecayCap dcap;
+};
 
 /******************************************************************************/
 // iHH12 (selscan --ihh12; Torres et al. 2018) for one sweep
@@ -1916,36 +2040,20 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
 }
 
 // Output columns (per direction): ihh12
-void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
-                 const unsigned char* base, size_t nrow_fbm, bool forward,
-                 int r_begin, int r_end, const SweepGeometry& g, Pbwt& pb,
-                 int* err) {
-  int n = static_cast<int>(task.cols.size());
-  int n_ind = static_cast<int>(task.rows.size());
-  int M = 2 * n_ind;
-  if (M == 0) return; // no haplotypes: no core can be scored
-  int dir = forward ? 0 : 1;
-  const RowAccess ra(task.rows);
-  std::vector<unsigned char> x(M);
-  int al_cnt[3];
-  Ehh12Work wk(M);
-  DecayCap dcap;
-  StepFunction sf;
+class Ihh12Scorer final : public Scorer {
+ public:
+  Ihh12Scorer(const TaskView& task, const ScanParams& p, ScanOutput o,
+              const SweepGeometry& g, bool forward)
+    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
+      M(2 * static_cast<int>(task.rows.size())), dir(forward ? 0 : 1),
+      wk(M) {}
 
-  for (int r = r_begin; r < r_end; r++) {
-    int s = forward ? r : n - 1 - r;
-    const unsigned char* col = base + nrow_fbm * task.cols[s];
-    if (!dec.decode(col, ra, x, al_cnt)) {
-      *err = 1;
-      return;
-    }
-    pb.update(r, x, al_cnt);
-    if (!task.is_core[s]) continue;
+  void score(int r, int s, Pbwt& pb) override {
     // a core must be polymorphic, as for iHS (EHH12 would be defined at a
     // monomorphic core, but neither tidygensel nor gensel uses such a core,
     // and selscan's iHS skips it): other cores are skipped, with status
     // ST_NOT_CORE
-    if (pb.cnt[0] == M || pb.cnt[1] == M) continue;
+    if (pb.cnt[0] == M || pb.cnt[1] == M) return;
 
     int q = r;
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
@@ -1968,34 +2076,100 @@ void sweep_ihh12(ScanTask& task, const ScanParams& p, const Decoder& dec,
     dcap.update(q, T_12);
     int T_end = std::min(T_12, T_m);
     int T_fin = std::min(T_end, q);
-    int* status = task.status + dir * n;
+    int* status = o.status + dir * n;
     int G = g.first_gap(q);
     if (G <= T_fin) {
       status[s] = ST_GAP;
-      continue;
+      return;
     }
     if (T_end > q && !p.trunc_ok) {
       status[s] = ST_EDGE;
-      continue;
+      return;
     }
     status[s] = ST_OK;
     // sf holds EHH12 up to its cap, which is at least T_fin
-    task.out[dir * n + s] = integrate_steps(sf, T_fin, q, g);
+    o.out[dir * n + s] = integrate_steps(sf, T_fin, q, g);
   }
-}
 
-void run_sweep(ScanTask& t, const ScanParams& p, const Decoder& dec,
+ private:
+  const ScanParams p;
+  const ScanOutput o;
+  const SweepGeometry& g;
+  const int n, M, dir;
+  Ehh12Work wk;
+  DecayCap dcap;
+  StepFunction sf;
+};
+
+// Process steps r_begin to r_end - 1 of a sweep for all the statistics of
+// a scan, starting from the PBWT state pb after step r_begin - 1 (see
+// run_scan): each locus is decoded and added to the PBWT once, then each
+// statistic scores the core. geos[k] is the geometry of statistic k. A
+// missing genotype sets *err (one flag per chunk of a sweep, so that
+// concurrent chunks never write to the same flag).
+void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
+               const std::vector<ScanParams>& ps, const Decoder& dec,
                const unsigned char* base, size_t nrow_fbm, bool forward,
-               int r_begin, int r_end, const SweepGeometry& g, Pbwt& pb,
+               int r_begin, int r_end,
+               const std::vector<const SweepGeometry*>& geos, Pbwt& pb,
                int* err) {
-  if (p.xp) {
-    sweep_xp(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, g, pb, err);
-  } else if (p.stat == 2) {
-    sweep_ihh12(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, g, pb,
-                err);
-  } else {
-    sweep_single(t, p, dec, base, nrow_fbm, forward, r_begin, r_end, g, pb,
-                 err);
+  int n = static_cast<int>(task.cols.size());
+  int n_ind = static_cast<int>(task.rows.size());
+  int M = ps[0].phased ? 2 * n_ind : n_ind;
+  if (M == 0) return; // no haplotypes: no core can be scored
+  std::vector<std::unique_ptr<Scorer>> scorers;
+  scorers.reserve(ps.size());
+  // the curves of the allele blocks, shared by the iHS and nSL scorers
+  int n_single = 0;
+  for (const ScanParams& p : ps) n_single += (!p.xp && p.stat != 2);
+  std::unique_ptr<CurveCache> shared(n_single > 1 ? new CurveCache(M)
+                                                  : nullptr);
+  // and the curves of the XP scorers
+  int n_xp = 0;
+  for (const ScanParams& p : ps) n_xp += p.xp;
+  std::unique_ptr<XpCurveCache> shared_xp(n_xp > 1 ? new XpCurveCache(M)
+                                                   : nullptr);
+  for (size_t k = 0; k < ps.size(); k++) {
+    const ScanParams& p = ps[k];
+    if (p.xp) {
+      scorers.emplace_back(new XpScorer(task, p, outs[k], *geos[k], forward,
+                                        shared_xp.get()));
+    } else if (p.stat == 2) {
+      scorers.emplace_back(
+        new Ihh12Scorer(task, p, outs[k], *geos[k], forward));
+    } else {
+      scorers.emplace_back(new SingleScorer(task, p, outs[k], *geos[k],
+                                           forward, shared.get()));
+    }
+  }
+  const int n_sc = static_cast<int>(scorers.size());
+  // the order in which the scorers are called at a core: the results do
+  // not depend on it, but the single-population scorers that share the
+  // curves (CurveCache) do less work if those that need the longest curves
+  // come first: the lowest cutoff first (nSL, whose cutoff is 0, before
+  // iHS), so that the curves they build often hold the events that the
+  // others need
+  std::vector<int> order(n_sc);
+  for (int k = 0; k < n_sc; k++) order[k] = k;
+  // (the same for the XP scorers, which share XpCurveCache)
+  auto kind = [&](int i) { return ps[i].xp ? 1 : (ps[i].stat == 2 ? 2 : 0); };
+  std::stable_sort(order.begin(), order.end(), [&](int i, int j) {
+    if (kind(i) != kind(j)) return kind(i) < kind(j);
+    return kind(i) < 2 && ps[i].cutoff < ps[j].cutoff;
+  });
+  const RowAccess ra(task.rows);
+  std::vector<unsigned char> x(M);
+  int al_cnt[3];
+  for (int r = r_begin; r < r_end; r++) {
+    int s = forward ? r : n - 1 - r;
+    const unsigned char* col = base + nrow_fbm * task.cols[s];
+    if (!dec.decode(col, ra, x, al_cnt)) {
+      *err = 1;
+      return;
+    }
+    pb.update(r, x, al_cnt);
+    if (!task.is_core[s]) continue;
+    for (int k : order) scorers[k]->score(r, s, pb);
   }
 }
 
@@ -2010,54 +2184,48 @@ int values_per_direction(const ScanParams& p) {
   return p.xp ? 2 : (p.stat == 2 ? 1 : (p.phased ? 2 : 4));
 }
 
-int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
-                   const ScanParams& p, std::string* message,
-                   int* task_index) {
+namespace {
+
+// The checks of the parameters of one statistic: nullptr if they pass, else
+// the message
+const char* check_params(const ScanParams& p) {
   // iHH12 is only defined for phased data (its sweep decodes two
   // haplotypes per individual into a two-allele PBWT), and only for a
   // single population
   if (p.stat < 0 || p.stat > 2) {
-    if (task_index) *task_index = -1;
-    if (message) {
-      *message = "stat should be 0 (iHS, XP-EHH), 1 (nSL, XP-nSL) or 2 (iHH12)";
-    }
-    return VAL_PARAMS;
+    return "stat should be 0 (iHS, XP-EHH), 1 (nSL, XP-nSL) or 2 (iHH12)";
   }
   if (p.stat == 2 && (!p.phased || p.xp)) {
-    if (task_index) *task_index = -1;
-    if (message) {
-      *message = "iHH12 (stat = 2) is only defined for phased data and a "
-        "single population";
-    }
-    return VAL_PARAMS;
+    return "iHH12 (stat = 2) is only defined for phased data and a "
+      "single population";
   }
   // the numeric parameters (maf only where it is used: unphased iHS and
   // nSL); infinite values are allowed where they have a meaning
-  const char* bad = nullptr;
   if (!(p.cutoff >= 0 && p.cutoff <= 1)) {
-    bad = "cutoff should be a number between 0 and 1";
+    return "cutoff should be a number between 0 and 1";
   } else if (std::isnan(p.max_extend)) {
-    bad = "max_extend should be a number (not NaN)";
+    return "max_extend should be a number (not NaN)";
   } else if (!(p.gap_scale > 0)) {
-    bad = "gap_scale should be a number > 0";
+    return "gap_scale should be a number > 0";
   } else if (std::isnan(p.max_gap)) {
-    bad = "max_gap should be a number (not NaN)";
+    return "max_gap should be a number (not NaN)";
   } else if (!p.phased && !p.xp && !(p.maf >= 0 && p.maf <= 0.5)) {
-    bad = "maf should be a number between 0 and 0.5 (for unphased data)";
+    return "maf should be a number between 0 and 0.5 (for unphased data)";
   }
-  if (bad) {
-    if (task_index) *task_index = -1;
-    if (message) *message = bad;
-    return VAL_PARAMS;
-  }
-  // the sweeps index the haplotypes and the output values with int: at most
-  // 2 * rows + 2 haplotype slots, and 2 * values_per_direction(p) values
-  // per locus
+  return nullptr;
+}
+
+// The checks of task i (0-based) against the matrix. xp: the statistics are
+// cross-population; use_gpos: some statistic uses gpos; max_loci: the most
+// loci a task can have; no_output: the task has loci and some output is
+// not allocated (or, multi_output, is missing)
+int check_task(const GenotypeMatrix& g, const TaskView& t, size_t i, bool xp,
+               bool use_gpos, size_t max_loci, bool no_output,
+               bool multi_output, std::string* message) {
+  // the sweeps index the haplotypes with int: at most 2 * rows + 2
+  // haplotype slots
   const size_t max_rows =
     static_cast<size_t>(std::numeric_limits<int>::max() / 2 - 1);
-  const size_t max_loci =
-    static_cast<size_t>(std::numeric_limits<int>::max()) /
-    static_cast<size_t>(2 * values_per_direction(p));
   // positions must be finite and must not decrease
   auto sorted = [](const std::vector<double>& v) {
     for (size_t j = 0; j < v.size(); j++) {
@@ -2065,90 +2233,199 @@ int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
     }
     return true;
   };
-  for (size_t i = 0; i < tasks.size(); i++) {
-    const ScanTask& t = tasks[i];
-    if (task_index) *task_index = static_cast<int>(i);
-    size_t n = t.cols.size();
-    if (t.pos.size() != n || t.gpos.size() != n || t.is_core.size() != n) {
+  size_t n = t.cols.size();
+  if (t.pos.size() != n || t.gpos.size() != n || t.is_core.size() != n) {
+    if (message) {
+      *message = "inconsistent lengths in task " + std::to_string(i + 1);
+    }
+    return VAL_LENGTHS;
+  }
+  if (t.rows.size() > max_rows) {
+    if (message) {
+      *message = "too many rows in task " + std::to_string(i + 1);
+    }
+    return VAL_LENGTHS;
+  }
+  for (size_t j = 0; j < t.rows.size(); j++) {
+    if (t.rows[j] >= g.nrow) {
+      if (message) *message = "row index out of bounds";
+      return VAL_ROW_RANGE;
+    }
+  }
+  if (xp) {
+    if (t.pop.size() != t.rows.size()) {
       if (message) {
-        *message = "inconsistent lengths in task " + std::to_string(i + 1);
+        *message = "pop should have one value per row in task " +
+          std::to_string(i + 1);
       }
-      return VAL_LENGTHS;
+      return VAL_POP;
     }
-    if (t.rows.size() > max_rows) {
-      if (message) {
-        *message = "too many rows in task " + std::to_string(i + 1);
-      }
-      return VAL_LENGTHS;
-    }
-    for (size_t j = 0; j < t.rows.size(); j++) {
-      if (t.rows[j] >= g.nrow) {
-        if (message) *message = "row index out of bounds";
-        return VAL_ROW_RANGE;
-      }
-    }
-    if (p.xp) {
-      if (t.pop.size() != t.rows.size()) {
+    for (size_t j = 0; j < t.pop.size(); j++) {
+      if (t.pop[j] != 0 && t.pop[j] != 1) {
         if (message) {
-          *message = "pop should have one value per row in task " +
-            std::to_string(i + 1);
+          *message = "pop should be 0 or 1 in task " + std::to_string(i + 1);
         }
         return VAL_POP;
       }
-      for (size_t j = 0; j < t.pop.size(); j++) {
-        if (t.pop[j] != 0 && t.pop[j] != 1) {
-          if (message) {
-            *message = "pop should be 0 or 1 in task " + std::to_string(i + 1);
-          }
-          return VAL_POP;
-        }
+    }
+  }
+  for (size_t j = 0; j < n; j++) {
+    if (t.cols[j] >= g.ncol) {
+      if (message) *message = "column index out of bounds";
+      return VAL_COL_RANGE;
+    }
+  }
+  if (multi_output) {
+    if (message) {
+      *message = "task " + std::to_string(i + 1) +
+        " should have one output per statistic";
+    }
+    return VAL_OUTPUT;
+  }
+  if (n > 0 && no_output) {
+    if (message) {
+      *message = "the outputs of task " + std::to_string(i + 1) +
+        " have not been allocated";
+    }
+    return VAL_OUTPUT;
+  }
+  if (n > max_loci) {
+    if (message) {
+      *message = "too many loci in task " + std::to_string(i + 1);
+    }
+    return VAL_LENGTHS;
+  }
+  // (genetic positions are not used by nSL and XP-nSL)
+  const char* bad_pos = !sorted(t.pos) ? "pos" :
+    (use_gpos && !sorted(t.gpos)) ? "gpos" : nullptr;
+  if (bad_pos) {
+    if (message) {
+      *message = std::string(bad_pos) + " should be finite and "
+        "non-decreasing in task " + std::to_string(i + 1);
+    }
+    return VAL_POSITIONS;
+  }
+  return VAL_OK;
+}
+
+// the output values are indexed with int: 2 * values_per_direction(p)
+// values per locus
+size_t max_loci_of(const std::vector<ScanParams>& ps) {
+  int v = 1;
+  for (const ScanParams& p : ps) v = std::max(v, values_per_direction(p));
+  return static_cast<size_t>(std::numeric_limits<int>::max()) /
+    static_cast<size_t>(2 * v);
+}
+
+int validate_params(const std::vector<ScanParams>& ps, std::string* message,
+                    int* task_index) {
+  const char* bad = nullptr;
+  if (ps.empty()) {
+    bad = "a scan needs at least one statistic";
+  } else {
+    for (const ScanParams& p : ps) {
+      bad = check_params(p);
+      if (bad) break;
+      if (p.phased != ps[0].phased || p.xp != ps[0].xp) {
+        bad = "the statistics of a scan should all be phased or all "
+          "unphased, and all cross-population or all single-population";
+        break;
       }
     }
-    for (size_t j = 0; j < n; j++) {
-      if (t.cols[j] >= g.ncol) {
-        if (message) *message = "column index out of bounds";
-        return VAL_COL_RANGE;
-      }
-    }
-    if (n > 0 && (t.out == nullptr || t.status == nullptr)) {
-      if (message) {
-        *message = "the outputs of task " + std::to_string(i + 1) +
-          " have not been allocated";
-      }
-      return VAL_OUTPUT;
-    }
-    if (n > max_loci) {
-      if (message) {
-        *message = "too many loci in task " + std::to_string(i + 1);
-      }
-      return VAL_LENGTHS;
-    }
-    // (genetic positions are not used by nSL and XP-nSL)
-    const char* bad_pos = !sorted(t.pos) ? "pos" :
-      (p.stat != 1 && !sorted(t.gpos)) ? "gpos" : nullptr;
-    if (bad_pos) {
-      if (message) {
-        *message = std::string(bad_pos) + " should be finite and "
-          "non-decreasing in task " + std::to_string(i + 1);
-      }
-      return VAL_POSITIONS;
-    }
+  }
+  if (bad) {
+    if (task_index) *task_index = -1;
+    if (message) *message = bad;
+    return VAL_PARAMS;
+  }
+  return VAL_OK;
+}
+
+} // namespace
+
+int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
+                   const ScanParams& p, std::string* message,
+                   int* task_index) {
+  const std::vector<ScanParams> ps(1, p);
+  int v = validate_params(ps, message, task_index);
+  if (v != VAL_OK) return v;
+  const size_t max_loci = max_loci_of(ps);
+  for (size_t i = 0; i < tasks.size(); i++) {
+    const ScanTask& t = tasks[i];
+    if (task_index) *task_index = static_cast<int>(i);
+    v = check_task(g, TaskView(t), i, p.xp, p.stat != 1, max_loci,
+                   t.out == nullptr || t.status == nullptr, false, message);
+    if (v != VAL_OK) return v;
   }
   if (task_index) *task_index = -1;
   if (message) message->clear();
   return VAL_OK;
 }
 
-int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
-             const ScanParams& p, const ByteCode& code, int n_cores) {
-  std::string msg;
-  if (validate_tasks(g, tasks, p, &msg, nullptr) != VAL_OK) {
-    throw std::invalid_argument(msg);
+int validate_tasks(const GenotypeMatrix& g,
+                   const std::vector<MultiScanTask>& tasks,
+                   const std::vector<ScanParams>& ps, std::string* message,
+                   int* task_index) {
+  int v = validate_params(ps, message, task_index);
+  if (v != VAL_OK) return v;
+  const size_t max_loci = max_loci_of(ps);
+  bool use_gpos = false;
+  for (const ScanParams& p : ps) use_gpos = use_gpos || p.stat != 1;
+  for (size_t i = 0; i < tasks.size(); i++) {
+    const MultiScanTask& t = tasks[i];
+    if (task_index) *task_index = static_cast<int>(i);
+    bool no_output = false;
+    for (const ScanOutput& o : t.outputs) {
+      no_output = no_output || o.out == nullptr || o.status == nullptr;
+    }
+    v = check_task(g, TaskView(t), i, ps[0].xp, use_gpos, max_loci,
+                   no_output, t.outputs.size() != ps.size(), message);
+    if (v != VAL_OK) return v;
   }
+  if (task_index) *task_index = -1;
+  if (message) message->clear();
+  return VAL_OK;
+}
+
+namespace {
+
+// The geometries of one sweep, one per statistic (statistics with the same
+// distances and gaps share one)
+struct SweepGeos {
+  std::vector<std::unique_ptr<const SweepGeometry>> own;
+  std::vector<const SweepGeometry*> of; // the geometry of each statistic
+
+  SweepGeos(const TaskView& t, const std::vector<ScanParams>& ps,
+            bool forward) {
+    for (size_t k = 0; k < ps.size(); k++) {
+      const SweepGeometry* gk = nullptr;
+      for (size_t j = 0; j < k && !gk; j++) {
+        if ((ps[j].stat == 1) == (ps[k].stat == 1) &&
+            ps[j].gap_scale == ps[k].gap_scale &&
+            ps[j].max_gap == ps[k].max_gap) {
+          gk = of[j];
+        }
+      }
+      if (!gk) {
+        own.emplace_back(new SweepGeometry(t, ps[k], forward));
+        gk = own.back().get();
+      }
+      of.push_back(gk);
+    }
+  }
+};
+
+// Run the sweeps of all the tasks (validated), for all the statistics ps;
+// errors[i] is set to 1 for each task where a missing genotype was found
+void run_tasks(const GenotypeMatrix& g, const std::vector<TaskView>& tasks,
+               const std::vector<std::vector<ScanOutput>>& outs,
+               const std::vector<ScanParams>& ps, const ByteCode& code,
+               int n_cores, std::vector<int>& errors) {
   int n_tasks = static_cast<int>(tasks.size());
-  for (int i = 0; i < n_tasks; i++) tasks[i].error = 0;
-  if (n_tasks == 0) return 0;
+  errors.assign(n_tasks, 0);
+  if (n_tasks == 0) return;
   if (n_cores < 1) n_cores = 1;
+  const ScanParams& p = ps[0]; // phased, min_chunk and pack_min
 
   const Decoder dec(p.phased, code);
   const unsigned char* base = g.base;
@@ -2173,14 +2450,16 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
   // tasks (EHH_OMP_TASKS, above), the sweeps are not split, and run in a
   // parallel loop (with OpenMP 2.0) or one after the other (without OpenMP).
   int n_sweeps = 2 * n_tasks;
-  int K = (p.stat == 2 || p.phased) ? 2 : 3;
+  int K = p.phased ? 2 : 3; // (iHH12 is phased)
   int n_chunks_max = 1;
 #ifdef EHH_OMP_TASKS
   if (n_cores > 1 && n_sweeps < 2 * n_cores) {
     n_chunks_max = (4 * n_cores + n_sweeps - 1) / n_sweeps;
   }
 #endif
-  ScanTask* tasks_p = tasks.data();
+  const TaskView* tasks_p = tasks.data();
+  const std::vector<ScanOutput>* outs_p = outs.data();
+  const std::vector<ScanParams>* ps_p = &ps;
   std::atomic<int>* err_p = err.data();
   std::exception_ptr* exc_p = &first_exc;
 #ifdef EHH_OMP_TASKS
@@ -2198,7 +2477,8 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
 #endif
       {
         try {
-          ScanTask* tp = tasks_p + job / 2;
+          const TaskView* tp = tasks_p + job / 2;
+          const std::vector<ScanOutput>* op = outs_p + job / 2;
           std::atomic<int>* ep = err_p + job / 2;
           bool forward = (job % 2) == 0;
           int n = static_cast<int>(tp->cols.size());
@@ -2206,17 +2486,24 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
           int M = p.phased ? 2 * n_ind : n_ind;
           int n_chunks = std::max(1, std::min(n_chunks_max, n / min_chunk));
           // the positions and distances of the sweep, shared by its chunks
-          auto geo = std::make_shared<const SweepGeometry>(*tp, p, forward);
+          auto geo = std::make_shared<const SweepGeos>(*tp, ps, forward);
           // For any core q >= r_begin, no match extending before
           // r_warm = r_begin - first_max_extend(r_begin) is ever used (since
           // dist is non-decreasing, q - first_max_extend(q) >= r_warm for all
           // q >= r_begin). Starting a chunk's PBWT at r_warm with d = r_warm
           // produces bit-identical results while letting all chunks start in
           // parallel with no serial pre-pass.
+          // (with several statistics, the earliest r_warm of all)
           auto warm_start = [&](int r_begin) -> int {
             if (r_begin <= 0) return 0;
-            int T_m = geo->first_max_extend(r_begin, p.max_extend, p.stat);
-            return (T_m == T_INF || T_m >= r_begin) ? 0 : (r_begin - T_m);
+            int r_warm = r_begin;
+            for (size_t k = 0; k < ps.size(); k++) {
+              int T_m = geo->of[k]->first_max_extend(r_begin, ps[k].max_extend,
+                                                     ps[k].stat);
+              if (T_m == T_INF || T_m >= r_begin) return 0;
+              r_warm = std::min(r_warm, r_begin - T_m);
+            }
+            return r_warm;
           };
           auto sum_warm = [&](int nc) -> long long {
             long long w = 0;
@@ -2294,8 +2581,8 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
                 }
               }
               if (!e) {
-                run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
-                          *geo, pb_chunk, &e);
+                run_sweep(*tp, *op, *ps_p, dec, base, nrow_fbm, forward, r_begin,
+                          r_end, geo->of, pb_chunk, &e);
               }
               if (e) ep->store(1, std::memory_order_relaxed);
             };
@@ -2304,7 +2591,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
               int r_end = bounds[c + 1];
               int r_warm = warm_start(r_begin);
 #ifdef EHH_OMP_TASKS
-#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, r_warm, M, K, n, geo)
+#pragma omp task firstprivate(tp, op, ep, forward, r_begin, r_end, r_warm, M, K, n, geo)
 #endif
               {
                 try {
@@ -2326,8 +2613,8 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
                     }
                   }
                   if (!e) {
-                    run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin,
-                              r_end, *geo, pb_chunk, &e);
+                    run_sweep(*tp, *op, *ps_p, dec, base, nrow_fbm, forward,
+                              r_begin, r_end, geo->of, pb_chunk, &e);
                   }
                   if (e) ep->store(1, std::memory_order_relaxed);
                 } catch (...) {
@@ -2354,8 +2641,8 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
                                            n_chunks);
               if (c == n_chunks - 1) {
                 int e = 0;
-                run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin, r_end,
-                          *geo, pb, &e);
+                run_sweep(*tp, *op, *ps_p, dec, base, nrow_fbm, forward, r_begin,
+                          r_end, geo->of, pb, &e);
                 if (e) ep->store(1, std::memory_order_relaxed);
                 break;
               }
@@ -2367,7 +2654,7 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
               // a shared_ptr cannot throw
               auto st = std::make_shared<PbwtState>(PbwtState{pb.a, pb.d});
 #ifdef EHH_OMP_TASKS
-#pragma omp task firstprivate(tp, ep, forward, r_begin, r_end, M, st, geo)
+#pragma omp task firstprivate(tp, op, ep, forward, r_begin, r_end, M, st, geo)
 #endif
               {
                 // (pb must not be named in here: as a variable private to the
@@ -2377,8 +2664,8 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
                   pb_chunk.pack_min = p.pack_min;
                   st.reset();
                   int e = 0;
-                  run_sweep(*tp, p, dec, base, nrow_fbm, forward, r_begin,
-                            r_end, *geo, pb_chunk, &e);
+                  run_sweep(*tp, *op, *ps_p, dec, base, nrow_fbm, forward,
+                            r_begin, r_end, geo->of, pb_chunk, &e);
                   if (e) ep->store(1, std::memory_order_relaxed);
                 } catch (...) {
 #ifdef _OPENMP
@@ -2412,12 +2699,67 @@ int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
 
   if (first_exc) std::rethrow_exception(first_exc);
 
-  int first_error = 0;
   for (int i = 0; i < n_tasks; i++) {
-    tasks[i].error = err[i].load(std::memory_order_relaxed) ? 1 : 0;
-    if (tasks[i].error && first_error == 0) first_error = i + 1;
+    errors[i] = err[i].load(std::memory_order_relaxed) ? 1 : 0;
+  }
+}
+
+} // namespace
+
+int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
+             const ScanParams& p, const ByteCode& code, int n_cores) {
+  std::string msg;
+  if (validate_tasks(g, tasks, p, &msg, nullptr) != VAL_OK) {
+    throw std::invalid_argument(msg);
+  }
+  for (ScanTask& t : tasks) t.error = 0;
+  std::vector<TaskView> views;
+  std::vector<std::vector<ScanOutput>> outs;
+  views.reserve(tasks.size());
+  outs.reserve(tasks.size());
+  for (const ScanTask& t : tasks) {
+    views.emplace_back(t);
+    ScanOutput o;
+    o.out = t.out;
+    o.status = t.status;
+    outs.emplace_back(1, o);
+  }
+  std::vector<int> errors;
+  run_tasks(g, views, outs, std::vector<ScanParams>(1, p), code, n_cores,
+            errors);
+  int first_error = 0;
+  for (size_t i = 0; i < tasks.size(); i++) {
+    tasks[i].error = errors[i];
+    if (errors[i] && first_error == 0) first_error = static_cast<int>(i) + 1;
   }
   return first_error;
 }
+
+int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
+             const std::vector<ScanParams>& ps, const ByteCode& code,
+             int n_cores) {
+  std::string msg;
+  if (validate_tasks(g, tasks, ps, &msg, nullptr) != VAL_OK) {
+    throw std::invalid_argument(msg);
+  }
+  for (MultiScanTask& t : tasks) t.error = 0;
+  std::vector<TaskView> views;
+  std::vector<std::vector<ScanOutput>> outs;
+  views.reserve(tasks.size());
+  outs.reserve(tasks.size());
+  for (const MultiScanTask& t : tasks) {
+    views.emplace_back(t);
+    outs.push_back(t.outputs);
+  }
+  std::vector<int> errors;
+  run_tasks(g, views, outs, ps, code, n_cores, errors);
+  int first_error = 0;
+  for (size_t i = 0; i < tasks.size(); i++) {
+    tasks[i].error = errors[i];
+    if (errors[i] && first_error == 0) first_error = static_cast<int>(i) + 1;
+  }
+  return first_error;
+}
+
 
 } // namespace ehh

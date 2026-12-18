@@ -2,6 +2,29 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-18 (laptopX1gen14): release 0.1.2 of tidygensel and gensel
+
+- **Andrea:** bring in all the PRs, then release 0.1.2 from `dev` into `main`, tidygensel first, then gensel with the right pins.
+- **Merged into `dev` first:** tidygensel #46 (shared EHH curves, 0.1.1.9010); gensel#13 (parameter sets in one run: `ihs,ihs:maf=0.01`, `--multi-param` in selscan's format; 0.1.1.9004; submodule at 79a9d48). No PR left open in either repository.
+- **Release:** tidygensel `release/0.1.2` (from `dev`, `main` merged in with no changes) into `main`; gensel `main` 0.1.2 with its submodule at that release; both `dev` to 0.1.2.9000.
+
+## 2026-12-18 (laptopX1gen14): joint curves (`feat/joint-curves`)
+
+- **Andrea:** after #45 and gensel#11 merged, explore joint curves; then open the PR.
+- **tidygensel `feat/joint-curves`** (from dev bac66b6): f8fc01b iHS and nSL share the curves of a core; 7426dce XP-EHH and XP-nSL too; a test that fails if a scorer reuses a too-short curve. Version 0.1.1.9010.
+- **Checks:** 88 combined variants and `save_outputs.R` identical to `dev`; suite passed; gensel ctest 17/17 against the branch.
+- **Speed (laptop, 8000 haplotypes):** iHS+nSL 2.46 to 1.63 s (iHS alone 1.55), XP pair 5.79 to 4.49 s (XP-EHH alone 4.40); single statistics unchanged; gensel all four 2.77 to 2.10 s.
+- **Andrea:** gensel should also take several parameter sets in one run, both on the command line and as selscan's `--multi-param` file (next gensel PR).
+- Topic document: `joint_curves.md`.
+
+## 2026-12-18 (laptopX1gen14): several statistics in one sweep (`feat/multi-stat`)
+
+- **Andrea:** a syntax and implementation computing several statistics in one PBWT sweep, in tidygensel and gensel; decisions on the API (named list, `stat_*()` specs, sweep only, passes by maf/map) in `multi_stat.md`.
+- **tidygensel `feat/multi-stat`** (from dev 88bc005): 985a644 kernel scorers, one sweep loop; d87b7c9 `loci_ehh_stats()`; version 0.1.1.9009. Outputs identical to `dev`; suite 2138 passed.
+- **gensel `feat/multi-stat`** (from dev 05c0f53): 6ec7433 `gensel ihs,nsl,ihh12`, `--max-extend-nsl`; ed50320 mixed runs (`ihs,nsl,xpehh,xpnsl`); ctest 17/17 with byte-identity tests.
+- **Speed (laptop; Andrea: a few checks, no large benchmark):** R iHS+nSL+iHH12 22-26% faster than separate calls, XP pair 31%; gensel 34-57%; single statistics unchanged in both.
+- **selscan 3.1** shares only the loading across statistics (read from source).
+
 ## 2026-12-16 (laptopX1gen14): gensel#8 and gensel#9 merged; README leads with total times
 
 - **Andrea:** merge both into gensel's `dev`; the README's section Speed should lead with total times, as the paper and the article.

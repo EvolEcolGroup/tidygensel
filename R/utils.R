@@ -225,43 +225,56 @@
   list(cols = loci$big_index, pos = loci$position, gpos = gpos)
 }
 
-# Bind the output tibbles of the groups of a scan into one tibble with a
-# `group` column, as .bind_groups() does, for outputs with one row per locus
-# in every group: `group_output(k)` returns the tibble of group k, whose
-# first columns are `name`, `chromosome` and `position` of `loci` (and frees
-# what is only needed to compute it, i.e. the results of its tasks). With
-# many groups, keeping the tibbles of all the groups and then binding them
-# about doubled the peak memory. Instead, only the other columns of each
-# group are kept; they are then bound one column at a time, freeing the
-# columns of the groups as they are bound, and the columns shared by all
-# the groups are repeated at the end.
-.collect_groups <- function(group_output, groups, grouped, loci) {
+# The output tibble of a scan with one row per locus in every group, with a
+# `group` column when the gen_tibble is grouped (as .bind_groups() gives):
+# the rows of the groups one after the other, each as .scan_output() gives
+# for one group. `res` and `task_loci` are the results and the loci of
+# every task, `task_group` the group of each task, and `freqs` the
+# frequencies of each group. The long columns are allocated once and filled
+# by the groups in parallel (ehh_results_groups_cpp()), and the columns
+# shared by all the groups are repeated. Building a tibble per group and
+# binding them copied every column twice in serial R code: with the 26
+# populations of a human chromosome 19 this took a third of the time of a
+# scan on 4 threads, and doubled its peak memory.
+.collect_groups <- function(loci, res, task_loci, task_group, freqs, groups,
+                            grouped, stat, phased, n_bins = 1,
+                            detailed = FALSE, n_cores = 1) {
   if (!grouped) {
-    return(group_output(1L))
+    return(.scan_output(loci, res, task_loci,
+      stat = stat, phased = phased, freqs = freqs[1], n_bins = n_bins,
+      detailed = detailed
+    ))
   }
   n_loci <- nrow(loci)
   n_groups <- length(groups)
-  shared <- c("name", "chromosome", "position")
-  pieces <- vector("list", n_groups)
-  for (k in seq_len(n_groups)) {
-    out <- group_output(k)
-    pieces[[k]] <- as.list(out)[setdiff(names(out), shared)]
-    rm(out)
-  }
-  cols <- list()
-  for (j in names(pieces[[1]])) {
-    cols[[j]] <- vctrs::list_unchop(lapply(pieces, `[[`, j))
-    for (k in seq_len(n_groups)) pieces[[k]][j] <- list(NULL)
-  }
-  rm(pieces)
+  # (min_n = 20: the default of standardise_by_freq())
+  cols <- ehh_results_groups_cpp(res, task_loci, as.integer(task_group),
+    n_loci, stat, phased, freqs,
+    n_bins = n_bins, min_n = 20, detailed = detailed, n_cores = n_cores
+  )
   tibble::new_tibble(
     c(
       list(group = rep(groups, each = n_loci)),
-      lapply(loci[shared], vctrs::vec_rep, times = n_groups),
+      lapply(loci[c("name", "chromosome", "position")], .rep_times,
+        times = n_groups, n_cores = n_cores
+      ),
       cols
     ),
     nrow = n_loci * n_groups
   )
+}
+
+# x repeated `times` times (as vctrs::vec_rep()), in C++ for the usual types
+# of the columns of a loci table
+.rep_times <- function(x, times, n_cores = 1) {
+  plain <- is.null(attributes(x)) &&
+    (is.integer(x) || is.double(x) || is.character(x))
+  if (plain || (is.factor(x) && !is.ordered(x) &&
+    identical(names(attributes(x)), c("levels", "class")))) {
+    ehh_rep_times_cpp(x, times, n_cores)
+  } else {
+    vctrs::vec_rep(x, times = times)
+  }
 }
 
 # minimum number of loci in each chunk when the sweeps of a chromosome are

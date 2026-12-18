@@ -220,7 +220,9 @@ List ehh_kernel_params_cpp(List params) {
 //'   instead of cols, pos and gpos
 //' @param lut_phased integer matrix 256 x 2 of haplotype alleles per byte
 //' @param lut_unphased integer vector of 256 dosages per byte
-//' @param params a list of parameters: stat, phased, cutoff, max_extend,
+//' @param params a list of parameters (or a list of such lists, one per
+//'   statistic of a scan of several statistics, see below): stat, phased,
+//'   cutoff, max_extend,
 //'   gap_scale, max_gap, trunc_ok, alt, maf and min_chunk (optional). With
 //'   stat the name of a statistic (ehh::statistic_name(), as the scans
 //'   do), the kernel's parameters are those of ehh::scan_params(), which
@@ -241,7 +243,11 @@ List ehh_kernel_params_cpp(List params) {
 //'   not count when it decides to collect garbage
 //' @returns a list (one element per task) of lists with elements values
 //'   (matrix) and status (matrix, downstream and upstream), or, with
-//'   external = TRUE, of external pointers to the same (EhhTaskOutput)
+//'   external = TRUE, of external pointers to the same (EhhTaskOutput).
+//'   With a list of parameter lists, the statistics share the decoding and
+//'   the PBWT of each sweep (ehh::run_scan() with several ScanParams; they
+//'   must agree on phased and xp), and the value is a list with one such
+//'   list per statistic
 //' @keywords internal
 //' @noRd
 // [[Rcpp::export]]
@@ -254,7 +260,19 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
   gm.nrow = xpBM->nrow();
   gm.ncol = xpBM->ncol();
 
-  const ehh::ScanParams p = kernel_params(params);
+  // one statistic (a list with stat), or several (a list of such lists)
+  const bool single = params.containsElementNamed("stat");
+  std::vector<ehh::ScanParams> ps;
+  if (single) {
+    ps.push_back(kernel_params(params));
+  } else {
+    if (params.size() == 0) stop("no statistic to scan");
+    for (R_xlen_t k = 0; k < params.size(); k++) {
+      ps.push_back(kernel_params(params[k]));
+    }
+  }
+  const int n_stat = static_cast<int>(ps.size());
+  const ehh::ScanParams& p = ps[0]; // (xp: the same for all, checked below)
 
   // decoding of each byte: NA (and anything out of range) means missing
   ehh::ByteCode code;
@@ -268,9 +286,10 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
   }
 
   int n_tasks = tasks.size();
-  int n_val = ehh::values_per_direction(p);
-  std::vector<ehh::ScanTask> tk(n_tasks);
-  List res(n_tasks);
+  std::vector<ehh::MultiScanTask> tk(n_tasks);
+  // the outputs of each statistic, one per task
+  std::vector<List> res_k;
+  for (int k = 0; k < n_stat; k++) res_k.push_back(List(n_tasks));
   // the columns and positions of all the loci (with `loci`)
   const bool by_index = !Rf_isNull(loci);
   NumVec loci_cols, loci_pos, loci_gpos;
@@ -287,7 +306,7 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     List ti = tasks[i];
     IntegerVector rows = ti["rows"];
     LogicalVector is_core = ti["is_core"];
-    ehh::ScanTask& t = tk[i];
+    ehh::MultiScanTask& t = tk[i];
     t.rows.resize(rows.size());
     for (int j = 0; j < rows.size(); j++) {
       // NA and negative indices (the upper bound is checked by the kernel)
@@ -334,39 +353,46 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
       t.gpos.assign(gpos.begin(), gpos.end());
     }
     t.is_core.assign(is_core.begin(), is_core.end());
-    if (external) {
-      // (owned by the external pointer from the start, so that nothing
-      // leaks if a later step fails)
-      XPtr<EhhTaskOutput> o(new EhhTaskOutput, true);
-      res[i] = o;
-      o->n = static_cast<size_t>(n);
-      o->ncol = 2 * n_val;
-      o->values.assign(static_cast<size_t>(n) * 2 * n_val, NA_REAL);
-      o->status.assign(static_cast<size_t>(n) * 2, 0);
-      t.out = o->values.data();
-      t.status = o->status.data();
-    } else {
-      NumericMatrix vals(n, 2 * n_val);
-      std::fill(vals.begin(), vals.end(), NA_REAL);
-      IntegerMatrix status(n, 2);
-      t.out = vals.begin();
-      t.status = status.begin();
-      res[i] = List::create(_["values"] = vals, _["status"] = status);
+    t.outputs.resize(n_stat);
+    for (int k = 0; k < n_stat; k++) {
+      const int n_val = ehh::values_per_direction(ps[k]);
+      if (external) {
+        // (owned by the external pointer from the start, so that nothing
+        // leaks if a later step fails)
+        XPtr<EhhTaskOutput> o(new EhhTaskOutput, true);
+        res_k[k][i] = o;
+        o->n = static_cast<size_t>(n);
+        o->ncol = 2 * n_val;
+        o->values.assign(static_cast<size_t>(n) * 2 * n_val, NA_REAL);
+        o->status.assign(static_cast<size_t>(n) * 2, 0);
+        t.outputs[k].out = o->values.data();
+        t.outputs[k].status = o->status.data();
+      } else {
+        NumericMatrix vals(n, 2 * n_val);
+        std::fill(vals.begin(), vals.end(), NA_REAL);
+        IntegerMatrix status(n, 2);
+        t.outputs[k].out = vals.begin();
+        t.outputs[k].status = status.begin();
+        res_k[k][i] = List::create(_["values"] = vals, _["status"] = status);
+      }
     }
   }
 
   // cheap checks of the tasks (lengths, indices, populations), reported as
   // R errors before any work is started
   std::string msg;
-  if (ehh::validate_tasks(gm, tk, p, &msg, nullptr) != ehh::VAL_OK) {
+  if (ehh::validate_tasks(gm, tk, ps, &msg, nullptr) != ehh::VAL_OK) {
     stop("%s", msg.c_str());
   }
 
-  int bad = ehh::run_scan(gm, tk, p, code, n_cores);
+  int bad = ehh::run_scan(gm, tk, ps, code, n_cores);
   if (bad > 0) {
     stop("missing genotypes found in task %d; EHH-based statistics "
          "require complete data", bad);
   }
+  if (single) return res_k[0];
+  List res(n_stat);
+  for (int k = 0; k < n_stat; k++) res[k] = res_k[k];
   return res;
 }
 
@@ -698,25 +724,28 @@ SEXP count_sexp(R_xlen_t k) {
 //'   each locus
 //' @param stat the name of the statistic (ehh::statistic_name())
 //' @param maf,keep_low_freq the parameters of the scan (single population
-//'   statistics only)
+//'   statistics only): vectors of the same length, one value per set of
+//'   roles (a scan of several statistics with different maf, see
+//'   .scan_multi()), all computed from the same counts
 //' @param n_cores number of threads (for the counts)
 //' @returns for single population statistics, a list with one element per
 //'   group; for XP statistics, a list of one element (the two populations
 //'   pooled). Each element is a list of freq (a list of the frequency of
 //'   the alternate allele, n_alt / n_valid, in each population: one, or two
-//'   for XP statistics), tasks (one per chromosome with retained loci, each
-//'   a list of loci_index, the 1-based indices of its retained loci, and
-//'   is_core, whether each is a core), first (the 1-based index of the
-//'   first retained locus of each task), n_missing_retained (the number of
-//'   retained loci with missing genotypes in any of its populations) and
-//'   n_missing (the number of loci with missing genotypes in its
-//'   populations pooled); the counts are integers if they fit
+//'   for XP statistics), n_missing (the number of loci with missing
+//'   genotypes in its populations pooled) and roles, a list with one element
+//'   per value of maf, each a list of tasks (one per chromosome with
+//'   retained loci, each a list of loci_index, the 1-based indices of its
+//'   retained loci, and is_core, whether each is a core), first (the
+//'   1-based index of the first retained locus of each task) and
+//'   n_missing_retained (the number of retained loci with missing genotypes
+//'   in any of its populations); the counts are integers if they fit
 //' @keywords internal
 //' @noRd
 // [[Rcpp::export]]
 List ehh_scan_loci_cpp(Environment BM, List rows_list, IntegerVector cols,
-                       SEXP chrom, std::string stat, double maf,
-                       bool keep_low_freq, int n_cores) {
+                       SEXP chrom, std::string stat, NumericVector maf,
+                       LogicalVector keep_low_freq, int n_cores) {
   ehh::Statistic s;
   if (!ehh::statistic_from_name(stat, &s)) {
     stop("unknown statistic \"%s\"", stat.c_str());
@@ -727,7 +756,11 @@ List ehh_scan_loci_cpp(Environment BM, List rows_list, IntegerVector cols,
   if (np == 2 && n_groups != 2) {
     stop("ehh_scan_loci_cpp: XP statistics need two groups");
   }
-  if (Rf_xlength(chrom) != n) stop("ehh_scan_loci_cpp: inconsistent arguments");
+  const int n_roles = maf.size();
+  if (Rf_xlength(chrom) != n || n_roles < 1 ||
+      keep_low_freq.size() != n_roles) {
+    stop("ehh_scan_loci_cpp: inconsistent arguments");
+  }
   // the counts, loci x groups (column-major)
   std::vector<double> alt(static_cast<size_t>(n) * n_groups);
   std::vector<double> val(static_cast<size_t>(n) * n_groups);
@@ -746,26 +779,36 @@ List ehh_scan_loci_cpp(Environment BM, List rows_list, IntegerVector cols,
       pv[g] = val.data() + static_cast<size_t>(g0 + g) * n;
       n_alleles[g] = 2.0 * Rf_xlength(rows_list[g0 + g]);
     }
-    // the roles, and the loci with missing genotypes (as R's
-    // 2 * length(rows) - n_valid > 0)
+    // the roles (for each maf), and the loci with missing genotypes (as
+    // R's 2 * length(rows) - n_valid > 0)
     double n_all = 0;
     for (int g = 0; g < np; g++) n_all += n_alleles[g];
-    R_xlen_t n_miss_ret = 0, n_miss = 0;
+    R_xlen_t n_miss = 0;
+    List roles(n_roles);
     double a[2], v[2];
-    for (R_xlen_t i = 0; i < n; i++) {
-      bool miss_any = false;
-      double v_all = 0;
-      for (int g = 0; g < np; g++) {
-        a[g] = pa[g][i];
-        v[g] = pv[g][i];
-        miss_any = miss_any || (n_alleles[g] - v[g] > 0);
-        v_all += v[g];
+    for (int j = 0; j < n_roles; j++) {
+      const double maf_j = maf[j];
+      const bool klf_j = keep_low_freq[j] == TRUE;
+      R_xlen_t n_miss_ret = 0;
+      for (R_xlen_t i = 0; i < n; i++) {
+        bool miss_any = false;
+        double v_all = 0;
+        for (int g = 0; g < np; g++) {
+          a[g] = pa[g][i];
+          v[g] = pv[g][i];
+          miss_any = miss_any || (n_alleles[g] - v[g] > 0);
+          v_all += v[g];
+        }
+        ehh::LocusRole r = ehh::locus_role(s, a, v, maf_j, klf_j);
+        retained[i] = r.retained;
+        is_core[i] = r.core;
+        if (miss_any && r.retained) n_miss_ret++;
+        if (j == 0 && n_all - v_all > 0) n_miss++;
       }
-      ehh::LocusRole r = ehh::locus_role(s, a, v, maf, keep_low_freq);
-      retained[i] = r.retained;
-      is_core[i] = r.core;
-      if (miss_any && r.retained) n_miss_ret++;
-      if (n_all - v_all > 0) n_miss++;
+      List runs = task_runs(chrom, n, retained.data(), is_core.data());
+      roles[j] = List::create(_["tasks"] = runs["tasks"],
+                              _["first"] = runs["first"],
+                              _["n_missing_retained"] = count_sexp(n_miss_ret));
     }
     // the frequencies (as R's n_alt / n_valid)
     List freq(np);
@@ -775,10 +818,7 @@ List ehh_scan_loci_cpp(Environment BM, List rows_list, IntegerVector cols,
       for (R_xlen_t i = 0; i < n; i++) fp[i] = pa[g][i] / pv[g][i];
       freq[g] = f;
     }
-    List runs = task_runs(chrom, n, retained.data(), is_core.data());
-    out[k] = List::create(_["freq"] = freq, _["tasks"] = runs["tasks"],
-                          _["first"] = runs["first"],
-                          _["n_missing_retained"] = count_sexp(n_miss_ret),
+    out[k] = List::create(_["freq"] = freq, _["roles"] = roles,
                           _["n_missing"] = count_sexp(n_miss));
   }
   return out;

@@ -1,6 +1,6 @@
 Package: tidygensel
 Title: Tidy Scans for Positive Selection
-Version: 0.1.1
+Version: 0.1.2
 Authors@R: 
     c(person("Jia-Xu", "Han", role = "aut",
            comment = c(ORCID = "0000-0002-6230-2325")),

@@ -195,11 +195,10 @@ test_that("integer names of loci are kept, looked up and used by ehh_decay", {
   d <- ehh_decay(x_sub, locus = 2001L, window = 50000)
   d_chr <- ehh_decay(pop_mat, locus = "Locus2000", window = 50000)
   expect_type(d$name, "integer")
-  expect_identical(
-    tidypopgen::gt_lookup_loci(x, data.frame(name = d$name))$name,
-    d_chr$name
-  )
-  expect_identical(d[, names(d) != "name"], d_chr[, names(d_chr) != "name"])
+  # the output of ehh_decay() is a subset of the loci table, as
+  # gt_lookup_loci() takes it
+  expect_identical(tidypopgen::gt_lookup_loci(x, d)$name, d_chr$name)
+  expect_same_scan(d[, names(d) != "name"], d_chr[, names(d_chr) != "name"])
   expect_error(ehh_decay(x_sub, locus = 5L, window = 50000), "not found")
   expect_error(
     ehh_decay(x_sub, locus = "Locus2000", window = 50000),

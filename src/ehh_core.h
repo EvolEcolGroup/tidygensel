@@ -138,6 +138,32 @@ struct ScanTask {
                               // met, 0 otherwise
 };
 
+// Several statistics in one scan. The statistics of a scan share the
+// decoding of the genotypes and the PBWT of each sweep, and each writes its
+// own outputs: one ScanOutput per statistic (laid out as ScanTask::out and
+// ScanTask::status, with values_per_direction() of its own ScanParams).
+// All the statistics of a scan use the same tasks (rows, loci and cores),
+// so the caller groups them by what decides those (e.g. the maf of the
+// retained loci) and runs one scan per group.
+struct ScanOutput {
+  double* out = nullptr;
+  int* status = nullptr;
+};
+
+// One task of a scan of several statistics: as ScanTask, with outputs[k]
+// the outputs of statistic k (the k-th ScanParams given to run_scan())
+struct MultiScanTask {
+  std::vector<size_t> rows;
+  std::vector<int> pop;
+  std::vector<size_t> cols;
+  std::vector<double> pos;
+  std::vector<double> gpos;   // ignored only if every statistic is nSL or
+                              // XP-nSL (stat 1)
+  std::vector<int> is_core;
+  std::vector<ScanOutput> outputs;
+  int error = 0;
+};
+
 // Core loci. The caller chooses the cores (tidygensel and gensel: loci with
 // a minor allele frequency > 0 and >= maf in the sample of the task; for XP,
 // loci that segregate in the pooled sample). The kernel processes only the
@@ -206,10 +232,14 @@ enum ValidationStatus {
   VAL_ROW_RANGE = 2, // a row index is outside the matrix
   VAL_COL_RANGE = 3, // a column index is outside the matrix
   VAL_POP = 4,       // XP: pop is not one value of 0 or 1 per row
-  VAL_OUTPUT = 5,    // out or status is null for a task with loci
+  VAL_OUTPUT = 5,    // out or status is null for a task with loci (or a
+                     // MultiScanTask does not have one output per
+                     // statistic)
   VAL_PARAMS = 6,    // stat is not 0, 1 or 2, iHH12 (stat 2) is asked for
                      // unphased data or as a cross-population statistic, or
-                     // a numeric parameter is out of range (see ScanParams)
+                     // a numeric parameter is out of range (see ScanParams);
+                     // or the statistics of a scan disagree on phased or xp,
+                     // or there are none
   VAL_POSITIONS = 7  // pos (or, unless stat is 1, gpos) is not finite or
                      // decreases within a task
 };
@@ -256,6 +286,21 @@ int validate_tasks(const GenotypeMatrix& g, const std::vector<ScanTask>& tasks,
 // unless nested parallelism is enabled.
 int run_scan(const GenotypeMatrix& g, std::vector<ScanTask>& tasks,
              const ScanParams& p, const ByteCode& code, int n_cores);
+
+// Several statistics in one scan (see MultiScanTask): ps[k] are the
+// parameters of statistic k, whose outputs are outputs[k] of each task.
+// The statistics must agree on phased and xp (VAL_PARAMS otherwise), and
+// each must pass the checks of its own parameters; the same statistic can
+// appear several times (e.g. with two cutoffs). min_chunk and pack_min are
+// taken from ps[0]. The results of each statistic are the same as those of
+// a scan of that statistic alone.
+int validate_tasks(const GenotypeMatrix& g,
+                   const std::vector<MultiScanTask>& tasks,
+                   const std::vector<ScanParams>& ps,
+                   std::string* message = nullptr, int* task_index = nullptr);
+int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
+             const std::vector<ScanParams>& ps, const ByteCode& code,
+             int n_cores);
 
 } // namespace ehh
 
