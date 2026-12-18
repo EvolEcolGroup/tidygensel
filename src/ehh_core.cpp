@@ -1361,6 +1361,227 @@ struct PbwtState {
   std::vector<int> a, d;
 };
 
+#if defined(EHH_X86_AVX2)
+// The loop of Pbwt::update_2_bits() when one allele (`rare`, 0 or 1) is
+// carried by few haplotypes. The haplotypes of the sorted order are taken
+// 8 at a time: their alleles are gathered from the bits (one gather), and a
+// block without the rare allele, the common case, is moved to the block of
+// the common allele with vector loads and stores. Only its first divergence
+// can change (the largest divergence since the last haplotype of the common
+// allele, p_c), and the largest divergence of the block is kept in a vector
+// for the next haplotype with the rare allele (p_r). Blocks that hold the
+// rare allele, and the last m % 8 haplotypes, take the scalar steps of
+// update_2(). Same result as the scalar loop.
+__attribute__((target("avx2")))
+void update_2_rare_avx2(int k, int m, int rare, const uint64_t* EHH_RESTRICT xb,
+                        const int* EHH_RESTRICT ap, const int* EHH_RESTRICT dp,
+                        int* EHH_RESTRICT at0, int* EHH_RESTRICT dt0,
+                        int* EHH_RESTRICT at1, int* EHH_RESTRICT dt1) {
+  // the outputs and pending divergences of the common (c) and rare (r)
+  // alleles
+  int* EHH_RESTRICT atc = rare ? at0 : at1;
+  int* EHH_RESTRICT dtc = rare ? dt0 : dt1;
+  int* EHH_RESTRICT atr = rare ? at1 : at0;
+  int* EHH_RESTRICT dtr = rare ? dt1 : dt0;
+  int pc = k + 1, pr = k + 1;
+  __m256i vpr = _mm256_setzero_si256(); // pr, of the blocks moved whole
+  const int* xw = reinterpret_cast<const int*>(xb); // bit h of word h / 32
+  const __m256i low5 = _mm256_set1_epi32(31);
+  const int flip = rare ? 0 : 0xFF; // the rare haplotypes as set bits
+  int i = 0;
+  for (; i + 8 <= m; i += 8) {
+    const __m256i h = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(ap + i));
+    const __m256i w = _mm256_i32gather_epi32(xw, _mm256_srli_epi32(h, 5), 4);
+    // bit h % 32 of each word, moved to the top bit of its lane
+    const __m256i b = _mm256_slli_epi32(
+      _mm256_srlv_epi32(w, _mm256_and_si256(h, low5)), 31);
+    const int ones = _mm256_movemask_ps(_mm256_castsi256_ps(b));
+    const __m256i dv = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(dp + i));
+    if ((ones ^ flip) == 0) {
+      // no rare allele: the 8 to the common block, the first divergence
+      // raised to pc (pc is 0 after a common haplotype)
+      _mm256_storeu_si256(reinterpret_cast<__m256i*>(atc), h);
+      _mm256_storeu_si256(reinterpret_cast<__m256i*>(dtc), dv);
+      if (pc > dp[i]) dtc[0] = pc;
+      atc += 8;
+      dtc += 8;
+      pc = 0;
+      vpr = _mm256_max_epi32(vpr, dv);
+    } else {
+      // fold the vector pr in, then the scalar steps
+      alignas(32) int lanes[8];
+      _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), vpr);
+      for (int j = 0; j < 8; j++) pr = std::max(pr, lanes[j]);
+      vpr = _mm256_setzero_si256();
+      for (int j = i; j < i + 8; j++) {
+        const int hh = ap[j];
+        const int d = dp[j];
+        pc = std::max(pc, d);
+        pr = std::max(pr, d);
+        if (static_cast<int>((xb[static_cast<unsigned>(hh) >> 6] >>
+                              (hh & 63)) & 1) == rare) {
+          *atr++ = hh;
+          *dtr++ = pr;
+          pr = 0;
+        } else {
+          *atc++ = hh;
+          *dtc++ = pc;
+          pc = 0;
+        }
+      }
+    }
+  }
+  if (i < m) {
+    alignas(32) int lanes[8];
+    _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), vpr);
+    for (int j = 0; j < 8; j++) pr = std::max(pr, lanes[j]);
+    for (; i < m; i++) {
+      const int hh = ap[i];
+      const int d = dp[i];
+      pc = std::max(pc, d);
+      pr = std::max(pr, d);
+      if (static_cast<int>((xb[static_cast<unsigned>(hh) >> 6] >>
+                            (hh & 63)) & 1) == rare) {
+        *atr++ = hh;
+        *dtr++ = pr;
+        pr = 0;
+      } else {
+        *atc++ = hh;
+        *dtc++ = pc;
+        pc = 0;
+      }
+    }
+  }
+}
+#endif
+
+// The same for three alleles (Pbwt::update_3(), unphased genotypes 0, 1,
+// 2), when allele `common` is carried by most haplotypes: the blocks of 8
+// haplotypes that all carry it are moved whole, the others take the scalar
+// steps of update_3(). nb is scratch space for ceil(m / 64) words, set
+// here to bit h = 1 if haplotype h does not carry the common allele.
+__attribute__((target("avx2")))
+void update_3_rare_avx2(int k, int m, int common,
+                        const unsigned char* EHH_RESTRICT x,
+                        uint64_t* EHH_RESTRICT nb,
+                        const int* EHH_RESTRICT ap, const int* EHH_RESTRICT dp,
+                        int* at[3], int* dt[3]) {
+  // the bits of the haplotypes without the common allele, 32 at a time
+  {
+    const __m256i c = _mm256_set1_epi8(static_cast<char>(common));
+    uint32_t* nw = reinterpret_cast<uint32_t*>(nb);
+    int h = 0;
+    for (; h + 32 <= m; h += 32) {
+      const __m256i v = _mm256_loadu_si256(
+        reinterpret_cast<const __m256i*>(x + h));
+      nw[h >> 5] = ~static_cast<uint32_t>(
+        _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, c)));
+    }
+    if (h < m) {
+      uint32_t w = 0;
+      for (int j = h; j < m; j++) {
+        w |= static_cast<uint32_t>(x[j] != common) << (j - h);
+      }
+      nw[h >> 5] = w;
+    }
+  }
+  int* EHH_RESTRICT at0 = at[0];
+  int* EHH_RESTRICT at1 = at[1];
+  int* EHH_RESTRICT at2 = at[2];
+  int* EHH_RESTRICT dt0 = dt[0];
+  int* EHH_RESTRICT dt1 = dt[1];
+  int* EHH_RESTRICT dt2 = dt[2];
+  int p0 = k + 1, p1 = k + 1, p2 = k + 1;
+  __m256i vpo = _mm256_setzero_si256(); // the other two p, of whole blocks
+  const int* nw = reinterpret_cast<const int*>(nb);
+  const __m256i low5 = _mm256_set1_epi32(31);
+  alignas(32) int lanes[8];
+  // fold the largest divergence of the blocks moved whole into the pending
+  // divergences of the other two alleles, then the scalar steps of
+  // update_3() for haplotypes i0..i1-1
+#define EHH_RARE3_SCALAR(i0, i1)                                          \
+  {                                                                       \
+    _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), vpo);           \
+    vpo = _mm256_setzero_si256();                                         \
+    int mx = 0;                                                           \
+    for (int j = 0; j < 8; j++) mx = std::max(mx, lanes[j]);              \
+    if (common != 0) p0 = std::max(p0, mx);                               \
+    if (common != 1) p1 = std::max(p1, mx);                               \
+    if (common != 2) p2 = std::max(p2, mx);                               \
+    for (int j = (i0); j < (i1); j++) {                                   \
+      const int hh = ap[j];                                               \
+      const int d = dp[j];                                                \
+      p0 = std::max(p0, d);                                               \
+      p1 = std::max(p1, d);                                               \
+      p2 = std::max(p2, d);                                               \
+      const int s = x[hh];                                                \
+      if (s == 0) {                                                       \
+        *at0++ = hh;                                                      \
+        *dt0++ = p0;                                                      \
+        p0 = 0;                                                           \
+      } else if (s == 1) {                                                \
+        *at1++ = hh;                                                      \
+        *dt1++ = p1;                                                      \
+        p1 = 0;                                                           \
+      } else {                                                            \
+        *at2++ = hh;                                                      \
+        *dt2++ = p2;                                                      \
+        p2 = 0;                                                           \
+      }                                                                   \
+    }                                                                     \
+  }
+  int i = 0;
+  for (; i + 8 <= m; i += 8) {
+    const __m256i h = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(ap + i));
+    const __m256i w = _mm256_i32gather_epi32(nw, _mm256_srli_epi32(h, 5), 4);
+    const __m256i b = _mm256_slli_epi32(
+      _mm256_srlv_epi32(w, _mm256_and_si256(h, low5)), 31);
+    const __m256i dv = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(dp + i));
+    if (_mm256_movemask_ps(_mm256_castsi256_ps(b)) == 0) {
+      // all 8 with the common allele (one of three cases, so that its
+      // pointers stay in registers)
+      if (common == 0) {
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(at0), h);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dt0), dv);
+        if (p0 > dp[i]) dt0[0] = p0;
+        at0 += 8;
+        dt0 += 8;
+        p0 = 0;
+      } else if (common == 1) {
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(at1), h);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dt1), dv);
+        if (p1 > dp[i]) dt1[0] = p1;
+        at1 += 8;
+        dt1 += 8;
+        p1 = 0;
+      } else {
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(at2), h);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dt2), dv);
+        if (p2 > dp[i]) dt2[0] = p2;
+        at2 += 8;
+        dt2 += 8;
+        p2 = 0;
+      }
+      vpo = _mm256_max_epi32(vpo, dv);
+    } else {
+      EHH_RARE3_SCALAR(i, i + 8)
+    }
+  }
+  if (i < m) EHH_RARE3_SCALAR(i, m)
+#undef EHH_RARE3_SCALAR
+}
+
+// A phased update takes update_2_rare_avx2() when the rarer allele is
+// carried by at most 1 / kRareDiv of the haplotypes: 4 was the fastest of
+// 1-64 for XP-EHH and iHS on the W benchmark (16,000 haplotypes; laptop,
+// cycle counts, December 2026), the larger fractions still gaining because
+// the haplotypes of an allele come in runs in the sorted order.
+constexpr int kRareDiv = 4;
+
 struct Pbwt {
   int M;             // number of haplotypes
   int K;             // number of alleles (2 phased, 3 unphased)
@@ -1391,7 +1612,7 @@ struct Pbwt {
   // al_cnt[0..K-1] already computed during decoding
   void update(int k, const std::vector<unsigned char>& x, const int al_cnt[3]) {
     if (K == 2) {
-      if (M >= pack_min) {
+      if (M >= pack_min || use_rare(al_cnt)) {
         update_2_packed(k, x.data(), al_cnt);
       } else {
         update_2(k, x.data(), al_cnt);
@@ -1450,6 +1671,20 @@ struct Pbwt {
   // miss it. The alleles are therefore first packed into one bit each.
   // The result is the same as that of update_2().
   int pack_min = 1 << 15;      // ScanParams::pack_min
+
+  // whether a phased update takes update_2_rare_avx2(): with AVX2, at a
+  // polymorphic locus whose rarer allele is carried by at most M / kRareDiv
+  // haplotypes
+  bool use_rare(const int al_cnt[3]) const {
+#if defined(EHH_X86_AVX2)
+    const int minor = std::min(al_cnt[0], al_cnt[1]);
+    return minor > 0 && static_cast<long long>(minor) * kRareDiv <= M &&
+      simd_level() >= 2;
+#else
+    (void)al_cnt;
+    return false;
+#endif
+  }
   std::vector<uint64_t> xbits; // scratch space of update_2_packed()
 
   void update_2_packed(int k, const unsigned char* EHH_RESTRICT x,
@@ -1513,6 +1748,15 @@ struct Pbwt {
     int* EHH_RESTRICT dt1 = dt0 + cnt[0];
     const int* EHH_RESTRICT ap = a.data();
     const int* EHH_RESTRICT dp = d.data();
+#if defined(EHH_X86_AVX2)
+    if (use_rare(al_cnt)) {
+      update_2_rare_avx2(k, m, cnt[1] <= cnt[0] ? 1 : 0, xb, ap, dp, at0, dt0,
+                         at1, dt1);
+      a.swap(a_tmp);
+      d.swap(d_tmp);
+      return;
+    }
+#endif
     int p0 = k + 1, p1 = k + 1;
     for (int i = 0; i < m; i++) {
       int h = ap[i];
@@ -1552,6 +1796,22 @@ struct Pbwt {
     int* EHH_RESTRICT dt2 = dt1 + cnt[1];
     const int* EHH_RESTRICT ap = a.data();
     const int* EHH_RESTRICT dp = d.data();
+#if defined(EHH_X86_AVX2)
+    // (most haplotypes with one allele: blocks moved whole)
+    const int common = cnt[0] >= cnt[1] ? (cnt[0] >= cnt[2] ? 0 : 2)
+                                        : (cnt[1] >= cnt[2] ? 1 : 2);
+    if (static_cast<long long>(m - cnt[common]) * kRareDiv <= m &&
+        simd_level() >= 2) {
+      const size_t n_words = (static_cast<size_t>(m) + 63) / 64;
+      if (xbits.size() < n_words) xbits.resize(n_words);
+      int* at[3] = {at0, at1, at2};
+      int* dt[3] = {dt0, dt1, dt2};
+      update_3_rare_avx2(k, m, common, x, xbits.data(), ap, dp, at, dt);
+      a.swap(a_tmp);
+      d.swap(d_tmp);
+      return;
+    }
+#endif
     int p0 = k + 1, p1 = k + 1, p2 = k + 1;
     for (int i = 0; i < m; i++) {
       int h = ap[i];
@@ -2028,7 +2288,7 @@ class PackedColumns {
   void update(Pbwt& pb, int r, const int al_cnt[3]) {
     if (!src_.phased) {
       pb.update(r, x_, al_cnt);
-    } else if (M_ >= pb.pack_min) {
+    } else if (M_ >= pb.pack_min || pb.use_rare(al_cnt)) {
       // from pack_min haplotypes, the update reads the bits (as the byte
       // input does, once it has packed its bytes)
       pb.update_2_bits(r, xb_.data(), al_cnt);

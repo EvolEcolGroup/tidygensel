@@ -688,6 +688,18 @@ test_that("the packed input gives the results of the bytes, on every path", {
   }))[1]
   H[, j0 + 1] <- near(1L - H[, j0])
   H[, j0 + 2] <- near(H[, j0 + 1])
+  # loci where most individuals are homozygous for the reference allele,
+  # eight (spread out) for the alternative and two heterozygous: the update
+  # of unphased genotypes moves the blocks of individuals of the common
+  # genotype whole, and must carry the divergences across them to the next
+  # individual of each other genotype
+  for (j in seq(60, 84, by = 4)) {
+    hom <- (j + 9 * seq_len(8)) %% 75 + 1
+    het <- setdiff(seq_len(75), hom)[c(3, 40)]
+    H[, j] <- 0L
+    H[c(2 * hom - 1, 2 * hom), j] <- 1L
+    H[2 * het, j] <- 1L
+  }
   loci <- sim_loci(n_loci, seed = 212)
   x <- edge_gt(H, loci)
   fbm <- .get_fbm(x)
