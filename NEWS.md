@@ -4,7 +4,8 @@
   with several sets of parameters) in one call, with statistics given by
   `stat_ihs()`, `stat_nsl()`, `stat_ihh12()`, `stat_xpehh()` and
   `stat_xpnsl()`; statistics with the same loci share the pass over the
-  genotypes
+  genotypes; iHS and nSL, and XP-EHH and XP-nSL, also share their EHH
+  curves, so that such a pair costs little more than its slower statistic
 
 * Jia-Xu Han is an author of the package
 
