@@ -1,5 +1,11 @@
 # tidygensel (development version)
 
+* the scans skip the work of a core whose haplotypes are split exactly as
+  at the previous core (loci in perfect LD, or complementary): its EHH
+  curves are those of the previous core, shifted. Calls run 3-13% faster
+  on the 1000 Genomes data, where 5-6% of the cores are such loci, with
+  identical results
+
 * iHS and nSL guess where EHH decays at each core from the recent cores
   with a similar allele frequency, so that fewer EHH curves are built
   twice: iHS alone runs about 7% faster (1000 Genomes chromosome 19), with
