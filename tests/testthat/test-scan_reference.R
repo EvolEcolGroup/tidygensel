@@ -152,3 +152,82 @@ test_that("scans are computed separately for each chromosome and group", {
     }
   }
 })
+
+test_that("loci in exact LD with their neighbours match the reference", {
+  # runs of loci that split the haplotypes exactly as the previous
+  # polymorphic locus (the same alleles, or 0 and 1 swapped), with
+  # monomorphic loci between them: the PBWT order does not change across
+  # such runs, so a kernel may reuse the curves of the previous core; the
+  # results must still be those of the reference, also at the edges of small
+  # chunks, and for the statistics that share the curves of a core
+  base <- sim_haplotypes(40, 90, seed = 51)
+  cols <- list()
+  for (j in seq_len(ncol(base))) {
+    h <- base[, j]
+    cols <- c(cols, list(h))
+    if (j %% 3 == 0) cols <- c(cols, list(h))
+    if (j %% 4 == 0) cols <- c(cols, list(1L - h))
+    if (j %% 5 == 0) cols <- c(cols, list(rep(0L, 40), h, 1L - h))
+    if (j %% 7 == 0) cols <- c(cols, list(rep(1L, 40), rep(0L, 40), h))
+  }
+  haps <- do.call(cbind, cols)
+  loci <- sim_loci(ncol(haps), big_gaps = 1, seed = 52)
+  pops <- rep(c("a", "b"), each = 10)
+  x <- sim_phased_gt(haps, loci, pops = pops)
+  xg <- dplyr::group_by(x, population)
+  old <- options(tidygensel.min_chunk = 7, bigstatsr.ncores.max = 2)
+  on.exit(options(old), add = TRUE)
+  ref_args <- list(haps, loci$position, loci$genetic_dist)
+  for (args in list(list(), list(alt = TRUE, keep_low_freq = TRUE))) {
+    for (phased in c(TRUE, FALSE)) {
+      stats <- list(
+        ihs = do.call(stat_ihs, args), nsl = do.call(stat_nsl, args)
+      )
+      if (phased && is.null(args$alt)) stats$ihh12 <- stat_ihh12()
+      res <- do.call(loci_ehh_stats, c(list(x), stats,
+        phased = phased, n_cores = 2
+      ))
+      hx <- if (phased) haps else haps_to_genotypes(haps)
+      for (stat in c("ihs", "nsl")) {
+        ref_in <- list(hx, loci$position, loci$genetic_dist,
+          phased = phased, stat = stat
+        )
+        ref <- do.call(ref_single, c(ref_in, args))
+        compare_single(res[[stat]], ref, phased = phased, stat = stat)
+      }
+      if (phased && is.null(args$alt)) {
+        ref <- do.call(ref_ihh12, ref_args)
+        expect_identical(as.character(res$ihh12$status), ref$status)
+        ok <- res$ihh12$status == "ok"
+        expect_equal(res$ihh12$ihh12[ok], ref$ihh12[ok], tolerance = 1e-10)
+      }
+    }
+  }
+  # XP-EHH and XP-nSL in one pass
+  for (phased in c(TRUE, FALSE)) {
+    res <- loci_ehh_stats(xg,
+      xpehh = stat_xpehh(), xpnsl = stat_xpnsl(),
+      pop_a = "a", pop_b = "b", phased = phased, n_cores = 2
+    )
+    ha <- haps[1:20, ]
+    hb <- haps[21:40, ]
+    if (!phased) {
+      ha <- haps_to_genotypes(ha)
+      hb <- haps_to_genotypes(hb)
+    }
+    for (stat in c("xpehh", "xpnsl")) {
+      ref <- ref_xp(ha, hb, loci$position, loci$genetic_dist,
+        phased = phased, stat = stat
+      )
+      expect_identical(as.character(res[[stat]]$status), ref$status)
+      ok <- res[[stat]]$status == "ok"
+      prefix <- if (stat == "xpehh") "ihh" else "sl"
+      expect_equal(res[[stat]][[paste0(prefix, "_a")]][ok], ref$vals[ok, 1],
+        tolerance = 1e-10
+      )
+      expect_equal(res[[stat]][[paste0(prefix, "_b")]][ok], ref$vals[ok, 2],
+        tolerance = 1e-10
+      )
+    }
+  }
+})
