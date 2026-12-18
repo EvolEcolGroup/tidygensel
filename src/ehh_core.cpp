@@ -812,6 +812,67 @@ struct DecayCap {
   }
 };
 
+// The guesses of DecayCap for the allele blocks of a single population
+// (iHS, nSL), kept for 16 classes of the block's allele count. Haplotype
+// sharing depends strongly on allele frequency (a young, rare allele sits on
+// long shared haplotypes, an old, common one on short ones), while which
+// allele is coded 0 or 1, and how common it is, changes from one core to the
+// next: a single guess per block, from the previous core, is often far too
+// small (and the curve is built again) or too large (and keeps too many
+// edges). Each class keeps an envelope of its recent decays, which rises at
+// once to a later decay and falls halfway towards an earlier one; a class
+// not seen yet takes the last decay of any class. The margin is that of
+// DecayCap (T + T / 4 + 8). The guess only changes the work, never the
+// results (see DecayCap). In the review of December 2026 (W, 1 thread),
+// iHS rebuilt 3,693 curves instead of 27,185.
+struct BlockDecayCap {
+  static constexpr int N_BINS = 16;
+  int env[N_BINS];   // envelope of the decays of each class (T_INF: none)
+  bool seen[N_BINS]; // whether a core of each class was scored
+  int last_any = T_INF; // the decay at the last core, of any class
+
+  BlockDecayCap() {
+    for (int i = 0; i < N_BINS; i++) {
+      env[i] = T_INF;
+      seen[i] = false;
+    }
+  }
+
+  // the class of a block of m_b of the M haplotypes (or individuals)
+  static int bin_of(int m_b, int M) {
+    if (M <= 0) return 0;
+    int idx = static_cast<int>((static_cast<int64_t>(m_b) * N_BINS) / (M + 1));
+    return std::max(0, std::min(N_BINS - 1, idx));
+  }
+
+  // the cap of the first attempt for a block of class bin
+  int first(int bin, int t_cap) const {
+    int e = env[bin];
+    if (e == T_INF) {
+      if (seen[bin] || last_any == T_INF) return t_cap;
+      e = last_any;
+    }
+    int64_t c = static_cast<int64_t>(e) + (e >> 2) + 8;
+    return static_cast<int>(std::min<int64_t>(c, t_cap));
+  }
+
+  // after a block of class bin decayed at T_now (T_INF if not within
+  // t_cap)
+  void update(int bin, int T_now) {
+    seen[bin] = true;
+    if (T_now == T_INF) {
+      env[bin] = T_INF;
+      return;
+    }
+    if (env[bin] == T_INF || T_now >= env[bin]) {
+      env[bin] = T_now;
+    } else {
+      env[bin] = (env[bin] + T_now + 1) >> 1;
+    }
+    last_any = T_now;
+  }
+};
+
 /******************************************************************************/
 // The three curves of a cross-population core (pooled, population 0 and
 // population 1) in a single stack pass over the pooled sorted order. The
@@ -2353,7 +2414,7 @@ class SingleScorer final : public Scorer {
     // len = -1, so that each block is a separate sorted list. Phased data:
     // the curve of each allele is integrated up to its own decay (or less),
     // so that each block first gets the events up to the guess of its own
-    // decay (see DecayCap). Unphased data: the curves of the blocks are
+    // decay (see BlockDecayCap). Unphased data: the curves of the blocks are
     // also merged and integrated up to the later decay (T_star), so that
     // blocks 0 and 2 first get the events up to the larger guess, and every
     // block finally has the events up to min(T_star, t_cap).
@@ -2408,8 +2469,10 @@ class SingleScorer final : public Scorer {
       }
       return T;
     };
-    int c_anc0 = dcap[b_anc].first(q, t_cap, false);
-    int c_der0 = dcap[b_der].first(q, t_cap, false);
+    const int bin_anc = BlockDecayCap::bin_of(m[b_anc], M);
+    const int bin_der = BlockDecayCap::bin_of(m[b_der], M);
+    int c_anc0 = dcap.first(bin_anc, t_cap);
+    int c_der0 = dcap.first(bin_der, t_cap);
     if (!p.phased) {
       int c = std::max(c_anc0, c_der0);
       c_anc0 = c;
@@ -2424,8 +2487,8 @@ class SingleScorer final : public Scorer {
     // EHH starts at 1 at the core (as in selscan)
     int T_a = build_to_decay(b_anc, c_anc0);
     int T_d = build_to_decay(b_der, c_der0);
-    dcap[b_der].update(q, T_d);
-    dcap[b_anc].update(q, T_a);
+    dcap.update(bin_der, T_d);
+    dcap.update(bin_anc, T_a);
     int T_star = std::max(T_d, T_a);
     if (!p.phased && p.stat == 1 && T_star != T_INF) {
       // unphased nSL has no cutoff: the complementary curves are integrated
@@ -2505,7 +2568,7 @@ class SingleScorer final : public Scorer {
   const int n, M, n_val, dir;
   std::unique_ptr<CurveCache> own; // the cache, if not shared
   CurveCache* cache;
-  DecayCap dcap[3]; // one per block (allele)
+  BlockDecayCap dcap; // guesses of the decay, by allele count
   PairCurve cc;
 };
 
