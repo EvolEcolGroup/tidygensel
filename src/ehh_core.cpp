@@ -180,11 +180,12 @@ inline int clz64(uint64_t x) {
 // (t = 0) and loses w[j] pairs at offset t[j] (ascending).
 
 struct PairCurve {
-  double P0;
+  // (initialised, as CurveCache swaps curves that may not have been built)
+  double P0 = 0.0;
   std::vector<int> tc;
   std::vector<double> wc;
-  double m;   // number of haplotypes in the sample
-  bool alt;
+  double m = 0.0;   // number of haplotypes in the sample
+  bool alt = false;
 
   // homozygosity (EHH) given the number of matching pairs
   inline double H(double P) const {
