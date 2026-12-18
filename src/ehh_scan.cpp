@@ -210,6 +210,22 @@ List ehh_kernel_params_cpp(List params) {
     _["maf"] = p.maf, _["xp"] = p.xp, _["min_chunk"] = p.min_chunk);
 }
 
+//' Choose the vector paths of the kernel (internal, for tests)
+//'
+//' @param level -1 for the best the CPU supports (the default), 0 for the
+//'   portable scalar code, 1 for at most SSE2, 2 for at most AVX2
+//' @param idx32 use the 32-bit index arrays of the curve builders even for
+//'   fewer than 65,535 kept edges
+//' @returns the level now in use (the one asked for, capped by what the CPU
+//'   and the build support). Call it between scans only: see
+//'   ehh::set_simd_level() in ehh_core.h
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+int ehh_simd_level_cpp(int level, bool idx32) {
+  return ehh::set_simd_level(level, idx32);
+}
+
 //' Scan for EHH-based statistics (internal)
 //'
 //' @param BM the FBM.code256 (an environment)

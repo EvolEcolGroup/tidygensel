@@ -87,6 +87,14 @@
 
 namespace ehh {
 
+// The vector paths the kernels may take, as set by set_simd_level() (see
+// ehh_core.h): -1 the best the CPU supports (the default), 0 none, 1 at
+// most SSE2, 2 at most AVX2. g_force_idx32 makes IndexScratch use its
+// 32-bit arrays at any size. Tests set them, between scans, to compare the
+// paths; the scans read them when they build their workspaces.
+static int g_simd_cap = -1;
+static bool g_force_idx32 = false;
+
 // A note for benchmarking: on Skylake-derived Intel CPUs (JCC erratum), the
 // speed of the hot loops (edge_events(), EventAccumulator::extract(),
 // Pbwt::update_*()) depends on where they fall relative to 32-byte
@@ -364,15 +372,19 @@ constexpr int kMaxIdx16 = 65534;
 struct IndexScratch {
   std::vector<uint16_t> sorted16, iota16, lo16, hi16;
   std::vector<int> sorted32, iota32, lo32, hi32;
+  // the largest number of kept edges that uses the 16-bit arrays
+  // (kMaxIdx16, or -1 when set_simd_level() forces the 32-bit ones)
+  int lim16 = kMaxIdx16;
 
   explicit IndexScratch(int M) {
+    if (g_force_idx32) lim16 = -1;
     const int m16 = std::min(M, kMaxIdx16);
     sorted16.resize(m16 + 1);
     iota16.resize(m16 + 1);
     lo16.resize(m16 + 1);
     hi16.resize(m16 + 1);
     for (int i = 0; i <= m16; i++) iota16[i] = static_cast<uint16_t>(i);
-    if (M > kMaxIdx16) {
+    if (M > lim16) {
       sorted32.resize(M + 1);
       iota32.resize(M + 1);
       lo32.resize(M + 1);
@@ -395,6 +407,22 @@ inline bool cpu_has_avx2() {
   if (!__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) return false;
   return (ebx & (1u << 5)) != 0; // AVX2
 }
+#endif
+
+// The vector level the scans use: the best the CPU and the build support
+// (2 AVX2, 1 SSE2, 0 none), capped by set_simd_level().
+inline int simd_level() {
+#if defined(EHH_X86_AVX2)
+  static const int best = cpu_has_avx2() ? 2 : 1;
+#elif defined(__SSE2__)
+  constexpr int best = 1;
+#else
+  constexpr int best = 0;
+#endif
+  return (g_simd_cap < 0) ? best : std::min(g_simd_cap, best);
+}
+
+#if defined(EHH_X86_AVX2)
 
 struct Compact8Lut {
   alignas(64) uint8_t idx[256][8];
@@ -499,21 +527,19 @@ int64_t sum_run_two_P_avx2(const int* EHH_RESTRICT ek, int n, int m) {
 // ek and et must have capacity at least m + 10.
 inline int select_edges(const int* EHH_RESTRICT d, int m, int q_base, int d_min,
                         int* EHH_RESTRICT ek, int* EHH_RESTRICT et,
-                        bool use_avx2) {
+                        int simd) {
   ek[0] = 0;
   int n = 0;
 #if defined(EHH_X86_AVX2)
-  if (use_avx2) {
+  if (simd >= 2) {
     n = select_edges_avx2(d, m, q_base, d_min, ek, et);
     ek[n + 1] = m;
     return n;
   }
-#else
-  (void)use_avx2;
 #endif
   int k = 1;
 #if defined(__SSE2__)
-  {
+  if (simd >= 1) {
     const int thresh = (d_min <= 0) ? -1 : (d_min - 1);
     const __m128i v_thresh = _mm_set1_epi32(thresh);
     for (; k + 3 < m; k += 4) {
@@ -543,17 +569,15 @@ inline int select_edges(const int* EHH_RESTRICT d, int m, int q_base, int d_min,
 // Compute sum_{i=0..n} sz_i * (sz_i - 1) where sz_i = ek[i + 1] - ek[i] and
 // sum sz_i = m.
 inline int64_t sum_run_two_P(const int* EHH_RESTRICT ek, int n, int m,
-                             bool use_avx2) {
+                             int simd) {
 #if defined(EHH_X86_AVX2)
-  if (use_avx2) return sum_run_two_P_avx2(ek, n, m);
-#else
-  (void)use_avx2;
+  if (simd >= 2) return sum_run_two_P_avx2(ek, n, m);
 #endif
   const int cnt = n + 1;
   int i = 0;
   uint64_t sum_sq = 0;
 #if defined(__SSE2__)
-  {
+  if (simd >= 1) {
     __m128i vacc = _mm_setzero_si128();
     for (; i + 3 < cnt; i += 4) {
       __m128i v0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ek + i));
@@ -586,13 +610,10 @@ struct BlockCurveWork {
   IndexScratch idx;          // kept edge order and lo/hi endpoints (16-bit when n <= 65534)
   std::vector<Edge> stack;   // fallback monotone stack (when c > 16 * n + 256)
   EventAccumulator acc;      // fallback accumulator (when c > 16 * n + 256)
-  bool use_avx2 = false;
+  int simd = simd_level(); // vector level (see simd_level())
 
   explicit BlockCurveWork(int M)
     : ek(M + 16), et(M + 16), idx(M), stack(M + 1) {
-#if defined(EHH_X86_AVX2)
-    use_avx2 = cpu_has_avx2();
-#endif
   }
 };
 
@@ -656,12 +677,12 @@ bool build_block_curve(const int* EHH_RESTRICT d, int m, int q, int cap,
   const int d_min = q1 - cap;
   int* EHH_RESTRICT ek = wk.ek.data();
   int* EHH_RESTRICT et = wk.et.data();
-  const int n = select_edges(d, m, q1, d_min, ek, et, wk.use_avx2);
+  const int n = select_edges(d, m, q1, d_min, ek, et, wk.simd);
 
   // Early check: EHH(cap) is determined solely by the sizes of the n + 1 runs
   // between the kept edges. If EHH(cap) > cutoff, decay cannot happen <= cap.
   if (check_cutoff) {
-    int64_t two_P = sum_run_two_P(ek, n, m, wk.use_avx2);
+    int64_t two_P = sum_run_two_P(ek, n, m, wk.simd);
     if (cv.H(static_cast<double>(two_P >> 1)) > cutoff) return false;
   }
   if (n == 0) return true;
@@ -685,7 +706,7 @@ bool build_block_curve(const int* EHH_RESTRICT d, int m, int q, int cap,
       total += ct;
       n_ev += (ct != 0);
     }
-    if (n <= kMaxIdx16) {
+    if (n <= wk.idx.lim16) {
       merge_block_buckets(n, cap, n_ev, ek, et, cnt, wk.idx.sorted16.data(),
                           wk.idx.iota16.data(), wk.idx.lo16.data(),
                           wk.idx.hi16.data(), cv);
@@ -920,13 +941,10 @@ struct XpCurveWork {
   // Fallback for large cap (cap > 16 * n + 256).
   std::vector<XpEdge> stack;
   EventAccumulator3 acc;
-  bool use_avx2 = false;
+  int simd = simd_level(); // vector level (see simd_level())
 
   explicit XpCurveWork(int M)
     : ek(M + 16), et(M + 16), ec1(M + 16), idx(M), stack(M + 2) {
-#if defined(EHH_X86_AVX2)
-    use_avx2 = cpu_has_avx2();
-#endif
   }
 
   // Build kept edges from existing PBWT arrays (uses AVX2 8-wide / SSE2 4-wide
@@ -958,18 +976,19 @@ struct XpCurveWork {
     const int thresh = (d_min <= 0) ? -1 : (d_min - 1);
     const __m128i vd_thresh = _mm_set1_epi32(thresh);
     const __m128i vm0_thresh = _mm_set1_epi32(m0 - 1);
+    const bool sse2 = simd >= 1;
 #endif
     for (int seg = 0; seg < 3; seg++) {
       int k_last = (seg < 2) ? std::min(bnd[seg], M - 1) : (M - 1);
       if constexpr (PopSplit) {
 #if defined(EHH_X86_AVX2)
-        if (use_avx2) {
+        if (simd >= 2) {
           select_xp_seg_avx2(a, d, m0, q1, d_min, k_last, ekp, etp, ec1p, k,
                              nk, c);
         }
 #endif
 #if defined(__SSE2__)
-        for (; k + 3 <= k_last; k += 4) {
+        for (; sse2 && k + 3 <= k_last; k += 4) {
           __m128i va = _mm_loadu_si128(
             reinterpret_cast<const __m128i*>(a + k - 1));
           int pm = _mm_movemask_ps(
@@ -1129,7 +1148,7 @@ void build_xp_curves(XpCurveWork& wk, int cap, PairCurve* cvs) {
     const int n_pos = total;
     if (n_pos == 0) return;
     cnt[0] = n_pos; // allele-boundary edges (t = 0) land past n_pos
-    if (n <= kMaxIdx16) {
+    if (n <= wk.idx.lim16) {
       merge_xp_buckets(n, cap, n_ev, ek, et, ec1, cnt, wk.idx.sorted16.data(),
                        wk.idx.iota16.data(), wk.idx.lo16.data(),
                        wk.idx.hi16.data(), cvs);
@@ -1379,7 +1398,8 @@ struct Pbwt {
       int i = 0;
       size_t w = 0;
 #if defined(__SSE2__)
-      for (; i + 64 <= m; i += 64, w++) {
+      const bool sse2 = simd_level() >= 1;
+      for (; sse2 && i + 64 <= m; i += 64, w++) {
         uint64_t bits = 0;
         for (int j = 0; j < 4; j++) {
           __m128i v = _mm_loadu_si128(
@@ -2164,13 +2184,10 @@ struct Ehh12Work {
   IndexScratch idx;        // kept edge indices and lo/hi endpoints (16-bit when n <= 65534)
   std::vector<int> lcount; // counting-sort buckets (index = length + 1)
   std::vector<std::pair<int, double>> rev;
-  bool use_avx2 = false;
+  int simd = simd_level(); // vector level (see simd_level())
 
   explicit Ehh12Work(int M) : ek(M + 16), el(M + 16), idx(M) {
     bs.init(M);
-#if defined(EHH_X86_AVX2)
-    use_avx2 = cpu_has_avx2();
-#endif
   }
 };
 
@@ -2294,7 +2311,7 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
   int* EHH_RESTRICT ek = wk.ek.data();
   int* EHH_RESTRICT el = wk.el.data();
   const int n =
-    (M > 0) ? select_edges(d, M, q, d_min, ek, el, wk.use_avx2) : 0;
+    (M > 0) ? select_edges(d, M, q, d_min, ek, el, wk.simd) : 0;
 
   BlockSizes& bs = wk.bs;
   bs.clear();
@@ -2309,7 +2326,7 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
   int64_t P = two_P >> 1;
 
   wk.rev.clear();
-  if (n <= kMaxIdx16) {
+  if (n <= wk.idx.lim16) {
     merge_ehh12_edges(n, M, T0, P, Z, ek, el, wk.idx.sorted16.data(),
                       wk.idx.iota16.data(), wk.idx.lo16.data(),
                       wk.idx.hi16.data(), wk);
@@ -3053,5 +3070,11 @@ int run_scan(const GenotypeMatrix& g, std::vector<MultiScanTask>& tasks,
   return first_error;
 }
 
+
+int set_simd_level(int level, bool idx32) {
+  g_simd_cap = (level < 0) ? -1 : level;
+  g_force_idx32 = idx32;
+  return simd_level();
+}
 
 } // namespace ehh
