@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-18 (laptopX1gen14): release 0.1.2 of tidygensel and gensel
+
+- **Andrea:** bring in all the PRs, then release 0.1.2 from `dev` into `main`, tidygensel first, then gensel with the right pins.
+- **Merged into `dev` first:** tidygensel #46 (shared EHH curves, 0.1.1.9010); gensel#13 (parameter sets in one run: `ihs,ihs:maf=0.01`, `--multi-param` in selscan's format; 0.1.1.9004; submodule at 79a9d48). No PR left open in either repository.
+- **Release:** tidygensel `release/0.1.2` (from `dev`, `main` merged in with no changes) into `main`; gensel `main` 0.1.2 with its submodule at that release; both `dev` to 0.1.2.9000.
+
 ## 2026-12-18 (laptopX1gen14): joint curves (`feat/joint-curves`)
 
 - **Andrea:** after #45 and gensel#11 merged, explore joint curves; then open the PR.

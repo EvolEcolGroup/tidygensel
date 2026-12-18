@@ -1,4 +1,4 @@
-# tidygensel (development version)
+# tidygensel 0.1.2
 
 * new `loci_ehh_stats()` computes several statistics (or one statistic
   with several sets of parameters) in one call, with statistics given by
