@@ -34,6 +34,8 @@
 #' Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
 #' analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
 #' \doi{10.47248/hpgg2606020005}
+#' @seealso [loci_ehh_stats()] computes iHH12 with iHS and nSL in one
+#'   faster pass.
 #' @export
 #' @examples
 #' x <- example_phased_gt()
@@ -45,61 +47,10 @@ loci_ihh12 <- function(.x, maf = 0.05, cutoff = 0.05, max_extend = 1e6,
                        map = c("genetic", "physical"), n_cores = 1) {
   map <- match.arg(map)
   .check_gen_tibble(.x)
-  .check_maf(maf)
-  .check_number(cutoff, "cutoff", 0, 1)
-  .check_number(max_extend, "max_extend")
-  .check_number(gap_scale, "gap_scale", 1)
-  .check_number(max_gap, "max_gap", 1)
-  .check_flag(keep_low_freq, "keep_low_freq")
-  .check_flag(trunc_ok, "trunc_ok")
-  .check_n_cores(n_cores)
-  if (!is_phased(.x)) {
-    stop("iHH12 is only defined for phased data", call. = FALSE)
-  }
-  fbm <- .get_fbm(.x)
-  loci <- tidypopgen::show_loci(.x)
-  .check_loci_order(.x, genetic_dist = map == "genetic")
-  gpos <- .map_positions(loci, map)
-  rows_list <- .group_rows(.x)
-  # the frequencies, the loci with missing genotypes, and the tasks of the
-  # loci used to build haplotypes and of the cores (as in .scan_single())
-  sets <- ehh_scan_loci_cpp(fbm, rows_list, loci$big_index, loci$chromosome,
-    "ihh12",
-    maf = maf, keep_low_freq = keep_low_freq, n_cores = n_cores
-  )
-  # (iHH12 is phased, without alt: ehh::scan_params())
-  params <- list(
-    stat = "ihh12", phased = TRUE, cutoff = cutoff, max_extend = max_extend,
-    gap_scale = gap_scale, max_gap = max_gap, trunc_ok = trunc_ok,
-    maf = maf, min_chunk = .min_chunk()
-  )
-  tasks <- list()
-  task_group <- integer(0)
-  freqs <- list()
-  for (k in seq_along(rows_list)) {
-    freqs[[k]] <- sets[[k]]$freq[[1]]
-    if (sets[[k]]$n_missing_retained > 0) {
-      stop(sets[[k]]$n_missing_retained, " of the loci used have missing ",
-        "genotypes; EHH-based statistics require complete data",
-        call. = FALSE
-      )
-    }
-    grp_tasks <- .chromosome_tasks(loci, sets[[k]], rows = rows_list[[k]])
-    sets[k] <- list(NULL)
-    tasks <- c(tasks, grp_tasks)
-    task_group <- c(task_group, rep(k, length(grp_tasks)))
-  }
-  rm(sets)
-  res <- ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm),
-    params,
-    n_cores = n_cores, loci = .scan_loci(loci, gpos), external = TRUE
-  )
-  # (as in .scan_single(), only the loci of the tasks are needed from now
-  # on; scores, statuses and standardisation, genome-wide, of all groups)
-  task_loci <- lapply(tasks, `[[`, "loci_index")
-  rm(tasks)
-  .collect_groups(loci, res, task_loci, task_group, freqs,
-    groups = names(rows_list), grouped = dplyr::is_grouped_df(.x),
-    stat = "ihh12", phased = TRUE, n_cores = n_cores
-  )
+  # (one statistic: see .scan_multi(), in R/scan_multi.R)
+  .scan_multi(.x, list(ihh12 = stat_ihh12(
+    maf = maf, cutoff = cutoff, max_extend = max_extend,
+    gap_scale = gap_scale, max_gap = max_gap, keep_low_freq = keep_low_freq,
+    trunc_ok = trunc_ok, map = map
+  )), n_cores = n_cores)[[1]]
 }

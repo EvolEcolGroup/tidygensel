@@ -144,3 +144,7 @@ adaptation in rhesus macaques. Evolution Letters 5: 408-421.
 Szpiech ZA (2024) selscan 2.0: scanning for sweeps in unphased data.
 Bioinformatics 40: btae006.
 }
+\seealso{
+\code{\link[=loci_ehh_stats]{loci_ehh_stats()}} computes XP-EHH and XP-nSL (or one of them
+with several sets of parameters) in one faster pass.
+}

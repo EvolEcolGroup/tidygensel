@@ -145,7 +145,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // ehh_scan_loci_cpp
-List ehh_scan_loci_cpp(Environment BM, List rows_list, IntegerVector cols, SEXP chrom, std::string stat, double maf, bool keep_low_freq, int n_cores);
+List ehh_scan_loci_cpp(Environment BM, List rows_list, IntegerVector cols, SEXP chrom, std::string stat, NumericVector maf, LogicalVector keep_low_freq, int n_cores);
 RcppExport SEXP _tidygensel_ehh_scan_loci_cpp(SEXP BMSEXP, SEXP rows_listSEXP, SEXP colsSEXP, SEXP chromSEXP, SEXP statSEXP, SEXP mafSEXP, SEXP keep_low_freqSEXP, SEXP n_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -155,8 +155,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< IntegerVector >::type cols(colsSEXP);
     Rcpp::traits::input_parameter< SEXP >::type chrom(chromSEXP);
     Rcpp::traits::input_parameter< std::string >::type stat(statSEXP);
-    Rcpp::traits::input_parameter< double >::type maf(mafSEXP);
-    Rcpp::traits::input_parameter< bool >::type keep_low_freq(keep_low_freqSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type maf(mafSEXP);
+    Rcpp::traits::input_parameter< LogicalVector >::type keep_low_freq(keep_low_freqSEXP);
     Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
     rcpp_result_gen = Rcpp::wrap(ehh_scan_loci_cpp(BM, rows_list, cols, chrom, stat, maf, keep_low_freq, n_cores));
     return rcpp_result_gen;

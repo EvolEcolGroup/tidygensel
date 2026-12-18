@@ -156,6 +156,20 @@ xpnsl <- loci_xpnsl(x, pop_a = "pop1", pop_b = "pop2")
 ihh12 <- loci_ihh12(x)
 ```
 
+The same scans run faster in two calls of `loci_ehh_stats()`, which
+compute several statistics in one pass and return the same results (see
+`vignette("tidygensel")`):
+
+```{r, eval = FALSE}
+single <- loci_ehh_stats(x,
+  ihs = stat_ihs(), nsl = stat_nsl(), ihh12 = stat_ihh12()
+)
+xp <- loci_ehh_stats(x,
+  xpehh = stat_xpehh(), xpnsl = stat_xpnsl(),
+  pop_a = "pop1", pop_b = "pop2"
+)
+```
+
 Each result has one row per locus. Loci without a score have a `status`
 explaining why (selscan omits them, with a warning in its log):
 

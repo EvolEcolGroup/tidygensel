@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-16 (laptopX1gen14; #30, #31 and #21 merged into `dev`, the notes copied to `main`, old branches deleted, the website public; gensel#8 and gensel#9 merged).
+Updated 2026-12-18 (laptopX1gen14; `feat/multi-stat` in both repositories, see `multi_stat.md`, pushed: #45 and gensel#11 into `dev`; before that, 2026-12-16: #30, #31 and #21 merged into `dev`, the notes copied to `main`, old branches deleted, the website public; gensel#8 and gensel#9 merged).
 For the next session: read this and `summary.md` first. History is in
 `progress.md`; the project, its parts and its conventions are in
 `project.md`, and the designs in the topic documents listed in `README.md`.
@@ -14,7 +14,10 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 | `main` | releases: 0.1.1 (`af15dc2`, #25); its website is at the root | none | yes | n/a |
 | `dev` | development: every PR targets `dev`, with one version bump each; 0.1.1.9000 and up; its website is in `dev/` | `main` | yes | n/a |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) and published by GitHub Pages at https://evolecolgroup.github.io/tidygensel/ (`main` at the root, `dev` in `dev/`) | none | yes (CI) | n/a |
-| gensel `dev` | development: 0.1.0.9002, with gensel#9 and gensel#8 | gensel `main` | yes | n/a |
+| `feat/multi-stat` | several statistics in one sweep (`loci_ehh_stats()`, `multi_stat.md`); worktree `~/project_temp/claude/tidygensel/multi` on laptopX1gen14; 0.1.1.9009 | `dev` 88bc005 | yes, #45 into `dev` | no |
+| gensel `feat/multi-stat` | `gensel ihs,nsl,ihh12`, mixed runs (`ihs,xpehh`); worktree `~/project_temp/claude/gensel/multi`; its submodule points to the branch above (033b825), to be moved to the merge commit on `dev`; 0.1.1.9003 | gensel `dev` 05c0f53 | yes, gensel#11 into `dev` | no |
+| gensel `dev` | development: 0.1.0.9002, with gensel#9 and gensel#8 (0.1.1.9003 with gensel#11) | gensel `main` | yes | n/a |
+| gensel `release/0.1.1` | gensel's `main` labelled 0.1.1, as tidygensel's (version only) | gensel `main` | yes, gensel#12 into `main` | no |
 
 All the older branches of tidygensel were merged and deleted on 2026-12-16.
 
@@ -22,8 +25,13 @@ Branch model (Andrea, 2026-12-10): `main` holds releases (x.y.z), `dev`
 development versions (x.y.z.9000 and up, one bump per merged PR, NEWS under
 `# tidygensel (development version)`). The pkgdown workflow deploys `main`
 at the root and `dev` into `dev/`, and stops if a branch has the wrong kind
-of version. gensel follows the same model: `main` 0.1.0, `dev` 0.1.0.9000 and up
-(`project(VERSION)` in CMakeLists.txt). gensel has no continuous integration:
+of version. gensel follows the same model (`project(VERSION)` in
+CMakeLists.txt), and its releases keep tidygensel's version (Andrea,
+2026-12-18): the two `main` branches carry the same x.y.z (gensel `main`
+built on the kernel of that tidygensel release), and both `dev` branches
+x.y.z.9xxx; gensel#12 makes gensel's `main` 0.1.1, gensel#11 its `dev`
+0.1.1.9003. When tidygensel is released, release gensel with the same
+version (its submodule at the release). gensel has no continuous integration:
 build and run `ctest` before merging.
 
 ## Next tasks

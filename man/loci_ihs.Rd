@@ -196,3 +196,7 @@ Biology and Evolution 31: 2824-2827.
 Szpiech ZA (2024) selscan 2.0: scanning for sweeps in unphased data.
 Bioinformatics 40: btae006.
 }
+\seealso{
+\code{\link[=loci_ehh_stats]{loci_ehh_stats()}} computes iHS, nSL and iHH12 (or one of
+them with several sets of parameters) in one faster pass.
+}

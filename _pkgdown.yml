@@ -10,6 +10,7 @@ reference:
       - loci_ihs
       - loci_ihh12
       - loci_xpehh
+      - loci_ehh_stats
   - title: "Standardising and summarising scores"
     contents:
       - standardise_by_freq
