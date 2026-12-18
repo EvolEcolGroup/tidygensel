@@ -2,12 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
-## 2026-12-18 (laptopX1gen14): several statistics in one sweep (local branches)
+## 2026-12-18 (laptopX1gen14): several statistics in one sweep (`feat/multi-stat`)
 
-- **Andrea:** on a local branch (not pushed), a syntax and implementation computing several statistics in one PBWT sweep, in tidygensel and gensel; decisions on the API (named list, `stat_*()` specs, sweep only, passes by maf/map) in `multi_stat.md`.
-- **tidygensel `feat/multi-stat`** (from dev 88bc005): 985a644 kernel scorers, one sweep loop; d87b7c9 `loci_ehh_stats()`; 8d39b4e version 0.1.1.9009. Outputs identical to `dev`; suite 2138 passed.
-- **gensel `feat/multi-stat`** (from dev 05c0f53): 6ec7433 `gensel ihs,nsl,ihh12`, `--max-extend-nsl`; ctest 14/14 with byte-identity tests.
-- **Speed (laptop, indicative):** iHS+nSL+iHH12 22-26% faster than separate calls, XP-EHH+XP-nSL 31%; single statistics unchanged.
+- **Andrea:** a syntax and implementation computing several statistics in one PBWT sweep, in tidygensel and gensel; decisions on the API (named list, `stat_*()` specs, sweep only, passes by maf/map) in `multi_stat.md`.
+- **tidygensel `feat/multi-stat`** (from dev 88bc005): 985a644 kernel scorers, one sweep loop; d87b7c9 `loci_ehh_stats()`; version 0.1.1.9009. Outputs identical to `dev`; suite 2138 passed.
+- **gensel `feat/multi-stat`** (from dev 05c0f53): 6ec7433 `gensel ihs,nsl,ihh12`, `--max-extend-nsl`; ed50320 mixed runs (`ihs,nsl,xpehh,xpnsl`); ctest 17/17 with byte-identity tests.
+- **Speed (laptop; Andrea: a few checks, no large benchmark):** R iHS+nSL+iHH12 22-26% faster than separate calls, XP pair 31%; gensel 34-57%; single statistics unchanged in both.
 - **selscan 3.1** shares only the loading across statistics (read from source).
 
 ## 2026-12-16 (laptopX1gen14): gensel#8 and gensel#9 merged; README leads with total times
