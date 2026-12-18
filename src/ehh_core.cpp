@@ -667,25 +667,30 @@ inline void merge_block_buckets(int n, int cap, int n_ev,
   cv.wc.resize(n_ev);
   int* EHH_RESTRICT tc_out = cv.tc.data();
   double* EHH_RESTRICT wc_out = cv.wc.data();
-  int ev = n_ev;
-  int start = 0;
-  for (int t = cap; t >= 1; t--) {
-    int end = cnt[t];
-    if (end == start) continue;
-    int64_t acc = 0;
-    for (int j = start; j < end; j++) {
-      const int i = sorted[j];
-      const int L = lo[i - 1];
-      const int R = hi[i];
-      const int km = ek[i];
-      acc += static_cast<int64_t>(km - ek[L]) * (ek[R + 1] - km);
-      hi[L] = static_cast<Idx>(R);
-      lo[R] = static_cast<Idx>(L);
-    }
-    --ev;
+  // one loop over the edges in the order of their offsets (decreasing),
+  // without a branch per bucket (their sizes are hard to predict): each
+  // edge writes the event of its bucket so far to the current slot, which
+  // moves on after the last edge of the bucket (the next edge has another
+  // offset, or there is none)
+  (void)cap;
+  int ev = n_ev - 1;
+  int64_t acc = 0;
+  int t_next = (n > 0) ? et[sorted[0]] : 0;
+  for (int j = 0; j < n; j++) {
+    const int i = sorted[j];
+    const int t = t_next;
+    const int L = lo[i - 1];
+    const int R = hi[i];
+    const int km = ek[i];
+    acc += static_cast<int64_t>(km - ek[L]) * (ek[R + 1] - km);
+    hi[L] = static_cast<Idx>(R);
+    lo[R] = static_cast<Idx>(L);
+    t_next = (j + 1 < n) ? et[sorted[j + 1]] : 0;
     tc_out[ev] = t;
     wc_out[ev] = static_cast<double>(acc);
-    start = end;
+    const bool last = (t_next != t);
+    ev -= last;
+    acc = last ? 0 : acc;
   }
 }
 
