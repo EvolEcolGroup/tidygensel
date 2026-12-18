@@ -189,16 +189,27 @@ struct PairCurve {
     return H(P);
   }
 
+  // the number of matching pairs at offset t (after the events up to t)
+  double P_at(int t) const {
+    double P = P0;
+    for (size_t j = 0; j < tc.size() && tc[j] <= t; j++) P -= wc[j];
+    return P;
+  }
+
   // first offset t >= 1 at which EHH <= cutoff (T_INF if never within the
-  // recorded change points), or 0 if EHH at the core (H0) is already <=
-  // cutoff (selscan then never enters its loop)
-  int first_decay(double cutoff, double H0) const {
+  // recorded change points up to offset limit), or 0 if EHH at the core
+  // (H0) is already <= cutoff (selscan then never enters its loop). The
+  // limit is the cap the curve was asked for: a curve shared by several
+  // statistics (CurveCache) may hold events beyond it, which are ignored,
+  // so that the result is that of the curve built to the cap
+  int first_decay(double cutoff, double H0, int limit = T_INF) const {
     if (H0 <= cutoff) return 0;
     double P = P0;
     size_t j = 0;
-    while (j < tc.size() && tc[j] <= 1) P -= wc[j++];
+    const size_t nc = tc.size();
+    while (j < nc && tc[j] <= 1 && tc[j] <= limit) P -= wc[j++];
     if (H(P) <= cutoff) return 1;
-    while (j < tc.size()) {
+    while (j < nc && tc[j] <= limit) {
       int t = tc[j];
       P -= wc[j++];
       if (H(P) <= cutoff) return t;
@@ -209,12 +220,13 @@ struct PairCurve {
   // first offset t >= 1 at which no pairs are left, i.e. all the
   // haplotypes of the curve are distinct (T_INF if never within the
   // recorded change points). Used with alt, whose EHH is then 1 / m > 0
-  int first_distinct() const {
+  int first_distinct(int limit = T_INF) const {
     double P = P0;
     size_t j = 0;
-    while (j < tc.size() && tc[j] <= 1) P -= wc[j++];
+    const size_t nc = tc.size();
+    while (j < nc && tc[j] <= 1 && tc[j] <= limit) P -= wc[j++];
     if (P < 0.5) return 1;
-    while (j < tc.size()) {
+    while (j < nc && tc[j] <= limit) {
       int t = tc[j];
       P -= wc[j++];
       if (P < 0.5) return t;
@@ -1339,23 +1351,54 @@ struct Scorer {
   virtual void score(int r, int s, Pbwt& pb) = 0;
 };
 
-class SingleScorer final : public Scorer {
- public:
-  SingleScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
-               const SweepGeometry& g, bool forward)
-    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
-      M(p.phased ? 2 * static_cast<int>(task.rows.size())
-                 : static_cast<int>(task.rows.size())),
-      n_val(p.phased ? 2 : 4), dir(forward ? 0 : 1), // forward = downstream
-      wk(M) {
+// The curves of the allele blocks at the current core, shared by the
+// single-population scorers of a sweep (iHS and nSL, possibly several
+// times with different parameters). The curve of block b holds the events
+// of its edges up to offset cap[b], whatever the statistic: the blocks and
+// their divergences are those of the PBWT after the core, the same for all
+// scorers (only the cutoff of the early check in build_block_curve() and
+// the alt rule of H() depend on the statistic, and are applied by each
+// scorer). A scorer asks for the events up to its own cap: if the curve
+// already has them, it is not built again, and the scorer reads only the
+// events up to its cap (PairCurve::first_decay() and first_distinct() with
+// a limit; the integrals never go beyond it), so that its results are
+// those of its own curves.
+struct CurveCache {
+  int q = -1;               // the core of the curves
+  int cap[3] = {-1, -1, -1}; // events up to cap[b] (-1: not built)
+  PairCurve cv[3];
+  BlockCurveWork wk;
+
+  explicit CurveCache(int M) : wk(M) {
     for (int b = 0; b < 3; b++) {
       cv[b].tc.reserve(M);
       cv[b].wc.reserve(M);
     }
+  }
+  // at a new core, forget the curves of the previous one
+  void at_core(int q_now) {
+    if (q_now == q) return;
+    q = q_now;
+    cap[0] = cap[1] = cap[2] = -1;
+  }
+};
+
+class SingleScorer final : public Scorer {
+ public:
+  // cache: shared with the other single-population scorers of the sweep,
+  // or null for a cache of its own
+  SingleScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
+               const SweepGeometry& g, bool forward,
+               CurveCache* cache = nullptr)
+    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
+      M(p.phased ? 2 * static_cast<int>(task.rows.size())
+                 : static_cast<int>(task.rows.size())),
+      n_val(p.phased ? 2 : 4), dir(forward ? 0 : 1), // forward = downstream
+      own(cache ? nullptr : new CurveCache(M)),
+      cache(cache ? cache : own.get()) {
     cc.tc.reserve(M);
     cc.wc.reserve(M);
   }
-
   void score(int r, int s, Pbwt& pb) override {
 
     int q = r;
@@ -1405,29 +1448,53 @@ class SingleScorer final : public Scorer {
     // blocks 0 and 2 first get the events up to the larger guess, and every
     // block finally has the events up to min(T_star, t_cap).
     int start[3] = {0, m[0], m[0] + m[1]};
+    // the curves of the blocks, possibly shared with other scorers (see
+    // CurveCache); this scorer reads the events up to cap[b]
+    cache->at_core(q);
+    PairCurve* cv = cache->cv;
+    for (int b = 0; b < 3; b++) cv[b].alt = p.alt;
     int cap[3] = {-1, -1, -1}; // -1: block not built yet
     auto build = [&](int b, int c, bool check_cut) -> bool {
+      const bool check = check_cut && c < t_cap && cutoff < 1.0;
+      if (cache->cap[b] >= c) {
+        // the curve has the events up to c: only the early check of
+        // build_block_curve() (EHH at c above the cutoff; with m[b] <= 1 or
+        // c <= 0, P_at(c) is P0, as there)
+        if (check && cv[b].H(cv[b].P_at(c)) > cutoff) return false;
+        cap[b] = c;
+        return true;
+      }
       cv[b].P0 = n_pairs(m[b]);
       cv[b].m = m[b];
-      cv[b].alt = p.alt;
       bool built = build_block_curve(pb.d.data() + start[b], m[b], q, c,
-                                     cutoff, check_cut && c < t_cap && cutoff < 1.0,
-                                     cv[b], wk);
+                                     cutoff, check, cv[b], cache->wk);
+      cache->cap[b] = built ? c : -1;
       if (built) cap[b] = c;
       return built;
     };
     auto build_to_decay = [&](int b, int c0) -> int {
+      // the curve of another scorer may already show the decay: the first
+      // offset at which EHH falls to the cutoff is the same whatever the
+      // cap with which it is found (within t_cap), so no curve is built
+      const int c_have = std::min(cache->cap[b], t_cap);
+      if (c_have >= 0) {
+        int T = cv[b].first_decay(cutoff, 1.0, c_have);
+        if (T != T_INF) {
+          cap[b] = c_have;
+          return T;
+        }
+      }
       int c = c0;
       while (!build(b, c, true)) {
         c = DecayCap::next(c, t_cap);
       }
-      int T = cv[b].first_decay(cutoff, 1.0);
+      int T = cv[b].first_decay(cutoff, 1.0, cap[b]);
       while (T == T_INF && cap[b] < t_cap) {
         c = DecayCap::next(cap[b], t_cap);
         while (!build(b, c, true)) {
           c = DecayCap::next(c, t_cap);
         }
-        T = cv[b].first_decay(cutoff, 1.0);
+        T = cv[b].first_decay(cutoff, 1.0, cap[b]);
       }
       return T;
     };
@@ -1464,7 +1531,7 @@ class SingleScorer final : public Scorer {
       for (int b = 0; b < (p.phased ? 2 : 3); b++) {
         if (m[b] < 2) continue;
         if (cap[b] < lim) build(b, lim, false);
-        int z = cv[b].first_distinct();
+        int z = cv[b].first_distinct(cap[b]);
         if (z == T_INF) {
           T_u = T_INF;
           break;
@@ -1520,9 +1587,10 @@ class SingleScorer final : public Scorer {
   const ScanOutput o;
   const SweepGeometry& g;
   const int n, M, n_val, dir;
-  BlockCurveWork wk;
+  std::unique_ptr<CurveCache> own; // the cache, if not shared
+  CurveCache* cache;
   DecayCap dcap[3]; // one per block (allele)
-  PairCurve cv[3], cc;
+  PairCurve cc;
 };
 
 /******************************************************************************/
@@ -2008,6 +2076,11 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
   if (M == 0) return; // no haplotypes: no core can be scored
   std::vector<std::unique_ptr<Scorer>> scorers;
   scorers.reserve(ps.size());
+  // the curves of the allele blocks, shared by the iHS and nSL scorers
+  int n_single = 0;
+  for (const ScanParams& p : ps) n_single += (!p.xp && p.stat != 2);
+  std::unique_ptr<CurveCache> shared(n_single > 1 ? new CurveCache(M)
+                                                  : nullptr);
   for (size_t k = 0; k < ps.size(); k++) {
     const ScanParams& p = ps[k];
     if (p.xp) {
@@ -2016,11 +2089,25 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
       scorers.emplace_back(
         new Ihh12Scorer(task, p, outs[k], *geos[k], forward));
     } else {
-      scorers.emplace_back(
-        new SingleScorer(task, p, outs[k], *geos[k], forward));
+      scorers.emplace_back(new SingleScorer(task, p, outs[k], *geos[k],
+                                           forward, shared.get()));
     }
   }
   const int n_sc = static_cast<int>(scorers.size());
+  // the order in which the scorers are called at a core: the results do
+  // not depend on it, but the single-population scorers that share the
+  // curves (CurveCache) do less work if those that need the longest curves
+  // come first: the lowest cutoff first (nSL, whose cutoff is 0, before
+  // iHS), so that the curves they build often hold the events that the
+  // others need
+  std::vector<int> order(n_sc);
+  for (int k = 0; k < n_sc; k++) order[k] = k;
+  std::stable_sort(order.begin(), order.end(), [&](int i, int j) {
+    const bool si = !ps[i].xp && ps[i].stat != 2;
+    const bool sj = !ps[j].xp && ps[j].stat != 2;
+    if (si != sj) return si;
+    return si && ps[i].cutoff < ps[j].cutoff;
+  });
   const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
   int al_cnt[3];
@@ -2033,7 +2120,7 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
     }
     pb.update(r, x, al_cnt);
     if (!task.is_core[s]) continue;
-    for (int k = 0; k < n_sc; k++) scorers[k]->score(r, s, pb);
+    for (int k : order) scorers[k]->score(r, s, pb);
   }
 }
 
