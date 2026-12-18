@@ -136,6 +136,8 @@
 #'
 #' Szpiech ZA (2024) selscan 2.0: scanning for sweeps in unphased data.
 #' Bioinformatics 40: btae006.
+#' @seealso [loci_ehh_stats()] computes iHS, nSL and iHH12 (or one of
+#'   them with several sets of parameters) in one faster pass.
 #' @export
 #' @examples
 #' x <- example_phased_gt()

@@ -21,6 +21,7 @@ selection on `gen_tibble` objects from `tidypopgen`:
 - the cross-population EHH, XP-EHH (`loci_xpehh()`), and XP-nSL
   (`loci_xpnsl()`), between two populations;
 - iHH12 (`loci_ihh12()`), which is sensitive to soft sweeps;
+- several of these statistics in one faster call (`loci_ehh_stats()`);
 - windows enriched in extreme scores (`windows_extreme_scores()`).
 
 For advice on how to choose statistics and parameters, prepare the data and
@@ -255,6 +256,60 @@ ihs_unphased[ihs_unphased$status == "ok", c(
   "group", "name", "freq", "lr2", "lr0", "ihs", "ihs_std"
 )]
 ```
+
+## Several statistics at once
+
+Most of the time of a scan goes into sorting the haplotypes along the
+chromosome (see "How it works" below), which is the same for every
+statistic. `loci_ehh_stats()` computes several statistics in one pass:
+each statistic is given as a named argument, built with `stat_ihs()`,
+`stat_nsl()`, `stat_ihh12()`, `stat_xpehh()` or `stat_xpnsl()`, which take
+the same arguments, with the same defaults, as the matching `loci_*()`
+function:
+
+```{r}
+res <- loci_ehh_stats(
+  x_grouped,
+  ihs = stat_ihs(),
+  nsl = stat_nsl(max_extend = 200),
+  ihh12 = stat_ihh12()
+)
+names(res)
+res$nsl[res$nsl$status == "ok", ]
+```
+
+The result is a list with one tibble per argument, named after it; each is
+identical to that of the separate call, e.g. `res$nsl` to
+`loci_nsl(x_grouped, max_extend = 200)`:
+
+```{r}
+identical(res$ihs, loci_ihs(x_grouped))
+```
+
+The arguments of the call (`maf`, `keep_low_freq`, `phased`, `n_cores`)
+apply to all statistics; `maf` and `keep_low_freq` are only defaults, which
+a statistic can override (`stat_ihs(maf = 0.1)`). The same statistic can be
+given several times with different parameters, e.g.
+`ihs = stat_ihs(), ihs_c10 = stat_ihs(cutoff = 0.1)`. Statistics that use
+the same loci (the same `maf` and `keep_low_freq`, and the same map) share
+one pass; the others get a pass of their own, still in the same call.
+
+The two cross-population statistics are computed together in the same way,
+with `pop_a` and `pop_b` given in the call:
+
+```{r}
+xp <- loci_ehh_stats(
+  x_grouped,
+  xpehh = stat_xpehh(),
+  xpnsl = stat_xpnsl(),
+  pop_a = "pop1", pop_b = "pop2"
+)
+xp$xpnsl[xp$xpnsl$status == "ok", ]
+```
+
+Within-population and cross-population statistics need separate calls.
+The command-line program gensel offers the same with a list of statistics
+(e.g. `gensel ihs,nsl,xpehh`), and also mixes the two kinds in one run.
 
 ## How it works
 

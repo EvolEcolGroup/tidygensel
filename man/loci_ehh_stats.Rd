@@ -110,11 +110,11 @@ statistic and its parameters, for \code{loci_ehh_stats()}.
 }
 \description{
 \code{loci_ehh_stats()} computes several statistics (or one statistic with
-several sets of parameters) on the same data in one call. The statistics
-that can share it decode the genotypes and update the positional
-Burrows-Wheeler transform of each chromosome once for all of them, which
-is the larger part of the work of a scan; each statistic then scores the
-cores itself. Each element of the result is identical to what the
+several sets of parameters) on the same data in one call. Statistics that
+use the same loci decode the genotypes and update the positional
+Burrows-Wheeler transform of each chromosome once for all of them (the
+larger part of the work of a scan); each statistic then scores the cores
+itself. Each element of the result is identical to what the
 corresponding function (\code{\link[=loci_ihs]{loci_ihs()}}, \code{\link[=loci_nsl]{loci_nsl()}}, \code{\link[=loci_ihh12]{loci_ihh12()}},
 \code{\link[=loci_xpehh]{loci_xpehh()}}, \code{\link[=loci_xpnsl]{loci_xpnsl()}}) returns with the same arguments.
 }
@@ -138,8 +138,10 @@ XP-nSL): make two calls for both.
 
 The time saved depends on the size of the sample: the updates of the
 transform, shared by the statistics of a pass, take from a fifth of the
-time of a scan to most of it with many haplotypes (see the article on
-speed on the package's website).
+time of a scan to most of it with many haplotypes. For example, with 1000
+haplotypes and 300,000 loci, iHS, nSL and iHH12 took about a quarter
+less time in one call than in three, and XP-EHH and XP-nSL a third less
+than in two.
 }
 \examples{
 x <- example_phased_gt()

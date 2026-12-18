@@ -94,6 +94,12 @@ xpehh <- loci_xpehh(x_grouped, pop_a = "pop1", pop_b = "pop2")
 # iHH12 (soft sweeps)
 ihh12 <- loci_ihh12(x_grouped)
 
+# several statistics in one faster call: a list of tibbles, each identical
+# to the separate call (res$ihs to loci_ihs(x_grouped), ...)
+res <- loci_ehh_stats(x_grouped,
+  ihs = stat_ihs(), nsl = stat_nsl(), ihh12 = stat_ihh12()
+)
+
 # windows enriched in extreme scores
 windows_extreme_scores(nsl, n_quantiles = 1)
 

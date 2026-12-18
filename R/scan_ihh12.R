@@ -34,6 +34,8 @@
 #' Rahman A, Smith TQ, Szpiech ZA (2026) Selection scans and downstream
 #' analysis with selscan. Human Population Genetics and Genomics 6(2): 0005.
 #' \doi{10.47248/hpgg2606020005}
+#' @seealso [loci_ehh_stats()] computes iHH12 with iHS and nSL in one
+#'   faster pass.
 #' @export
 #' @examples
 #' x <- example_phased_gt()
