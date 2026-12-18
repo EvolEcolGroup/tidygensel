@@ -28,12 +28,14 @@
 #' statistics (iHS, nSL, iHH12) or all cross-population statistics (XP-EHH,
 #' XP-nSL): make two calls for both.
 #'
-#' The time saved depends on the size of the sample: the updates of the
-#' transform, shared by the statistics of a pass, take from a fifth of the
-#' time of a scan to most of it with many haplotypes. For example, with 1000
-#' haplotypes and 300,000 loci, iHS, nSL and iHH12 took about a quarter
-#' less time in one call than in three, and XP-EHH and XP-nSL a third less
-#' than in two.
+#' Within a pass, iHS and nSL also share the EHH curves of each core (as do
+#' XP-EHH and XP-nSL): the curves do not depend on the statistic, so each is
+#' built once, as far as the statistic that needs it furthest. Such a pair
+#' then takes little more time than its slower statistic alone. For example,
+#' with 8000 haplotypes and 100,000 loci, iHS and nSL took 1.6 s in one call
+#' and 3.1 s in two, and XP-EHH and XP-nSL 4.5 s in one call and 8.7 s in
+#' two (laptop, one thread). iHH12 shares only the pass, which saves from a
+#' fifth of the time of its scan to most of it with many haplotypes.
 #'
 #' @param .x a [`tidypopgen::gen_tibble`], possibly grouped by population (as
 #'   for [loci_ihs()]); for cross-population statistics, grouped by
