@@ -1598,14 +1598,43 @@ class SingleScorer final : public Scorer {
 
 // Output columns (per direction): ihh_pop1, ihh_pop2
 
+// The three curves of a cross-population core (pooled, population 0,
+// population 1), shared by the XP scorers of a sweep (XP-EHH and XP-nSL),
+// as CurveCache for the single-population scorers: they hold the events up
+// to cap, whatever the statistic, and each scorer reads them up to its own
+// cap.
+struct XpCurveCache {
+  int q = -1;   // the core of the curves
+  int cap = -1; // events up to cap (-1: not built)
+  PairCurve cvs[3];
+  XpCurveWork wk;
+
+  explicit XpCurveCache(int M) : wk(M) {
+    for (int c = 0; c < 3; c++) {
+      cvs[c].tc.reserve(M);
+      cvs[c].wc.reserve(M);
+    }
+  }
+  void at_core(int q_now) {
+    if (q_now == q) return;
+    q = q_now;
+    cap = -1;
+  }
+};
+
 class XpScorer final : public Scorer {
  public:
+  // cache: shared with the other XP scorers of the sweep, or null for a
+  // cache of its own
   XpScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
-           const SweepGeometry& g, bool forward)
+           const SweepGeometry& g, bool forward,
+           XpCurveCache* cache = nullptr)
     : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
       M(p.phased ? 2 * static_cast<int>(task.rows.size())
                  : static_cast<int>(task.rows.size())),
-      n_val(2), dir(forward ? 0 : 1), hap_pop(M), wk(M) {
+      n_val(2), dir(forward ? 0 : 1), hap_pop(M),
+      own(cache ? nullptr : new XpCurveCache(M)),
+      cache(cache ? cache : own.get()) {
     int n_ind = static_cast<int>(task.rows.size());
     for (int i = 0; i < n_ind; i++) {
       if (p.phased) {
@@ -1628,14 +1657,6 @@ class XpScorer final : public Scorer {
     // data from a single individual: its EHH is not defined, and every core
     // gets ST_TOO_FEW (see ehh_core.h)
     too_few = m_pop[0] < (p.alt ? 1 : 2) || m_pop[1] < (p.alt ? 1 : 2);
-    for (int c = 0; c < 3; c++) {
-      cvs[c].tc.reserve(M);
-      cvs[c].wc.reserve(M);
-      cvs[c].alt = p.alt;
-    }
-    cv_pool.m = M;
-    cv_pop[0].m = m_pop[0];
-    cv_pop[1].m = m_pop[1];
   }
 
   void score(int r, int s, Pbwt& pb) override {
@@ -1655,16 +1676,41 @@ class XpScorer final : public Scorer {
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
+    // the curves, possibly shared with another XP scorer (see
+    // XpCurveCache), read up to the cap of this scorer
+    cache->at_core(q);
+    PairCurve* cvs = cache->cvs;
+    PairCurve& cv_pool = cvs[0];
+    PairCurve* cv_pop = cvs + 1;
+    const int m_c[3] = {M, m_pop[0], m_pop[1]};
+    for (int c = 0; c < 3; c++) {
+      cvs[c].alt = p.alt;
+      cvs[c].m = m_c[c];
+    }
+    // the decay of the pooled EHH may already be in the shared curves (it
+    // is the same whatever the cap with which it is found, within t_cap)
+    int T_pool = T_INF;
+    bool found = false;
+    const int c_have = std::min(cache->cap, t_cap);
+    if (c_have >= 0) {
+      T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0), c_have);
+      found = (T_pool != T_INF || c_have >= t_cap);
+    }
     // Build the kept edges up to the decay cap and the three curves (the retry
     // loop is kept for safety; dcap.first(..., true) is a proven bound).
-    int T_pool;
-    for (int cap = dcap.first(q, t_cap, true);;
-         cap = DecayCap::next(cap, t_cap)) {
-      wk.build_from_pbwt(pb.a.data(), pb.d.data(), hap_pop.data(), pop_split,
-                         m_pop[0], pb.cnt, M, m_pop[1], q, cap);
-      build_xp_curves(wk, cap, cvs);
-      T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0));
-      if (cap >= t_cap || T_pool != T_INF) break;
+    if (!found) {
+      for (int cap = dcap.first(q, t_cap, true);;
+           cap = DecayCap::next(cap, t_cap)) {
+        if (cap > cache->cap) {
+          cache->wk.build_from_pbwt(pb.a.data(), pb.d.data(), hap_pop.data(),
+                                    pop_split, m_pop[0], pb.cnt, M, m_pop[1],
+                                    q, cap);
+          build_xp_curves(cache->wk, cap, cvs);
+          cache->cap = cap;
+        }
+        T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0), cap);
+        if (cap >= t_cap || T_pool != T_INF) break;
+      }
     }
     dcap.update(q, T_pool);
 
@@ -1699,12 +1745,9 @@ class XpScorer final : public Scorer {
   int m_pop[2] = {0, 0};
   bool pop_split = true;
   bool too_few = false;
-  XpCurveWork wk;
+  std::unique_ptr<XpCurveCache> own; // the cache, if not shared
+  XpCurveCache* cache;
   DecayCap dcap;
-  // pooled curve and curves of each population
-  PairCurve cvs[3];
-  PairCurve& cv_pool = cvs[0];
-  PairCurve* cv_pop = cvs + 1;
 };
 
 /******************************************************************************/
@@ -2081,10 +2124,16 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
   for (const ScanParams& p : ps) n_single += (!p.xp && p.stat != 2);
   std::unique_ptr<CurveCache> shared(n_single > 1 ? new CurveCache(M)
                                                   : nullptr);
+  // and the curves of the XP scorers
+  int n_xp = 0;
+  for (const ScanParams& p : ps) n_xp += p.xp;
+  std::unique_ptr<XpCurveCache> shared_xp(n_xp > 1 ? new XpCurveCache(M)
+                                                   : nullptr);
   for (size_t k = 0; k < ps.size(); k++) {
     const ScanParams& p = ps[k];
     if (p.xp) {
-      scorers.emplace_back(new XpScorer(task, p, outs[k], *geos[k], forward));
+      scorers.emplace_back(new XpScorer(task, p, outs[k], *geos[k], forward,
+                                        shared_xp.get()));
     } else if (p.stat == 2) {
       scorers.emplace_back(
         new Ihh12Scorer(task, p, outs[k], *geos[k], forward));
@@ -2102,11 +2151,11 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
   // others need
   std::vector<int> order(n_sc);
   for (int k = 0; k < n_sc; k++) order[k] = k;
+  // (the same for the XP scorers, which share XpCurveCache)
+  auto kind = [&](int i) { return ps[i].xp ? 1 : (ps[i].stat == 2 ? 2 : 0); };
   std::stable_sort(order.begin(), order.end(), [&](int i, int j) {
-    const bool si = !ps[i].xp && ps[i].stat != 2;
-    const bool sj = !ps[j].xp && ps[j].stat != 2;
-    if (si != sj) return si;
-    return si && ps[i].cutoff < ps[j].cutoff;
+    if (kind(i) != kind(j)) return kind(i) < kind(j);
+    return kind(i) < 2 && ps[i].cutoff < ps[j].cutoff;
   });
   const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
