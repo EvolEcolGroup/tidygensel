@@ -356,6 +356,7 @@ struct BlockCurveWork {
   std::vector<int> et;       // kept edge offsets (et[1..n])
   std::vector<int> cnt;      // counting-sort histogram / bucket ends (1..c)
   std::vector<Edge> sorted;  // kept (edge index i, offset t) sorted by desc t
+  std::vector<int> ord;      // kept edge indices (1..n) sorted by descending t
   std::vector<int> iota;     // precomputed 0, 1, ..., M for fast lo/hi reset
   std::vector<int> lo, hi;   // compressed run endpoints (0..n)
   std::vector<int64_t> wsum; // weight accumulator per offset (1..c), always 0 between calls
@@ -363,7 +364,7 @@ struct BlockCurveWork {
   EventAccumulator acc;      // fallback accumulator (when c > 4 * n + 64)
 
   explicit BlockCurveWork(int M)
-    : ek(M + 2), et(M + 2), sorted(M + 1), iota(M + 1), lo(M + 1), hi(M + 1),
+    : ek(M + 2), et(M + 2), sorted(M + 1), ord(M + 1), iota(M + 1), lo(M + 1), hi(M + 1),
       stack(M + 1) {
     for (int i = 0; i <= M; i++) iota[i] = i;
   }
@@ -1363,393 +1364,6 @@ struct Scorer {
 // events up to its cap (PairCurve::first_decay() and first_distinct() with
 // a limit; the integrals never go beyond it), so that its results are
 // those of its own curves.
-struct CurveCache {
-  int q = -1;               // the core of the curves
-  int cap[3] = {-1, -1, -1}; // events up to cap[b] (-1: not built)
-  PairCurve cv[3];
-  BlockCurveWork wk;
-
-  explicit CurveCache(int M) : wk(M) {
-    for (int b = 0; b < 3; b++) {
-      cv[b].tc.reserve(M);
-      cv[b].wc.reserve(M);
-    }
-  }
-  // at a new core, forget the curves of the previous one
-  void at_core(int q_now) {
-    if (q_now == q) return;
-    q = q_now;
-    cap[0] = cap[1] = cap[2] = -1;
-  }
-};
-
-class SingleScorer final : public Scorer {
- public:
-  // cache: shared with the other single-population scorers of the sweep,
-  // or null for a cache of its own
-  SingleScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
-               const SweepGeometry& g, bool forward,
-               CurveCache* cache = nullptr)
-    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
-      M(p.phased ? 2 * static_cast<int>(task.rows.size())
-                 : static_cast<int>(task.rows.size())),
-      n_val(p.phased ? 2 : 4), dir(forward ? 0 : 1), // forward = downstream
-      own(cache ? nullptr : new CurveCache(M)),
-      cache(cache ? cache : own.get()) {
-    cc.tc.reserve(M);
-    cc.wc.reserve(M);
-  }
-  void score(int r, int s, Pbwt& pb) override {
-
-    int q = r;
-    // counts of each allele at the core (the sizes of the blocks)
-    const int* m = pb.cnt;
-    // a core must be polymorphic, i.e. carry both alleles (unphased: allele
-    // 1 is absent if all individuals are homozygous 0, allele 0 if all are
-    // homozygous 2); other cores are skipped, with status ST_NOT_CORE, as in
-    // XpScorer. (An all-heterozygous unphased core carries both alleles:
-    // it has too many hets if maf > 0, below, and too few homozygotes
-    // otherwise.)
-    if (m[0] == M || m[p.phased ? 1 : 2] == M) return;
-    int* status = o.status + dir * n;
-
-    if (!p.phased) {
-      // too many heterozygotes: decided from the counts alone, before the
-      // curves are built
-      double freq_het = m[1] / static_cast<double>(M);
-      if (freq_het > 1 - p.maf) {
-        status[s] = ST_HETS;
-        return;
-      }
-    }
-    // too few haplotypes (phased) or homozygous individuals (unphased)
-    // carrying the derived or the ancestral allele for their EHH to be
-    // defined: fewer than 2, or 1 with alt (see ST_TOO_FEW in ehh_core.h)
-    if (m[p.phased ? 1 : 2] < (p.alt ? 1 : 2) || m[0] < (p.alt ? 1 : 2)) {
-      status[s] = ST_TOO_FEW;
-      return;
-    }
-
-    // the largest offset that can be needed
-    int T_m = g.first_max_extend(q, p.max_extend, p.stat);
-    int t_cap = std::min(q, T_m);
-
-    int b_der = p.phased ? 1 : 2;
-    int b_anc = 0;
-    double cutoff = p.cutoff;
-
-    // EHH curve within each allele: the haplotypes carrying allele b form
-    // a block of the sorted order, and the edges between blocks have
-    // len = -1, so that each block is a separate sorted list. Phased data:
-    // the curve of each allele is integrated up to its own decay (or less),
-    // so that each block first gets the events up to the guess of its own
-    // decay (see DecayCap). Unphased data: the curves of the blocks are
-    // also merged and integrated up to the later decay (T_star), so that
-    // blocks 0 and 2 first get the events up to the larger guess, and every
-    // block finally has the events up to min(T_star, t_cap).
-    int start[3] = {0, m[0], m[0] + m[1]};
-    // the curves of the blocks, possibly shared with other scorers (see
-    // CurveCache); this scorer reads the events up to cap[b]
-    cache->at_core(q);
-    PairCurve* cv = cache->cv;
-    for (int b = 0; b < 3; b++) cv[b].alt = p.alt;
-    int cap[3] = {-1, -1, -1}; // -1: block not built yet
-    auto build = [&](int b, int c, bool check_cut) -> bool {
-      const bool check = check_cut && c < t_cap && cutoff < 1.0;
-      if (cache->cap[b] >= c) {
-        // the curve has the events up to c: only the early check of
-        // build_block_curve() (EHH at c above the cutoff; with m[b] <= 1 or
-        // c <= 0, P_at(c) is P0, as there)
-        if (check && cv[b].H(cv[b].P_at(c)) > cutoff) return false;
-        cap[b] = c;
-        return true;
-      }
-      cv[b].P0 = n_pairs(m[b]);
-      cv[b].m = m[b];
-      bool built = build_block_curve(pb.d.data() + start[b], m[b], q, c,
-                                     cutoff, check, cv[b], cache->wk);
-      cache->cap[b] = built ? c : -1;
-      if (built) cap[b] = c;
-      return built;
-    };
-    auto build_to_decay = [&](int b, int c0) -> int {
-      // the curve of another scorer may already show the decay: the first
-      // offset at which EHH falls to the cutoff is the same whatever the
-      // cap with which it is found (within t_cap), so no curve is built
-      const int c_have = std::min(cache->cap[b], t_cap);
-      if (c_have >= 0) {
-        int T = cv[b].first_decay(cutoff, 1.0, c_have);
-        if (T != T_INF) {
-          cap[b] = c_have;
-          return T;
-        }
-      }
-      int c = c0;
-      while (!build(b, c, true)) {
-        c = DecayCap::next(c, t_cap);
-      }
-      int T = cv[b].first_decay(cutoff, 1.0, cap[b]);
-      while (T == T_INF && cap[b] < t_cap) {
-        c = DecayCap::next(cap[b], t_cap);
-        while (!build(b, c, true)) {
-          c = DecayCap::next(c, t_cap);
-        }
-        T = cv[b].first_decay(cutoff, 1.0, cap[b]);
-      }
-      return T;
-    };
-    int c_anc0 = dcap[b_anc].first(q, t_cap, false);
-    int c_der0 = dcap[b_der].first(q, t_cap, false);
-    if (!p.phased) {
-      int c = std::max(c_anc0, c_der0);
-      c_anc0 = c;
-      c_der0 = c;
-    }
-    // EHH starts at 1 at the core (as in selscan)
-    int T_a = build_to_decay(b_anc, c_anc0);
-    int T_d = build_to_decay(b_der, c_der0);
-    dcap[b_der].update(q, T_d);
-    dcap[b_anc].update(q, T_a);
-    int T_star = std::max(T_d, T_a);
-    if (!p.phased && p.stat == 1 && T_star != T_INF) {
-      // unphased nSL has no cutoff: the complementary curves are integrated
-      // until their own EHH is 0, i.e. until all individuals are distinct
-      // (the heterozygotes too), or up to the maximum extension, as in
-      // selscan v3 (v2.0 stopped them with the homozygous curves)
-      int T_h = build_to_decay(1, std::min(T_star, t_cap));
-      T_star = std::max(T_star, T_h);
-    }
-    if (p.alt) {
-      // with alt, EHH never falls below 1 / m, and selscan v3.1.0 also stops
-      // the extension once all haplotypes (unphased: all individuals,
-      // heterozygotes included) are distinct. The alleles (genotypes) are
-      // distinct at the core, so that is the latest offset at which the
-      // members of each block are all distinct; it matters only if earlier
-      // than T_star
-      int lim = std::min(T_star, t_cap);
-      int T_u = 0;
-      for (int b = 0; b < (p.phased ? 2 : 3); b++) {
-        if (m[b] < 2) continue;
-        if (cap[b] < lim) build(b, lim, false);
-        int z = cv[b].first_distinct(cap[b]);
-        if (z == T_INF) {
-          T_u = T_INF;
-          break;
-        }
-        T_u = std::max(T_u, z);
-      }
-      T_star = std::min(T_star, std::max(T_u, 1));
-    }
-    if (!p.phased) {
-      // min(T_star, t_cap) is T_fin, below
-      int need = std::min(T_star, t_cap);
-      if (cap[b_anc] < need) build(b_anc, need, false);
-      if (cap[b_der] < need) build(b_der, need, false);
-      if (cap[1] < need) build(1, need, false);
-    }
-
-    double* out = o.out;
-    int base_col = dir * n_val;
-
-    int T_end = std::min(T_star, T_m);
-    int T_fin = std::min(T_end, q);
-    int G = g.first_gap(q);
-    if (G <= T_fin) {
-      status[s] = ST_GAP;
-      return;
-    }
-    if (T_end > q && !p.trunc_ok) {
-      status[s] = ST_EDGE;
-      return;
-    }
-    status[s] = ST_OK;
-    out[(base_col + 0) * n + s] =
-      integrate_curve(cv[b_der], 1.0, std::min(T_d, T_fin), q, g);
-    out[(base_col + 1) * n + s] =
-      integrate_curve(cv[b_anc], 1.0, std::min(T_a, T_fin), q, g);
-    if (!p.phased) {
-      // non-derived (0 and 1) and non-ancestral (1 and 2) individuals:
-      // merge the curves of the two blocks
-      for (int which = 0; which < 2; which++) {
-        int b1 = (which == 0) ? 0 : 2;
-        cc.alt = p.alt;
-        cc.m = m[b1] + m[1];
-        cc.P0 = cv[b1].P0 + cv[1].P0;
-        merge_curves(cv[b1], cv[1], cc);
-        out[(base_col + 2 + which) * n + s] =
-          integrate_curve(cc, 1.0, T_fin, q, g);
-      }
-    }
-  }
-
- private:
-  const ScanParams p;
-  const ScanOutput o;
-  const SweepGeometry& g;
-  const int n, M, n_val, dir;
-  std::unique_ptr<CurveCache> own; // the cache, if not shared
-  CurveCache* cache;
-  DecayCap dcap[3]; // one per block (allele)
-  PairCurve cc;
-};
-
-/******************************************************************************/
-// Cross-population scan (XP-EHH, XP-nSL) for one sweep
-
-// Output columns (per direction): ihh_pop1, ihh_pop2
-
-// The three curves of a cross-population core (pooled, population 0,
-// population 1), shared by the XP scorers of a sweep (XP-EHH and XP-nSL),
-// as CurveCache for the single-population scorers: they hold the events up
-// to cap, whatever the statistic, and each scorer reads them up to its own
-// cap.
-struct XpCurveCache {
-  int q = -1;   // the core of the curves
-  int cap = -1; // events up to cap (-1: not built)
-  PairCurve cvs[3];
-  XpCurveWork wk;
-
-  explicit XpCurveCache(int M) : wk(M) {
-    for (int c = 0; c < 3; c++) {
-      cvs[c].tc.reserve(M);
-      cvs[c].wc.reserve(M);
-    }
-  }
-  void at_core(int q_now) {
-    if (q_now == q) return;
-    q = q_now;
-    cap = -1;
-  }
-};
-
-class XpScorer final : public Scorer {
- public:
-  // cache: shared with the other XP scorers of the sweep, or null for a
-  // cache of its own
-  XpScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
-           const SweepGeometry& g, bool forward,
-           XpCurveCache* cache = nullptr)
-    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
-      M(p.phased ? 2 * static_cast<int>(task.rows.size())
-                 : static_cast<int>(task.rows.size())),
-      n_val(2), dir(forward ? 0 : 1), hap_pop(M),
-      own(cache ? nullptr : new XpCurveCache(M)),
-      cache(cache ? cache : own.get()) {
-    int n_ind = static_cast<int>(task.rows.size());
-    for (int i = 0; i < n_ind; i++) {
-      if (p.phased) {
-        hap_pop[2 * i] = task.pop[i];
-        hap_pop[2 * i + 1] = task.pop[i];
-      } else {
-        hap_pop[i] = task.pop[i];
-      }
-    }
-    for (int h = 0; h < M; h++) m_pop[hap_pop[h]]++;
-    // Check whether all population-0 haplotypes precede all population-1
-    // haplotypes (always true in tidygensel): then hpop[h] is just (h >= m0).
-    for (int h = 0; h < m_pop[0]; h++) {
-      if (hap_pop[h] != 0) {
-        pop_split = false;
-        break;
-      }
-    }
-    // a population with fewer than 2 haplotypes (1 with alt), i.e. unphased
-    // data from a single individual: its EHH is not defined, and every core
-    // gets ST_TOO_FEW (see ehh_core.h)
-    too_few = m_pop[0] < (p.alt ? 1 : 2) || m_pop[1] < (p.alt ? 1 : 2);
-  }
-
-  void score(int r, int s, Pbwt& pb) override {
-    {
-      // a core must segregate in the pooled sample: for unphased data, loci
-      // where all individuals share the same genotype (e.g. all
-      // heterozygous) are not cores, although both alleles are present
-      const int* n_al = pb.cnt;
-      if (n_al[0] == M || n_al[1] == M || n_al[2] == M) return;
-    }
-    if (too_few) {
-      o.status[dir * n + s] = ST_TOO_FEW;
-      return;
-    }
-
-    int q = r;
-    int T_m = g.first_max_extend(q, p.max_extend, p.stat);
-    int t_cap = std::min(q, T_m);
-
-    // the curves, possibly shared with another XP scorer (see
-    // XpCurveCache), read up to the cap of this scorer
-    cache->at_core(q);
-    PairCurve* cvs = cache->cvs;
-    PairCurve& cv_pool = cvs[0];
-    PairCurve* cv_pop = cvs + 1;
-    const int m_c[3] = {M, m_pop[0], m_pop[1]};
-    for (int c = 0; c < 3; c++) {
-      cvs[c].alt = p.alt;
-      cvs[c].m = m_c[c];
-    }
-    // the decay of the pooled EHH may already be in the shared curves (it
-    // is the same whatever the cap with which it is found, within t_cap)
-    int T_pool = T_INF;
-    bool found = false;
-    const int c_have = std::min(cache->cap, t_cap);
-    if (c_have >= 0) {
-      T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0), c_have);
-      found = (T_pool != T_INF || c_have >= t_cap);
-    }
-    // Build the kept edges up to the decay cap and the three curves (the retry
-    // loop is kept for safety; dcap.first(..., true) is a proven bound).
-    if (!found) {
-      for (int cap = dcap.first(q, t_cap, true);;
-           cap = DecayCap::next(cap, t_cap)) {
-        if (cap > cache->cap) {
-          cache->wk.build_from_pbwt(pb.a.data(), pb.d.data(), hap_pop.data(),
-                                    pop_split, m_pop[0], pb.cnt, M, m_pop[1],
-                                    q, cap);
-          build_xp_curves(cache->wk, cap, cvs);
-          cache->cap = cap;
-        }
-        T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0), cap);
-        if (cap >= t_cap || T_pool != T_INF) break;
-      }
-    }
-    dcap.update(q, T_pool);
-
-    int* status = o.status + dir * n;
-    int base_col = dir * n_val;
-    double* out = o.out;
-
-    int T_end = std::min(T_pool, T_m);
-    int T_fin = std::min(T_end, q);
-    int G = g.first_gap(q);
-    if (G <= T_fin) {
-      status[s] = ST_GAP;
-      return;
-    }
-    if (T_end > q && !p.trunc_ok) {
-      status[s] = ST_EDGE;
-      return;
-    }
-    status[s] = ST_OK;
-    for (int k = 0; k < 2; k++) {
-      out[(base_col + k) * n + s] =
-        integrate_curve(cv_pop[k], cv_pop[k].at(0), T_fin, q, g);
-    }
-  }
-
- private:
-  const ScanParams p;
-  const ScanOutput o;
-  const SweepGeometry& g;
-  const int n, M, n_val, dir;
-  std::vector<int> hap_pop;
-  int m_pop[2] = {0, 0};
-  bool pop_split = true;
-  bool too_few = false;
-  std::unique_ptr<XpCurveCache> own; // the cache, if not shared
-  XpCurveCache* cache;
-  DecayCap dcap;
-};
-
 /******************************************************************************/
 // iHH12 (selscan --ihh12; Torres et al. 2018) for one sweep
 
@@ -2039,39 +1653,765 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
   }
 }
 
+
+class Ihh12Scorer;
+
+// Select kept edges of one block up to cb, advancing cb via DecayCap::next
+// whenever check_cutoff rejects EHH(cb) > cutoff.
+inline int select_block_to_cutoff(const int* EHH_RESTRICT d_blk, int mb, int q,
+                                  int& cb, int t_cap_s, double cutoff,
+                                  const PairCurve& cvb, BlockCurveWork& wkb) {
+  while (true) {
+    const bool check = (cb < t_cap_s && cutoff < 1.0);
+    if (mb <= 1 || cb <= 0) {
+      if (check && cvb.H(cvb.P0) > cutoff) {
+        cb = DecayCap::next(cb, t_cap_s);
+        continue;
+      }
+      wkb.ek[0] = 0;
+      wkb.ek[1] = mb;
+      return 0;
+    }
+    const int q1 = q + 1;
+    const int d_min = q1 - cb;
+    int* EHH_RESTRICT ek = wkb.ek.data();
+    int* EHH_RESTRICT et = wkb.et.data();
+    ek[0] = 0;
+    int n = 0, k = 1;
+#if defined(__SSE2__)
+    {
+      const __m128i v_thresh = _mm_set1_epi32(d_min - 1);
+      for (; k + 3 < mb; k += 4) {
+        __m128i vd =
+          _mm_loadu_si128(reinterpret_cast<const __m128i*>(d_blk + k));
+        int mask =
+          _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(vd, v_thresh)));
+        if (mask) {
+          for (int j = 0; j < 4; j++) {
+            ek[n + 1] = k + j;
+            et[n + 1] = q1 - d_blk[k + j];
+            n += (mask >> j) & 1;
+          }
+        }
+      }
+    }
+#endif
+    for (; k < mb; k++) {
+      int dk = d_blk[k];
+      ek[n + 1] = k;
+      et[n + 1] = q1 - dk;
+      n += (dk >= d_min);
+    }
+    ek[n + 1] = mb;
+    if (check) {
+      int64_t two_P = 0;
+      for (int i = 0; i <= n; i++) {
+        int64_t sz = ek[i + 1] - ek[i];
+        two_P += sz * (sz - 1);
+      }
+      if (cvb.H(static_cast<double>(two_P >> 1)) > cutoff) {
+        cb = DecayCap::next(cb, t_cap_s);
+        continue;
+      }
+    }
+    return n;
+  }
+}
+
+struct CurveCache {
+  int M_hap = 0;
+  int q = -1;                // the core of the curves
+  int cap[3] = {-1, -1, -1}; // events up to cap[b] (-1: not built)
+  int sf_cap = -1;           // EHH12 step function events up to sf_cap (-1: not built)
+  PairCurve cv[3];
+  StepFunction sf;
+  BlockCurveWork wk;
+  std::unique_ptr<BlockCurveWork> wk1;
+  std::unique_ptr<Ehh12Work> wk12;
+  std::vector<Ihh12Scorer*> ihh12_users;
+
+  explicit CurveCache(int M, bool with_ehh12 = false)
+    : M_hap(M), wk(M),
+      wk1(with_ehh12 ? new BlockCurveWork(M) : nullptr),
+      wk12(with_ehh12 ? new Ehh12Work(M) : nullptr) {
+    for (int b = 0; b < 3; b++) {
+      cv[b].tc.reserve(M);
+      cv[b].wc.reserve(M);
+    }
+  }
+
+  void enable_ehh12() {
+    if (!wk1) wk1.reset(new BlockCurveWork(M_hap));
+    if (!wk12) wk12.reset(new Ehh12Work(M_hap));
+  }
+
+  // at a new core, forget the curves of the previous one
+  void at_core(int q_now) {
+    if (q_now == q) return;
+    q = q_now;
+    cap[0] = cap[1] = cap[2] = -1;
+    sf_cap = -1;
+  }
+
+  int max_ihh12_first_cap(int q_now) const;
+
+  // Build cv[0], cv[1], and EHH12 StepFunction sf together in a single
+  // descending offset sweep from the PBWT divergences of blocks 0 and 1.
+  bool build_phased_with_ehh12(const int* EHH_RESTRICT d_all, int m0, int m1,
+                               int q_now, int c0_init, int c1_init, int c_12,
+                               int t_cap_s, double cutoff, bool alt) {
+    if (!wk1 || !wk12 || c_12 < 0) return false;
+    const int M = m0 + m1;
+    if (static_cast<int64_t>(c_12) > 8 * static_cast<int64_t>(M) + 64) {
+      return false;
+    }
+    cv[0].P0 = n_pairs(m0);
+    cv[0].m = m0;
+    cv[0].alt = alt;
+    cv[1].P0 = n_pairs(m1);
+    cv[1].m = m1;
+    cv[1].alt = alt;
+
+    int c0 = std::max(c0_init, c_12);
+    int c1 = std::max(c1_init, c_12);
+    const int n0 = select_block_to_cutoff(d_all, m0, q_now, c0, t_cap_s,
+                                          cutoff, cv[0], wk);
+    const int n1 = select_block_to_cutoff(d_all + m0, m1, q_now, c1, t_cap_s,
+                                          cutoff, cv[1], *wk1);
+    if ((n0 > 0 && static_cast<int64_t>(c0) > 16 * static_cast<int64_t>(n0) + 256) ||
+        (n1 > 0 && static_cast<int64_t>(c1) > 16 * static_cast<int64_t>(n1) + 256)) {
+      return false;
+    }
+
+    auto prep_block = [](int nb, int cb, BlockCurveWork& wkb, PairCurve& cvb,
+                         int& ev_out) {
+      cvb.tc.clear();
+      cvb.wc.clear();
+      if (nb == 0) {
+        wkb.lo[0] = 0;
+        wkb.hi[0] = 0;
+        ev_out = 0;
+        return;
+      }
+      const size_t need = static_cast<size_t>(cb) + 2;
+      if (wkb.cnt.size() < need) {
+        size_t sz = std::max(need, 2 * wkb.cnt.size());
+        wkb.cnt.resize(sz);
+        wkb.wsum.resize(sz, 0);
+      }
+      int* EHH_RESTRICT cnt = wkb.cnt.data();
+      const int* EHH_RESTRICT et = wkb.et.data();
+      std::memset(cnt + 1, 0, static_cast<size_t>(cb) * sizeof(int));
+      for (int i = 1; i <= nb; i++) cnt[et[i]]++;
+      int total = 0, n_ev = 0;
+      for (int t = cb; t >= 1; t--) {
+        int ct = cnt[t];
+        cnt[t] = total;
+        total += ct;
+        n_ev += (ct != 0);
+      }
+      int* EHH_RESTRICT ord = wkb.ord.data();
+      for (int i = 1; i <= nb; i++) ord[cnt[et[i]]++] = i;
+      const size_t nbytes = static_cast<size_t>(nb + 1) * sizeof(int);
+      std::memcpy(wkb.lo.data(), wkb.iota.data(), nbytes);
+      std::memcpy(wkb.hi.data(), wkb.iota.data(), nbytes);
+      cvb.tc.resize(n_ev);
+      cvb.wc.resize(n_ev);
+      ev_out = n_ev;
+    };
+
+    int ev0 = 0, ev1 = 0;
+    prep_block(n0, c0, wk, cv[0], ev0);
+    prep_block(n1, c1, *wk1, cv[1], ev1);
+
+    const int* EHH_RESTRICT ek0 = wk.ek.data();
+    const int* EHH_RESTRICT cnt0 = wk.cnt.data();
+    const int* EHH_RESTRICT ord0 = wk.ord.data();
+    int* EHH_RESTRICT lo0 = wk.lo.data();
+    int* EHH_RESTRICT hi0 = wk.hi.data();
+    int* EHH_RESTRICT tc0 = cv[0].tc.data();
+    double* EHH_RESTRICT wc0 = cv[0].wc.data();
+
+    const int* EHH_RESTRICT ek1 = wk1->ek.data();
+    const int* EHH_RESTRICT cnt1 = wk1->cnt.data();
+    const int* EHH_RESTRICT ord1 = wk1->ord.data();
+    int* EHH_RESTRICT lo1 = wk1->lo.data();
+    int* EHH_RESTRICT hi1 = wk1->hi.data();
+    int* EHH_RESTRICT tc1 = cv[1].tc.data();
+    double* EHH_RESTRICT wc1 = cv[1].wc.data();
+
+    int start0 = 0, start1 = 0;
+    // Merge offsets strictly above c_12 without touching BlockSizes.
+    if (n0 > 0 && c0 > c_12) {
+      for (int t = c0; t > c_12; t--) {
+        int end0 = cnt0[t];
+        if (end0 == start0) continue;
+        int64_t acc = 0;
+        for (int j = start0; j < end0; j++) {
+          const int i = ord0[j];
+          const int L = lo0[i - 1], R = hi0[i], km = ek0[i];
+          acc += static_cast<int64_t>(km - ek0[L]) * (ek0[R + 1] - km);
+          hi0[L] = R;
+          lo0[R] = L;
+        }
+        --ev0;
+        tc0[ev0] = t;
+        wc0[ev0] = static_cast<double>(acc);
+        start0 = end0;
+      }
+    }
+    if (n1 > 0 && c1 > c_12) {
+      for (int t = c1; t > c_12; t--) {
+        int end1 = cnt1[t];
+        if (end1 == start1) continue;
+        int64_t acc = 0;
+        for (int j = start1; j < end1; j++) {
+          const int i = ord1[j];
+          const int L = lo1[i - 1], R = hi1[i], km = ek1[i];
+          acc += static_cast<int64_t>(km - ek1[L]) * (ek1[R + 1] - km);
+          hi1[L] = R;
+          lo1[R] = L;
+        }
+        --ev1;
+        tc1[ev1] = t;
+        wc1[ev1] = static_cast<double>(acc);
+        start1 = end1;
+      }
+    }
+
+    // Initialize BlockSizes and total pairs P from the active runs at offset c_12.
+    BlockSizes& bs = wk12->bs;
+    bs.clear();
+    int64_t two_P = 0;
+    for (int r = 0; r <= n0;) {
+      int R = hi0[r];
+      int sz = ek0[R + 1] - ek0[r];
+      bs.add(sz);
+      two_P += static_cast<int64_t>(sz) * (sz - 1);
+      r = R + 1;
+    }
+    for (int r = 0; r <= n1;) {
+      int R = hi1[r];
+      int sz = ek1[R + 1] - ek1[r];
+      bs.add(sz);
+      two_P += static_cast<int64_t>(sz) * (sz - 1);
+      r = R + 1;
+    }
+    int64_t P = two_P >> 1;
+
+    // Joint sweep t = c_12 down to 1: build cv[0], cv[1], and EHH12 together.
+    const double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
+    wk12->rev.clear();
+    int* EHH_RESTRICT bcnt = bs.cnt.data();
+    uint64_t* EHH_RESTRICT bbits = bs.bits.data();
+    int max_sz = bs.max_size;
+    int first, second;
+
+    for (int t = c_12; t >= 1; t--) {
+      const int end0 = (n0 > 0 && t <= c0) ? cnt0[t] : start0;
+      const int end1 = (n1 > 0 && t <= c1) ? cnt1[t] : start1;
+      if (end0 == start0 && end1 == start1) continue;
+      bs.max_size = max_sz;
+      bs.top2(first, second);
+      wk12->rev.emplace_back(t, ehh12_value(P, first, second, Z));
+      if (end0 > start0) {
+        int64_t acc = 0;
+        for (int j = start0; j < end0; j++) {
+          const int i = ord0[j];
+          const int L = lo0[i - 1], R = hi0[i], km = ek0[i];
+          const int a = km - ek0[L], b = ek0[R + 1] - km;
+          const int ca = --bcnt[a];
+          bbits[a >> 6] &= ~(static_cast<uint64_t>(ca == 0) << (a & 63));
+          const int cb = --bcnt[b];
+          bbits[b >> 6] &= ~(static_cast<uint64_t>(cb == 0) << (b & 63));
+          const int ab = a + b;
+          bcnt[ab]++;
+          bbits[ab >> 6] |= static_cast<uint64_t>(1) << (ab & 63);
+          if (ab > max_sz) max_sz = ab;
+          const int64_t w = static_cast<int64_t>(a) * b;
+          acc += w;
+          P += w;
+          hi0[L] = R;
+          lo0[R] = L;
+        }
+        --ev0;
+        tc0[ev0] = t;
+        wc0[ev0] = static_cast<double>(acc);
+        start0 = end0;
+      }
+      if (end1 > start1) {
+        int64_t acc = 0;
+        for (int j = start1; j < end1; j++) {
+          const int i = ord1[j];
+          const int L = lo1[i - 1], R = hi1[i], km = ek1[i];
+          const int a = km - ek1[L], b = ek1[R + 1] - km;
+          const int ca = --bcnt[a];
+          bbits[a >> 6] &= ~(static_cast<uint64_t>(ca == 0) << (a & 63));
+          const int cb = --bcnt[b];
+          bbits[b >> 6] &= ~(static_cast<uint64_t>(cb == 0) << (b & 63));
+          const int ab = a + b;
+          bcnt[ab]++;
+          bbits[ab >> 6] |= static_cast<uint64_t>(1) << (ab & 63);
+          if (ab > max_sz) max_sz = ab;
+          const int64_t w = static_cast<int64_t>(a) * b;
+          acc += w;
+          P += w;
+          hi1[L] = R;
+          lo1[R] = L;
+        }
+        --ev1;
+        tc1[ev1] = t;
+        wc1[ev1] = static_cast<double>(acc);
+        start1 = end1;
+      }
+    }
+    bs.max_size = max_sz;
+    bs.top2(first, second);
+    wk12->rev.emplace_back(0, ehh12_value(P, first, second, Z));
+
+    sf.t.clear();
+    sf.h.clear();
+    for (auto it = wk12->rev.rbegin(); it != wk12->rev.rend(); ++it) {
+      if (!sf.t.empty() && it->first == sf.t.back()) {
+        sf.h.back() = it->second;
+      } else {
+        sf.t.push_back(it->first);
+        sf.h.push_back(it->second);
+      }
+    }
+    cap[0] = c0;
+    cap[1] = c1;
+    sf_cap = c_12;
+    return true;
+  }
+
+  void ensure_ehh12(const int* d_all, int q_now, int M, int need) {
+    at_core(q_now);
+    if (sf_cap >= need) return;
+    enable_ehh12();
+    ehh12_steps(d_all, q_now, M, need, sf, *wk12);
+    sf_cap = need;
+  }
+};
+
+class SingleScorer final : public Scorer {
+ public:
+  // cache: shared with the other single-population scorers of the sweep,
+  // or null for a cache of its own
+  SingleScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
+               const SweepGeometry& g, bool forward,
+               CurveCache* cache = nullptr)
+    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
+      M(p.phased ? 2 * static_cast<int>(task.rows.size())
+                 : static_cast<int>(task.rows.size())),
+      n_val(p.phased ? 2 : 4), dir(forward ? 0 : 1), // forward = downstream
+      own(cache ? nullptr : new CurveCache(M)),
+      cache(cache ? cache : own.get()) {
+    cc.tc.reserve(M);
+    cc.wc.reserve(M);
+  }
+  void score(int r, int s, Pbwt& pb) override {
+
+    int q = r;
+    // counts of each allele at the core (the sizes of the blocks)
+    const int* m = pb.cnt;
+    // a core must be polymorphic, i.e. carry both alleles (unphased: allele
+    // 1 is absent if all individuals are homozygous 0, allele 0 if all are
+    // homozygous 2); other cores are skipped, with status ST_NOT_CORE, as in
+    // XpScorer. (An all-heterozygous unphased core carries both alleles:
+    // it has too many hets if maf > 0, below, and too few homozygotes
+    // otherwise.)
+    if (m[0] == M || m[p.phased ? 1 : 2] == M) return;
+    int* status = o.status + dir * n;
+
+    if (!p.phased) {
+      // too many heterozygotes: decided from the counts alone, before the
+      // curves are built
+      double freq_het = m[1] / static_cast<double>(M);
+      if (freq_het > 1 - p.maf) {
+        status[s] = ST_HETS;
+        return;
+      }
+    }
+    // too few haplotypes (phased) or homozygous individuals (unphased)
+    // carrying the derived or the ancestral allele for their EHH to be
+    // defined: fewer than 2, or 1 with alt (see ST_TOO_FEW in ehh_core.h)
+    if (m[p.phased ? 1 : 2] < (p.alt ? 1 : 2) || m[0] < (p.alt ? 1 : 2)) {
+      status[s] = ST_TOO_FEW;
+      return;
+    }
+
+    // the largest offset that can be needed
+    int T_m = g.first_max_extend(q, p.max_extend, p.stat);
+    int t_cap = std::min(q, T_m);
+
+    int b_der = p.phased ? 1 : 2;
+    int b_anc = 0;
+    double cutoff = p.cutoff;
+
+    // EHH curve within each allele: the haplotypes carrying allele b form
+    // a block of the sorted order, and the edges between blocks have
+    // len = -1, so that each block is a separate sorted list. Phased data:
+    // the curve of each allele is integrated up to its own decay (or less),
+    // so that each block first gets the events up to the guess of its own
+    // decay (see DecayCap). Unphased data: the curves of the blocks are
+    // also merged and integrated up to the later decay (T_star), so that
+    // blocks 0 and 2 first get the events up to the larger guess, and every
+    // block finally has the events up to min(T_star, t_cap).
+    int start[3] = {0, m[0], m[0] + m[1]};
+    // the curves of the blocks, possibly shared with other scorers (see
+    // CurveCache); this scorer reads the events up to cap[b]
+    cache->at_core(q);
+    PairCurve* cv = cache->cv;
+    for (int b = 0; b < 3; b++) cv[b].alt = p.alt;
+    int cap[3] = {-1, -1, -1}; // -1: block not built yet
+    auto build = [&](int b, int c, bool check_cut) -> bool {
+      const bool check = check_cut && c < t_cap && cutoff < 1.0;
+      if (cache->cap[b] >= c) {
+        // the curve has the events up to c: only the early check of
+        // build_block_curve() (EHH at c above the cutoff; with m[b] <= 1 or
+        // c <= 0, P_at(c) is P0, as there)
+        if (check && cv[b].H(cv[b].P_at(c)) > cutoff) return false;
+        cap[b] = c;
+        return true;
+      }
+      cv[b].P0 = n_pairs(m[b]);
+      cv[b].m = m[b];
+      bool built = build_block_curve(pb.d.data() + start[b], m[b], q, c,
+                                     cutoff, check, cv[b], cache->wk);
+      cache->cap[b] = built ? c : -1;
+      if (built) cap[b] = c;
+      return built;
+    };
+    auto build_to_decay = [&](int b, int c0) -> int {
+      // the curve of another scorer may already show the decay: the first
+      // offset at which EHH falls to the cutoff is the same whatever the
+      // cap with which it is found (within t_cap), so no curve is built
+      const int c_have = std::min(cache->cap[b], t_cap);
+      if (c_have >= 0) {
+        int T = cv[b].first_decay(cutoff, 1.0, c_have);
+        if (T != T_INF || c_have >= t_cap) {
+          cap[b] = c_have;
+          return T;
+        }
+      }
+      int c = c0;
+      while (!build(b, c, true)) {
+        c = DecayCap::next(c, t_cap);
+      }
+      int T = cv[b].first_decay(cutoff, 1.0, cap[b]);
+      while (T == T_INF && cap[b] < t_cap) {
+        c = DecayCap::next(cap[b], t_cap);
+        while (!build(b, c, true)) {
+          c = DecayCap::next(c, t_cap);
+        }
+        T = cv[b].first_decay(cutoff, 1.0, cap[b]);
+      }
+      return T;
+    };
+    int c_anc0 = dcap[b_anc].first(q, t_cap, false);
+    int c_der0 = dcap[b_der].first(q, t_cap, false);
+    if (!p.phased) {
+      int c = std::max(c_anc0, c_der0);
+      c_anc0 = c;
+      c_der0 = c;
+    }
+    if (p.phased && !cache->ihh12_users.empty() &&
+        cache->cap[0] < 0 && cache->cap[1] < 0 && cache->sf_cap < 0) {
+      int c_12 = cache->max_ihh12_first_cap(q);
+      cache->build_phased_with_ehh12(pb.d.data(), m[0], m[1], q, c_anc0,
+                                     c_der0, c_12, t_cap, cutoff, p.alt);
+    }
+    // EHH starts at 1 at the core (as in selscan)
+    int T_a = build_to_decay(b_anc, c_anc0);
+    int T_d = build_to_decay(b_der, c_der0);
+    dcap[b_der].update(q, T_d);
+    dcap[b_anc].update(q, T_a);
+    int T_star = std::max(T_d, T_a);
+    if (!p.phased && p.stat == 1 && T_star != T_INF) {
+      // unphased nSL has no cutoff: the complementary curves are integrated
+      // until their own EHH is 0, i.e. until all individuals are distinct
+      // (the heterozygotes too), or up to the maximum extension, as in
+      // selscan v3 (v2.0 stopped them with the homozygous curves)
+      int T_h = build_to_decay(1, std::min(T_star, t_cap));
+      T_star = std::max(T_star, T_h);
+    }
+    if (p.alt) {
+      // with alt, EHH never falls below 1 / m, and selscan v3.1.0 also stops
+      // the extension once all haplotypes (unphased: all individuals,
+      // heterozygotes included) are distinct. The alleles (genotypes) are
+      // distinct at the core, so that is the latest offset at which the
+      // members of each block are all distinct; it matters only if earlier
+      // than T_star
+      int lim = std::min(T_star, t_cap);
+      int T_u = 0;
+      for (int b = 0; b < (p.phased ? 2 : 3); b++) {
+        if (m[b] < 2) continue;
+        if (cap[b] < lim) build(b, lim, false);
+        int z = cv[b].first_distinct(cap[b]);
+        if (z == T_INF) {
+          T_u = T_INF;
+          break;
+        }
+        T_u = std::max(T_u, z);
+      }
+      T_star = std::min(T_star, std::max(T_u, 1));
+    }
+    if (!p.phased) {
+      // min(T_star, t_cap) is T_fin, below
+      int need = std::min(T_star, t_cap);
+      if (cap[b_anc] < need) build(b_anc, need, false);
+      if (cap[b_der] < need) build(b_der, need, false);
+      if (cap[1] < need) build(1, need, false);
+    }
+
+    double* out = o.out;
+    int base_col = dir * n_val;
+
+    int T_end = std::min(T_star, T_m);
+    int T_fin = std::min(T_end, q);
+    int G = g.first_gap(q);
+    if (G <= T_fin) {
+      status[s] = ST_GAP;
+      return;
+    }
+    if (T_end > q && !p.trunc_ok) {
+      status[s] = ST_EDGE;
+      return;
+    }
+    status[s] = ST_OK;
+    out[(base_col + 0) * n + s] =
+      integrate_curve(cv[b_der], 1.0, std::min(T_d, T_fin), q, g);
+    out[(base_col + 1) * n + s] =
+      integrate_curve(cv[b_anc], 1.0, std::min(T_a, T_fin), q, g);
+    if (!p.phased) {
+      // non-derived (0 and 1) and non-ancestral (1 and 2) individuals:
+      // merge the curves of the two blocks
+      for (int which = 0; which < 2; which++) {
+        int b1 = (which == 0) ? 0 : 2;
+        cc.alt = p.alt;
+        cc.m = m[b1] + m[1];
+        cc.P0 = cv[b1].P0 + cv[1].P0;
+        merge_curves(cv[b1], cv[1], cc);
+        out[(base_col + 2 + which) * n + s] =
+          integrate_curve(cc, 1.0, T_fin, q, g);
+      }
+    }
+  }
+
+ private:
+  const ScanParams p;
+  const ScanOutput o;
+  const SweepGeometry& g;
+  const int n, M, n_val, dir;
+  std::unique_ptr<CurveCache> own; // the cache, if not shared
+  CurveCache* cache;
+  DecayCap dcap[3]; // one per block (allele)
+  PairCurve cc;
+};
+
+/******************************************************************************/
+// Cross-population scan (XP-EHH, XP-nSL) for one sweep
+
+// Output columns (per direction): ihh_pop1, ihh_pop2
+
+// The three curves of a cross-population core (pooled, population 0,
+// population 1), shared by the XP scorers of a sweep (XP-EHH and XP-nSL),
+// as CurveCache for the single-population scorers: they hold the events up
+// to cap, whatever the statistic, and each scorer reads them up to its own
+// cap.
+struct XpCurveCache {
+  int q = -1;   // the core of the curves
+  int cap = -1; // events up to cap (-1: not built)
+  PairCurve cvs[3];
+  XpCurveWork wk;
+
+  explicit XpCurveCache(int M) : wk(M) {
+    for (int c = 0; c < 3; c++) {
+      cvs[c].tc.reserve(M);
+      cvs[c].wc.reserve(M);
+    }
+  }
+  void at_core(int q_now) {
+    if (q_now == q) return;
+    q = q_now;
+    cap = -1;
+  }
+};
+
+class XpScorer final : public Scorer {
+ public:
+  // cache: shared with the other XP scorers of the sweep, or null for a
+  // cache of its own
+  XpScorer(const TaskView& task, const ScanParams& p, ScanOutput o,
+           const SweepGeometry& g, bool forward,
+           XpCurveCache* cache = nullptr)
+    : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
+      M(p.phased ? 2 * static_cast<int>(task.rows.size())
+                 : static_cast<int>(task.rows.size())),
+      n_val(2), dir(forward ? 0 : 1), hap_pop(M),
+      own(cache ? nullptr : new XpCurveCache(M)),
+      cache(cache ? cache : own.get()) {
+    int n_ind = static_cast<int>(task.rows.size());
+    for (int i = 0; i < n_ind; i++) {
+      if (p.phased) {
+        hap_pop[2 * i] = task.pop[i];
+        hap_pop[2 * i + 1] = task.pop[i];
+      } else {
+        hap_pop[i] = task.pop[i];
+      }
+    }
+    for (int h = 0; h < M; h++) m_pop[hap_pop[h]]++;
+    // Check whether all population-0 haplotypes precede all population-1
+    // haplotypes (always true in tidygensel): then hpop[h] is just (h >= m0).
+    for (int h = 0; h < m_pop[0]; h++) {
+      if (hap_pop[h] != 0) {
+        pop_split = false;
+        break;
+      }
+    }
+    // a population with fewer than 2 haplotypes (1 with alt), i.e. unphased
+    // data from a single individual: its EHH is not defined, and every core
+    // gets ST_TOO_FEW (see ehh_core.h)
+    too_few = m_pop[0] < (p.alt ? 1 : 2) || m_pop[1] < (p.alt ? 1 : 2);
+  }
+
+  void score(int r, int s, Pbwt& pb) override {
+    {
+      // a core must segregate in the pooled sample: for unphased data, loci
+      // where all individuals share the same genotype (e.g. all
+      // heterozygous) are not cores, although both alleles are present
+      const int* n_al = pb.cnt;
+      if (n_al[0] == M || n_al[1] == M || n_al[2] == M) return;
+    }
+    if (too_few) {
+      o.status[dir * n + s] = ST_TOO_FEW;
+      return;
+    }
+
+    int q = r;
+    int T_m = g.first_max_extend(q, p.max_extend, p.stat);
+    int t_cap = std::min(q, T_m);
+
+    // the curves, possibly shared with another XP scorer (see
+    // XpCurveCache), read up to the cap of this scorer
+    cache->at_core(q);
+    PairCurve* cvs = cache->cvs;
+    PairCurve& cv_pool = cvs[0];
+    PairCurve* cv_pop = cvs + 1;
+    const int m_c[3] = {M, m_pop[0], m_pop[1]};
+    for (int c = 0; c < 3; c++) {
+      cvs[c].alt = p.alt;
+      cvs[c].m = m_c[c];
+    }
+    // the decay of the pooled EHH may already be in the shared curves (it
+    // is the same whatever the cap with which it is found, within t_cap)
+    int T_pool = T_INF;
+    bool found = false;
+    const int c_have = std::min(cache->cap, t_cap);
+    if (c_have >= 0) {
+      T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0), c_have);
+      found = (T_pool != T_INF || c_have >= t_cap);
+    }
+    // Build the kept edges up to the decay cap and the three curves (the retry
+    // loop is kept for safety; dcap.first(..., true) is a proven bound).
+    if (!found) {
+      for (int cap = dcap.first(q, t_cap, true);;
+           cap = DecayCap::next(cap, t_cap)) {
+        if (cap > cache->cap) {
+          cache->wk.build_from_pbwt(pb.a.data(), pb.d.data(), hap_pop.data(),
+                                    pop_split, m_pop[0], pb.cnt, M, m_pop[1],
+                                    q, cap);
+          build_xp_curves(cache->wk, cap, cvs);
+          cache->cap = cap;
+        }
+        T_pool = cv_pool.first_decay(p.cutoff, cv_pool.at(0), cap);
+        if (cap >= t_cap || T_pool != T_INF) break;
+      }
+    }
+    dcap.update(q, T_pool);
+
+    int* status = o.status + dir * n;
+    int base_col = dir * n_val;
+    double* out = o.out;
+
+    int T_end = std::min(T_pool, T_m);
+    int T_fin = std::min(T_end, q);
+    int G = g.first_gap(q);
+    if (G <= T_fin) {
+      status[s] = ST_GAP;
+      return;
+    }
+    if (T_end > q && !p.trunc_ok) {
+      status[s] = ST_EDGE;
+      return;
+    }
+    status[s] = ST_OK;
+    for (int k = 0; k < 2; k++) {
+      out[(base_col + k) * n + s] =
+        integrate_curve(cv_pop[k], cv_pop[k].at(0), T_fin, q, g);
+    }
+  }
+
+ private:
+  const ScanParams p;
+  const ScanOutput o;
+  const SweepGeometry& g;
+  const int n, M, n_val, dir;
+  std::vector<int> hap_pop;
+  int m_pop[2] = {0, 0};
+  bool pop_split = true;
+  bool too_few = false;
+  std::unique_ptr<XpCurveCache> own; // the cache, if not shared
+  XpCurveCache* cache;
+  DecayCap dcap;
+};
+
+/******************************************************************************/
+// iHH12 scorer
+
 // Output columns (per direction): ihh12
 class Ihh12Scorer final : public Scorer {
  public:
   Ihh12Scorer(const TaskView& task, const ScanParams& p, ScanOutput o,
-              const SweepGeometry& g, bool forward)
+              const SweepGeometry& g, bool forward,
+              CurveCache* cache = nullptr)
     : p(p), o(o), g(g), n(static_cast<int>(task.cols.size())),
       M(2 * static_cast<int>(task.rows.size())), dir(forward ? 0 : 1),
-      wk(M) {}
+      own(cache ? nullptr : new CurveCache(M, true)),
+      cache(cache ? cache : own.get()) {
+    this->cache->enable_ehh12();
+    this->cache->ihh12_users.push_back(this);
+  }
+
+  int first_cap_at(int q_now) const {
+    int T_m = g.first_max_extend(q_now, p.max_extend, p.stat);
+    return dcap.first(q_now, std::min(q_now, T_m), true);
+  }
 
   void score(int r, int s, Pbwt& pb) override {
-    // a core must be polymorphic, as for iHS (EHH12 would be defined at a
-    // monomorphic core, but neither tidygensel nor gensel uses such a core,
-    // and selscan's iHS skips it): other cores are skipped, with status
-    // ST_NOT_CORE
     if (pb.cnt[0] == M || pb.cnt[1] == M) return;
 
     int q = r;
     int T_m = g.first_max_extend(q, p.max_extend, p.stat);
     int t_cap = std::min(q, T_m);
 
-    // EHH12 itself decides when to stop (Torres et al. 2018; selscan from
-    // v3.1.0): its step function up to a cap c is exact, so that its decay
-    // is found if it is at or below c. The cap is a bound (see DecayCap):
-    // the groups of identical haplotypes at offset t from this core refine
-    // those at offset t - (q - q') from the previous core q', and EHH12
-    // never increases when its groups are refined, so a single attempt
-    // suffices (the loop is kept for safety)
-    int T_12;
-    for (int cap = dcap.first(q, t_cap, true);;
-         cap = DecayCap::next(cap, t_cap)) {
-      ehh12_steps(pb.d.data(), q, M, cap, sf, wk);
-      T_12 = first_decay_steps(sf, p.cutoff, cap);
-      if (cap >= t_cap || T_12 != T_INF) break;
+    cache->at_core(q);
+    int T_12 = T_INF;
+    bool found = false;
+    const int c_have = std::min(cache->sf_cap, t_cap);
+    if (c_have >= 0) {
+      T_12 = first_decay_steps(cache->sf, p.cutoff, c_have);
+      found = (T_12 != T_INF || c_have >= t_cap);
+    }
+    if (!found) {
+      int c0 = dcap.first(q, t_cap, true);
+      if (cache->sf_cap >= c0) c0 = DecayCap::next(cache->sf_cap, t_cap);
+      for (int cap = c0;; cap = DecayCap::next(cap, t_cap)) {
+        cache->ensure_ehh12(pb.d.data(), q, M, cap);
+        T_12 = first_decay_steps(cache->sf, p.cutoff, cap);
+        if (cap >= t_cap || T_12 != T_INF) break;
+      }
     }
     dcap.update(q, T_12);
     int T_end = std::min(T_12, T_m);
@@ -2087,8 +2427,7 @@ class Ihh12Scorer final : public Scorer {
       return;
     }
     status[s] = ST_OK;
-    // sf holds EHH12 up to its cap, which is at least T_fin
-    o.out[dir * n + s] = integrate_steps(sf, T_fin, q, g);
+    o.out[dir * n + s] = integrate_steps(cache->sf, T_fin, q, g);
   }
 
  private:
@@ -2096,10 +2435,18 @@ class Ihh12Scorer final : public Scorer {
   const ScanOutput o;
   const SweepGeometry& g;
   const int n, M, dir;
-  Ehh12Work wk;
+  std::unique_ptr<CurveCache> own;
+  CurveCache* cache;
   DecayCap dcap;
-  StepFunction sf;
 };
+
+int CurveCache::max_ihh12_first_cap(int q_now) const {
+  int c = 0;
+  for (const Ihh12Scorer* u : ihh12_users) {
+    c = std::max(c, u->first_cap_at(q_now));
+  }
+  return c;
+}
 
 // Process steps r_begin to r_end - 1 of a sweep for all the statistics of
 // a scan, starting from the PBWT state pb after step r_begin - 1 (see
@@ -2119,11 +2466,12 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
   if (M == 0) return; // no haplotypes: no core can be scored
   std::vector<std::unique_ptr<Scorer>> scorers;
   scorers.reserve(ps.size());
-  // the curves of the allele blocks, shared by the iHS and nSL scorers
-  int n_single = 0;
-  for (const ScanParams& p : ps) n_single += (!p.xp && p.stat != 2);
-  std::unique_ptr<CurveCache> shared(n_single > 1 ? new CurveCache(M)
-                                                  : nullptr);
+  // the curves of the allele blocks (and EHH12 step function), shared by the
+  // single-population scorers (iHS, nSL and iHH12)
+  int n_single_all = 0;
+  for (const ScanParams& p : ps) n_single_all += (!p.xp);
+  std::unique_ptr<CurveCache> shared(n_single_all > 1 ? new CurveCache(M)
+                                                      : nullptr);
   // and the curves of the XP scorers
   int n_xp = 0;
   for (const ScanParams& p : ps) n_xp += p.xp;
@@ -2135,8 +2483,8 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
       scorers.emplace_back(new XpScorer(task, p, outs[k], *geos[k], forward,
                                         shared_xp.get()));
     } else if (p.stat == 2) {
-      scorers.emplace_back(
-        new Ihh12Scorer(task, p, outs[k], *geos[k], forward));
+      scorers.emplace_back(new Ihh12Scorer(task, p, outs[k], *geos[k],
+                                           forward, shared.get()));
     } else {
       scorers.emplace_back(new SingleScorer(task, p, outs[k], *geos[k],
                                            forward, shared.get()));
@@ -2155,7 +2503,7 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
   auto kind = [&](int i) { return ps[i].xp ? 1 : (ps[i].stat == 2 ? 2 : 0); };
   std::stable_sort(order.begin(), order.end(), [&](int i, int j) {
     if (kind(i) != kind(j)) return kind(i) < kind(j);
-    return kind(i) < 2 && ps[i].cutoff < ps[j].cutoff;
+    return ps[i].cutoff < ps[j].cutoff;
   });
   const RowAccess ra(task.rows);
   std::vector<unsigned char> x(M);
