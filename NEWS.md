@@ -1,5 +1,17 @@
 # tidygensel (development version)
 
+* a locus that splits the haplotypes exactly as the previous segregating
+  locus (perfect LD, or complementary alleles) no longer reorders them,
+  and as a core it reuses the EHH curves of the previous core, shifted:
+  calls run 2-4% faster on 1000 Genomes chromosomes 1 and 19 (where 5-6%
+  of the loci are such), and up to 13% on small groups, with identical
+  results
+
+* iHS and nSL guess where EHH decays at each core from the recent cores
+  with a similar allele frequency, so that fewer EHH curves are built
+  twice: iHS alone runs about 7% faster (1000 Genomes chromosome 19), with
+  identical results
+
 * `loci_ehh_stats()` with iHH12 and iHS or nSL builds the EHH curves of
   the alleles and the EHH12 step function in one pass: such calls run
   about 6-9% faster on one thread (1000 Genomes chromosomes 1 and 19),

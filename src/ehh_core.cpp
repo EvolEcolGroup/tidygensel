@@ -812,6 +812,67 @@ struct DecayCap {
   }
 };
 
+// The guesses of DecayCap for the allele blocks of a single population
+// (iHS, nSL), kept for 16 classes of the block's allele count. Haplotype
+// sharing depends strongly on allele frequency (a young, rare allele sits on
+// long shared haplotypes, an old, common one on short ones), while which
+// allele is coded 0 or 1, and how common it is, changes from one core to the
+// next: a single guess per block, from the previous core, is often far too
+// small (and the curve is built again) or too large (and keeps too many
+// edges). Each class keeps an envelope of its recent decays, which rises at
+// once to a later decay and falls halfway towards an earlier one; a class
+// not seen yet takes the last decay of any class. The margin is that of
+// DecayCap (T + T / 4 + 8). The guess only changes the work, never the
+// results (see DecayCap). In the review of December 2026 (W, 1 thread),
+// iHS rebuilt 3,693 curves instead of 27,185.
+struct BlockDecayCap {
+  static constexpr int N_BINS = 16;
+  int env[N_BINS];   // envelope of the decays of each class (T_INF: none)
+  bool seen[N_BINS]; // whether a core of each class was scored
+  int last_any = T_INF; // the decay at the last core, of any class
+
+  BlockDecayCap() {
+    for (int i = 0; i < N_BINS; i++) {
+      env[i] = T_INF;
+      seen[i] = false;
+    }
+  }
+
+  // the class of a block of m_b of the M haplotypes (or individuals)
+  static int bin_of(int m_b, int M) {
+    if (M <= 0) return 0;
+    int idx = static_cast<int>((static_cast<int64_t>(m_b) * N_BINS) / (M + 1));
+    return std::max(0, std::min(N_BINS - 1, idx));
+  }
+
+  // the cap of the first attempt for a block of class bin
+  int first(int bin, int t_cap) const {
+    int e = env[bin];
+    if (e == T_INF) {
+      if (seen[bin] || last_any == T_INF) return t_cap;
+      e = last_any;
+    }
+    int64_t c = static_cast<int64_t>(e) + (e >> 2) + 8;
+    return static_cast<int>(std::min<int64_t>(c, t_cap));
+  }
+
+  // after a block of class bin decayed at T_now (T_INF if not within
+  // t_cap)
+  void update(int bin, int T_now) {
+    seen[bin] = true;
+    if (T_now == T_INF) {
+      env[bin] = T_INF;
+      return;
+    }
+    if (env[bin] == T_INF || T_now >= env[bin]) {
+      env[bin] = T_now;
+    } else {
+      env[bin] = (env[bin] + T_now + 1) >> 1;
+    }
+    last_any = T_now;
+  }
+};
+
 /******************************************************************************/
 // The three curves of a cross-population core (pooled, population 0 and
 // population 1) in a single stack pass over the pooled sorted order. The
@@ -1309,6 +1370,10 @@ struct Pbwt {
   // the sizes of the blocks of the sorted order (the update is a stable
   // partition by the allele: block s holds the haplotypes with allele s)
   int cnt[3] = {0, 0, 0};
+  // earliest step since which every polymorphic locus has shared the same
+  // allele partition (up to 0 <-> 1 complementation tracked by inv_parity)
+  int inv_since = 0;
+  int inv_parity = 0;
 
   // before the first step (or starting a warm-up at step r_start, where all
   // haplotypes match over the empty suffix beginning at r_start)
@@ -1512,7 +1577,73 @@ struct Pbwt {
     a.swap(a_tmp);
     d.swap(d_tmp);
   }
+
+  // Polymorphic locus with the exact same haplotype alleles as the last
+  // polymorphic locus: order a and internal block divergences are unchanged.
+  void update_same_poly(int k, const int al_cnt[3]) {
+    cnt[0] = al_cnt[0];
+    cnt[1] = al_cnt[1];
+    cnt[2] = al_cnt[2];
+    if (cnt[0] > 0) d[0] = k + 1;
+    if (cnt[1] > 0) d[cnt[0]] = k + 1;
+    if (cnt[2] > 0) d[cnt[0] + cnt[1]] = k + 1;
+  }
+
+  // Phased polymorphic locus whose alleles are the exact complement (0 <-> 1)
+  // of the last polymorphic locus: swap the two blocks intact via memcpy.
+  void update_flip_2(int k, const int al_cnt[3]) {
+    const int m1_old = al_cnt[0];
+    const int m0_old = al_cnt[1];
+    cnt[0] = m1_old;
+    cnt[1] = m0_old;
+    cnt[2] = 0;
+    std::memcpy(a_tmp.data(), a.data() + m0_old,
+                static_cast<size_t>(m1_old) * sizeof(int));
+    std::memcpy(a_tmp.data() + m1_old, a.data(),
+                static_cast<size_t>(m0_old) * sizeof(int));
+    d_tmp[0] = k + 1;
+    if (m1_old > 1) {
+      std::memcpy(d_tmp.data() + 1, d.data() + m0_old + 1,
+                  static_cast<size_t>(m1_old - 1) * sizeof(int));
+    }
+    d_tmp[m1_old] = k + 1;
+    if (m0_old > 1) {
+      std::memcpy(d_tmp.data() + m1_old + 1, d.data() + 1,
+                  static_cast<size_t>(m0_old - 1) * sizeof(int));
+    }
+    a.swap(a_tmp);
+    d.swap(d_tmp);
+  }
 };
+
+// whether the m bytes of a and b are the same (the first 8 compared first:
+// most loci differ from the last polymorphic one there)
+inline bool same_bytes(const unsigned char* a, const unsigned char* b, int m) {
+  if (m >= 8) {
+    uint64_t wa, wb;
+    std::memcpy(&wa, a, 8);
+    std::memcpy(&wb, b, 8);
+    if (wa != wb) return false;
+  } else if (m > 0 && a[0] != b[0]) {
+    return false;
+  }
+  return std::memcmp(a, b, static_cast<size_t>(m)) == 0;
+}
+
+inline bool is_complement_01(const unsigned char* EHH_RESTRICT x,
+                             const unsigned char* EHH_RESTRICT y, int M) {
+  int i = 0;
+  for (; i + 8 <= M; i += 8) {
+    uint64_t wx, wy;
+    std::memcpy(&wx, x + i, 8);
+    std::memcpy(&wy, y + i, 8);
+    if ((wx ^ wy) != 0x0101010101010101ULL) return false;
+  }
+  for (; i < M; i++) {
+    if ((x[i] ^ y[i]) != 1) return false;
+  }
+  return true;
+}
 
 /******************************************************************************/
 // Decoding of a column of genotypes into haplotype alleles (with fused allele
@@ -1675,7 +1806,7 @@ struct ByteSource {
 class ByteColumns {
  public:
   ByteColumns(const ByteSource& src, const TaskView& t, int M)
-    : src_(src), ra_(t.rows), x_(M) {}
+    : src_(src), ra_(t.rows), M_(M), x_(M), prev_(M) {}
   // the alleles of column c (false if a genotype of the task is missing)
   bool load(size_t c, int al_cnt[3]) {
     return src_.dec.decode(src_.base + src_.nrow * c, ra_, x_, al_cnt);
@@ -1684,11 +1815,20 @@ class ByteColumns {
   void update(Pbwt& pb, int r, const int al_cnt[3]) {
     pb.update(r, x_, al_cnt);
   }
+  // the reuse of neighbouring cores (run_sweep()): whether the alleles are
+  // those of the last polymorphic locus kept (keep_as_prev()), or their
+  // complement (phased only)
+  bool same_as_prev() const { return same_bytes(x_.data(), prev_.data(), M_); }
+  bool complement_of_prev() const {
+    return is_complement_01(x_.data(), prev_.data(), M_);
+  }
+  void keep_as_prev() { prev_.swap(x_); }
 
  private:
   const ByteSource& src_;
   const RowAccess ra_;
-  std::vector<unsigned char> x_;
+  int M_;
+  std::vector<unsigned char> x_, prev_;
 };
 
 // The number of set bits of a 64-bit word (portable: the builtins need the
@@ -1839,8 +1979,8 @@ class PackedColumns {
  public:
   PackedColumns(const PackedSource& src, const TaskView& t, int M)
     : src_(src), rr_(t.rows), n_ind_(static_cast<int>(t.rows.size())),
-      M_(M), xb_((2 * t.rows.size() + 63) / 64), x_(M),
-      mb_((t.rows.size() + 63) / 64) {}
+      M_(M), xb_((2 * t.rows.size() + 63) / 64), prev_xb_(xb_.size()),
+      x_(M), prev_x_(M), mb_((t.rows.size() + 63) / 64) {}
 
   bool load(size_t c, int al_cnt[3]) {
     const PackedGenotypeMatrix& g = src_.g;
@@ -1902,12 +2042,39 @@ class PackedColumns {
     }
   }
 
+  // as ByteColumns: phased, the bits of the haplotypes are compared (the
+  // bits beyond them are 0 in both); unphased, the dosages
+  bool same_as_prev() const {
+    if (!src_.phased) return same_bytes(x_.data(), prev_x_.data(), M_);
+    return std::memcmp(xb_.data(), prev_xb_.data(),
+                       xb_.size() * sizeof(uint64_t)) == 0;
+  }
+  bool complement_of_prev() const {
+    if (!src_.phased) return false;
+    // every haplotype bit differs: all ones, up to the M_ haplotypes
+    const size_t n_full = static_cast<size_t>(M_) / 64;
+    for (size_t w = 0; w < n_full; w++) {
+      if ((xb_[w] ^ prev_xb_[w]) != ~0ULL) return false;
+    }
+    const int rest = M_ % 64;
+    return rest == 0 ||
+      (xb_[n_full] ^ prev_xb_[n_full]) == ((1ULL << rest) - 1);
+  }
+  void keep_as_prev() {
+    if (src_.phased) {
+      prev_xb_.swap(xb_);
+    } else {
+      prev_x_.swap(x_);
+    }
+  }
+
  private:
   const PackedSource& src_;
   const RowRuns rr_;
   int n_ind_, M_;
-  std::vector<uint64_t> xb_;     // the bits of the task (2 per row)
-  std::vector<unsigned char> x_; // one allele per haplotype (bytes)
+  std::vector<uint64_t> xb_, prev_xb_;     // the bits of the task (2 per
+                                           // row), and of the last kept
+  std::vector<unsigned char> x_, prev_x_;  // one allele per haplotype
   std::vector<uint64_t> mb_;     // the missing bits of the task
 };
 
@@ -2287,6 +2454,7 @@ inline int select_block_to_cutoff(const int* EHH_RESTRICT d_blk, int mb, int q,
 struct CurveCache {
   int M_hap = 0;
   int q = -1;                // the core of the curves
+  int parity = 0;            // block complement parity at q
   int cap[3] = {-1, -1, -1}; // events up to cap[b] (-1: not built)
   int sf_cap = -1;           // sf exact up to offset sf_cap (-1: not built)
   PairCurve cv[3];
@@ -2309,10 +2477,38 @@ struct CurveCache {
     if (!wk12) wk12.reset(new Ehh12Work(M_hap));
   }
 
-  // at a new core, forget the curves of the previous one
-  void at_core(int q_now) {
+  // At a new core: if every locus since the core of the curves split the
+  // haplotypes as the core does (pb.inv_since, see run_sweep()), the
+  // curves of the previous core are those of this one, shifted by the
+  // distance between the cores (and with blocks 0 and 1 swapped if the
+  // alleles were complemented an odd number of times); so is the EHH12
+  // step function, which does not depend on the allele codes. Otherwise
+  // the curves of the previous core are forgotten.
+  void at_core(int q_now, int inv_since, int inv_parity) {
     if (q_now == q) return;
+    if (q >= inv_since) {
+      const int delta = q_now - q;
+      if (inv_parity != parity) {
+        std::swap(cv[0], cv[1]);
+        std::swap(cap[0], cap[1]);
+      }
+      for (int b = 0; b < 3; b++) {
+        if (cap[b] >= 0) {
+          for (int& tv : cv[b].tc) tv += delta;
+          cap[b] += delta;
+        }
+      }
+      if (sf_cap >= 0) {
+        // the first step starts at offset 0 and stays there
+        for (size_t j = 1; j < sf.t.size(); j++) sf.t[j] += delta;
+        sf_cap += delta;
+      }
+      q = q_now;
+      parity = inv_parity;
+      return;
+    }
     q = q_now;
+    parity = inv_parity;
     cap[0] = cap[1] = cap[2] = -1;
     sf_cap = -1;
   }
@@ -2558,8 +2754,8 @@ struct CurveCache {
     return true;
   }
 
+  // (called after at_core(q_now))
   void ensure_ehh12(const int* d_all, int q_now, int M, int need) {
-    at_core(q_now);
     if (sf_cap >= need) return;
     enable_ehh12();
     ehh12_steps(d_all, q_now, M, need, sf, *wk12);
@@ -2627,14 +2823,14 @@ class SingleScorer final : public Scorer {
     // len = -1, so that each block is a separate sorted list. Phased data:
     // the curve of each allele is integrated up to its own decay (or less),
     // so that each block first gets the events up to the guess of its own
-    // decay (see DecayCap). Unphased data: the curves of the blocks are
+    // decay (see BlockDecayCap). Unphased data: the curves of the blocks are
     // also merged and integrated up to the later decay (T_star), so that
     // blocks 0 and 2 first get the events up to the larger guess, and every
     // block finally has the events up to min(T_star, t_cap).
     int start[3] = {0, m[0], m[0] + m[1]};
     // the curves of the blocks, possibly shared with other scorers (see
     // CurveCache); this scorer reads the events up to cap[b]
-    cache->at_core(q);
+    cache->at_core(q, pb.inv_since, pb.inv_parity);
     PairCurve* cv = cache->cv;
     for (int b = 0; b < 3; b++) cv[b].alt = p.alt;
     int cap[3] = {-1, -1, -1}; // -1: block not built yet
@@ -2682,8 +2878,10 @@ class SingleScorer final : public Scorer {
       }
       return T;
     };
-    int c_anc0 = dcap[b_anc].first(q, t_cap, false);
-    int c_der0 = dcap[b_der].first(q, t_cap, false);
+    const int bin_anc = BlockDecayCap::bin_of(m[b_anc], M);
+    const int bin_der = BlockDecayCap::bin_of(m[b_der], M);
+    int c_anc0 = dcap.first(bin_anc, t_cap);
+    int c_der0 = dcap.first(bin_der, t_cap);
     if (!p.phased) {
       int c = std::max(c_anc0, c_der0);
       c_anc0 = c;
@@ -2698,8 +2896,8 @@ class SingleScorer final : public Scorer {
     // EHH starts at 1 at the core (as in selscan)
     int T_a = build_to_decay(b_anc, c_anc0);
     int T_d = build_to_decay(b_der, c_der0);
-    dcap[b_der].update(q, T_d);
-    dcap[b_anc].update(q, T_a);
+    dcap.update(bin_der, T_d);
+    dcap.update(bin_anc, T_a);
     int T_star = std::max(T_d, T_a);
     if (!p.phased && p.stat == 1 && T_star != T_INF) {
       // unphased nSL has no cutoff: the complementary curves are integrated
@@ -2779,7 +2977,7 @@ class SingleScorer final : public Scorer {
   const int n, M, n_val, dir;
   std::unique_ptr<CurveCache> own; // the cache, if not shared
   CurveCache* cache;
-  DecayCap dcap[3]; // one per block (allele)
+  BlockDecayCap dcap; // guesses of the decay, by allele count
   PairCurve cc;
 };
 
@@ -2805,8 +3003,17 @@ struct XpCurveCache {
       cvs[c].wc.reserve(M);
     }
   }
-  void at_core(int q_now) {
+  void at_core(int q_now, int inv_since) {
     if (q_now == q) return;
+    if (q >= inv_since && cap >= 0) {
+      const int delta = q_now - q;
+      for (int c = 0; c < 3; c++) {
+        for (int& tv : cvs[c].tc) tv += delta;
+      }
+      cap += delta;
+      q = q_now;
+      return;
+    }
     q = q_now;
     cap = -1;
   }
@@ -2868,7 +3075,7 @@ class XpScorer final : public Scorer {
 
     // the curves, possibly shared with another XP scorer (see
     // XpCurveCache), read up to the cap of this scorer
-    cache->at_core(q);
+    cache->at_core(q, pb.inv_since);
     PairCurve* cvs = cache->cvs;
     PairCurve& cv_pool = cvs[0];
     PairCurve* cv_pop = cvs + 1;
@@ -2983,7 +3190,7 @@ class Ihh12Scorer final : public Scorer {
     // already be known up to sf_cap (built by another iHH12 scorer, or by
     // the joint sweep of an iHS or nSL scorer): it is read up to this
     // scorer's own cap, and extended only if the decay is not found there.
-    cache->at_core(q);
+    cache->at_core(q, pb.inv_since, pb.inv_parity);
     int T_12 = T_INF;
     bool found = false;
     const int c_have = std::min(cache->sf_cap, t_cap);
@@ -3093,14 +3300,46 @@ void run_sweep(const TaskView& task, const std::vector<ScanOutput>& outs,
     return ps[i].cutoff < ps[j].cutoff;
   });
   typename ColumnsOf<Src>::type cols(src, task, M);
-  int al_cnt[3];
+  int al_cnt[3] = {0, 0, 0};
+  int prev_poly_cnt[3] = {-1, -1, -1};
+  bool has_prev_poly = false;
+  pb.inv_since = r_begin;
+  pb.inv_parity = 0;
+
   for (int r = r_begin; r < r_end; r++) {
     int s = forward ? r : n - 1 - r;
     if (!cols.load(task.cols[s], al_cnt)) {
       *err = 1;
       return;
     }
-    cols.update(pb, r, al_cnt);
+    const bool mono = (al_cnt[0] == M || al_cnt[1] == M ||
+                       (pb.K == 3 && al_cnt[2] == M));
+    if (mono) {
+      cols.update(pb, r, al_cnt);
+    } else if (has_prev_poly &&
+               al_cnt[0] == prev_poly_cnt[0] &&
+               al_cnt[1] == prev_poly_cnt[1] &&
+               al_cnt[2] == prev_poly_cnt[2] &&
+               cols.same_as_prev()) {
+      pb.update_same_poly(r, al_cnt);
+    } else if (has_prev_poly && pb.K == 2 &&
+               al_cnt[0] == prev_poly_cnt[1] &&
+               cols.complement_of_prev()) {
+      pb.update_flip_2(r, al_cnt);
+      cols.keep_as_prev();
+      prev_poly_cnt[0] = al_cnt[0];
+      prev_poly_cnt[1] = al_cnt[1];
+      pb.inv_parity ^= 1;
+    } else {
+      cols.update(pb, r, al_cnt);
+      cols.keep_as_prev();
+      prev_poly_cnt[0] = al_cnt[0];
+      prev_poly_cnt[1] = al_cnt[1];
+      prev_poly_cnt[2] = al_cnt[2];
+      has_prev_poly = true;
+      pb.inv_since = r;
+      pb.inv_parity = 0;
+    }
     if (!task.is_core[s]) continue;
     for (int k : order) scorers[k]->score(r, s, pb);
   }
