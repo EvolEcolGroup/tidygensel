@@ -672,6 +672,22 @@ test_that("the packed input gives the results of the bytes, on every path", {
     H[, j + 3] <- H[, j]
     H[, j + 4] <- 1L - H[, j]
   }
+  # and near-repeats: the complement of a locus j0, then a copy of that,
+  # except for two haplotypes of the last word of bits of the first task
+  # (haplotypes 129-150), swapped so that the allele counts still match
+  # (the comparison must read that word too); j0 is the first locus from
+  # 95 on with both alleles among those haplotypes
+  near <- function(v) {
+    i <- 128 + which(v[129:150] == 1L)[1]
+    k <- 128 + which(v[129:150] == 0L)[1]
+    v[c(i, k)] <- v[c(k, i)]
+    v
+  }
+  j0 <- 94 + which(apply(H[129:150, 95:115], 2, function(v) {
+    length(unique(v)) == 2
+  }))[1]
+  H[, j0 + 1] <- near(1L - H[, j0])
+  H[, j0 + 2] <- near(H[, j0 + 1])
   loci <- sim_loci(n_loci, seed = 212)
   x <- edge_gt(H, loci)
   fbm <- .get_fbm(x)
