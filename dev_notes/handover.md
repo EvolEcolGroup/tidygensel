@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-16 (laptopX1gen14; #30, #31 and #21 merged into `dev`, the notes copied to `main`, old branches deleted, the website public; gensel#8 and gensel#9 merged).
+Updated 2026-12-18 (laptopX1gen14; local branches `feat/multi-stat` in both repositories, see `multi_stat.md`; before that, 2026-12-16: #30, #31 and #21 merged into `dev`, the notes copied to `main`, old branches deleted, the website public; gensel#8 and gensel#9 merged).
 For the next session: read this and `summary.md` first. History is in
 `progress.md`; the project, its parts and its conventions are in
 `project.md`, and the designs in the topic documents listed in `README.md`.
@@ -14,6 +14,8 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 | `main` | releases: 0.1.1 (`af15dc2`, #25); its website is at the root | none | yes | n/a |
 | `dev` | development: every PR targets `dev`, with one version bump each; 0.1.1.9000 and up; its website is in `dev/` | `main` | yes | n/a |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) and published by GitHub Pages at https://evolecolgroup.github.io/tidygensel/ (`main` at the root, `dev` in `dev/`) | none | yes (CI) | n/a |
+| `feat/multi-stat` | several statistics in one sweep (`loci_ehh_stats()`, `multi_stat.md`); worktree `~/project_temp/claude/tidygensel/multi` on laptopX1gen14; 0.1.1.9009 | `dev` 88bc005 | **no** (Andrea: local only) | no |
+| gensel `feat/multi-stat` | `gensel ihs,nsl,ihh12`; worktree `~/project_temp/claude/gensel/multi`; builds with `-DGENSEL_CORE_DIR` against the branch above | gensel `dev` 05c0f53 | **no** | no |
 | gensel `dev` | development: 0.1.0.9002, with gensel#9 and gensel#8 | gensel `main` | yes | n/a |
 
 All the older branches of tidygensel were merged and deleted on 2026-12-16.
