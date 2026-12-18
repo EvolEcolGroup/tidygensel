@@ -73,6 +73,12 @@
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #endif
+#if !defined(EHH_NO_AVX2) && (defined(__GNUC__) || defined(__clang__)) && \
+  (defined(__x86_64__) || defined(_M_X64))
+#include <cpuid.h>
+#include <immintrin.h>
+#define EHH_X86_AVX2 1
+#endif
 #if defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)
 #define EHH_RESTRICT __restrict
 #else
@@ -342,32 +348,295 @@ struct Edge {
 };
 
 // Scratch buffers for building a single-block PairCurve.
-// For caps small relative to the number of kept edges (c <= 4 * n + 64, the
+// For caps small relative to the number of kept edges (c <= 16 * n + 256, the
 // common case), the curve is built by counting-sorting the kept edges by
 // offset and merging adjacent runs of identical haplotypes from offset c down
 // to 1. This has no data-dependent stack branches (eliminating the main source
 // of branch mispredictions in iHS and nSL), requires no EventAccumulator
 // bitset, and checks EHH(c) from the run sizes before sorting so a cap guess
-// that is too small aborts after a single linear pass. When c > 4 * n + 64
+// that is too small aborts after a single linear pass. When c > 16 * n + 256
 // (e.g. the first core of a chunk with a large t_cap), it falls back to the
 // monotone stack in O(n).
-struct BlockCurveWork {
-  std::vector<int> ek;       // kept edge positions (ek[0]=0, ek[1..n], ek[n+1]=m)
-  std::vector<int> et;       // kept edge offsets (et[1..n])
-  std::vector<int> cnt;      // counting-sort histogram / bucket ends (1..c)
-  std::vector<Edge> sorted;  // kept (edge index i, offset t) sorted by desc t
-  std::vector<int> iota;     // precomputed 0, 1, ..., M for fast lo/hi reset
-  std::vector<int> lo, hi;   // compressed run endpoints (0..n)
-  std::vector<int64_t> wsum; // weight accumulator per offset (1..c), always 0 between calls
-  std::vector<Edge> stack;   // fallback monotone stack (when c > 4 * n + 64)
-  EventAccumulator acc;      // fallback accumulator (when c > 4 * n + 64)
+constexpr int kMaxIdx16 = 65534;
 
-  explicit BlockCurveWork(int M)
-    : ek(M + 2), et(M + 2), sorted(M + 1), iota(M + 1), lo(M + 1), hi(M + 1),
-      stack(M + 1) {
-    for (int i = 0; i <= M; i++) iota[i] = i;
+// Compact 16-bit edge/endpoint indices when n <= 65534 (halving the L1D
+// working set and lo/hi reset bandwidth), with 32-bit arrays for huge panels.
+struct IndexScratch {
+  std::vector<uint16_t> sorted16, iota16, lo16, hi16;
+  std::vector<int> sorted32, iota32, lo32, hi32;
+
+  explicit IndexScratch(int M) {
+    const int m16 = std::min(M, kMaxIdx16);
+    sorted16.resize(m16 + 1);
+    iota16.resize(m16 + 1);
+    lo16.resize(m16 + 1);
+    hi16.resize(m16 + 1);
+    for (int i = 0; i <= m16; i++) iota16[i] = static_cast<uint16_t>(i);
+    if (M > kMaxIdx16) {
+      sorted32.resize(M + 1);
+      iota32.resize(M + 1);
+      lo32.resize(M + 1);
+      hi32.resize(M + 1);
+      for (int i = 0; i <= M; i++) iota32[i] = i;
+    }
   }
 };
+
+#if defined(EHH_X86_AVX2)
+inline bool cpu_has_avx2() {
+  unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+  if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx)) return false;
+  // Require POPCNT (bit 23), OSXSAVE (bit 27) and AVX (bit 28).
+  const unsigned int need1 = (1u << 23) | (1u << 27) | (1u << 28);
+  if ((ecx & need1) != need1) return false;
+  unsigned int xcr0_lo = 0, xcr0_hi = 0;
+  __asm__("xgetbv" : "=a"(xcr0_lo), "=d"(xcr0_hi) : "c"(0));
+  if ((xcr0_lo & 0x6u) != 0x6u) return false; // XMM and YMM state enabled by OS
+  if (!__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) return false;
+  return (ebx & (1u << 5)) != 0; // AVX2
+}
+
+struct Compact8Lut {
+  alignas(64) uint8_t idx[256][8];
+  constexpr Compact8Lut() : idx{} {
+    for (int m = 0; m < 256; m++) {
+      int p = 0;
+      for (int b = 0; b < 8; b++) {
+        if ((m >> b) & 1) idx[m][p++] = static_cast<uint8_t>(b);
+      }
+      while (p < 8) idx[m][p++] = 0;
+    }
+  }
+};
+
+constexpr Compact8Lut kCompact8{};
+
+__attribute__((target("avx2,popcnt")))
+int select_edges_avx2(const int* EHH_RESTRICT d, int m, int q_base, int d_min,
+                      int* EHH_RESTRICT ek, int* EHH_RESTRICT et) {
+  const int thresh = (d_min <= 0) ? -1 : (d_min - 1);
+  const __m256i v_thresh = _mm256_set1_epi32(thresh);
+  const __m256i v_qbase = _mm256_set1_epi32(q_base);
+  const __m256i v_step = _mm256_set1_epi32(8);
+  __m256i v_k = _mm256_setr_epi32(1, 2, 3, 4, 5, 6, 7, 8);
+  int n = 0;
+  int k = 1;
+  if (m <= 16384) {
+    // Cache-resident blocks: completely branchless 8-wide left-pack.
+    for (; k + 7 < m; k += 8) {
+      __m256i vd = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(d + k));
+      int mask = _mm256_movemask_ps(
+        _mm256_castsi256_ps(_mm256_cmpgt_epi32(vd, v_thresh)));
+      __m256i perm = _mm256_cvtepu8_epi32(
+        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kCompact8.idx[mask])));
+      __m256i vt = _mm256_sub_epi32(v_qbase, vd);
+      _mm256_storeu_si256(reinterpret_cast<__m256i*>(ek + n + 1),
+                          _mm256_permutevar8x32_epi32(v_k, perm));
+      _mm256_storeu_si256(reinterpret_cast<__m256i*>(et + n + 1),
+                          _mm256_permutevar8x32_epi32(vt, perm));
+      n += __builtin_popcount(static_cast<unsigned>(mask));
+      v_k = _mm256_add_epi32(v_k, v_step);
+    }
+  } else {
+    // Very large haplotype panels: skip empty 8-tuples at memory bandwidth.
+    for (; k + 7 < m; k += 8) {
+      __m256i vd = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(d + k));
+      int mask = _mm256_movemask_ps(
+        _mm256_castsi256_ps(_mm256_cmpgt_epi32(vd, v_thresh)));
+      if (mask) {
+        __m256i perm = _mm256_cvtepu8_epi32(
+          _mm_loadl_epi64(
+            reinterpret_cast<const __m128i*>(kCompact8.idx[mask])));
+        __m256i vt = _mm256_sub_epi32(v_qbase, vd);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(ek + n + 1),
+                            _mm256_permutevar8x32_epi32(v_k, perm));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(et + n + 1),
+                            _mm256_permutevar8x32_epi32(vt, perm));
+        n += __builtin_popcount(static_cast<unsigned>(mask));
+      }
+      v_k = _mm256_add_epi32(v_k, v_step);
+    }
+  }
+  for (; k < m; k++) {
+    int dk = d[k];
+    ek[n + 1] = k;
+    et[n + 1] = q_base - dk;
+    n += (dk >= d_min);
+  }
+  return n;
+}
+
+__attribute__((target("avx2")))
+int64_t sum_run_two_P_avx2(const int* EHH_RESTRICT ek, int n, int m) {
+  const int cnt = n + 1;
+  int i = 0;
+  __m256i vacc = _mm256_setzero_si256();
+  for (; i + 7 < cnt; i += 8) {
+    __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ek + i));
+    __m256i v1 =
+      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ek + i + 1));
+    __m256i vsz = _mm256_sub_epi32(v1, v0);
+    __m256i vodd = _mm256_srli_epi64(vsz, 32);
+    __m256i sq0 = _mm256_mul_epu32(vsz, vsz);
+    __m256i sq1 = _mm256_mul_epu32(vodd, vodd);
+    vacc = _mm256_add_epi64(vacc, _mm256_add_epi64(sq0, sq1));
+  }
+  __m128i s128 = _mm_add_epi64(_mm256_castsi256_si128(vacc),
+                               _mm256_extracti128_si256(vacc, 1));
+  uint64_t sum_sq =
+    static_cast<uint64_t>(_mm_cvtsi128_si64(s128)) +
+    static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_srli_si128(s128, 8)));
+  for (; i < cnt; i++) {
+    uint64_t sz = static_cast<uint64_t>(ek[i + 1] - ek[i]);
+    sum_sq += sz * sz;
+  }
+  return static_cast<int64_t>(sum_sq - static_cast<uint64_t>(m));
+}
+#endif
+
+// Select edges k in 1..m-1 with d[k] >= d_min, writing ek[1..n] = k and
+// et[1..n] = q_base - d[k], with sentinels ek[0] = 0 and ek[n + 1] = m.
+// ek and et must have capacity at least m + 10.
+inline int select_edges(const int* EHH_RESTRICT d, int m, int q_base, int d_min,
+                        int* EHH_RESTRICT ek, int* EHH_RESTRICT et,
+                        bool use_avx2) {
+  ek[0] = 0;
+  int n = 0;
+#if defined(EHH_X86_AVX2)
+  if (use_avx2) {
+    n = select_edges_avx2(d, m, q_base, d_min, ek, et);
+    ek[n + 1] = m;
+    return n;
+  }
+#else
+  (void)use_avx2;
+#endif
+  int k = 1;
+#if defined(__SSE2__)
+  {
+    const int thresh = (d_min <= 0) ? -1 : (d_min - 1);
+    const __m128i v_thresh = _mm_set1_epi32(thresh);
+    for (; k + 3 < m; k += 4) {
+      __m128i vd = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d + k));
+      int mask = _mm_movemask_ps(
+        _mm_castsi128_ps(_mm_cmpgt_epi32(vd, v_thresh)));
+      if (mask) {
+        for (int j = 0; j < 4; j++) {
+          ek[n + 1] = k + j;
+          et[n + 1] = q_base - d[k + j];
+          n += (mask >> j) & 1;
+        }
+      }
+    }
+  }
+#endif
+  for (; k < m; k++) {
+    int dk = d[k];
+    ek[n + 1] = k;
+    et[n + 1] = q_base - dk;
+    n += (dk >= d_min);
+  }
+  ek[n + 1] = m;
+  return n;
+}
+
+// Compute sum_{i=0..n} sz_i * (sz_i - 1) where sz_i = ek[i + 1] - ek[i] and
+// sum sz_i = m.
+inline int64_t sum_run_two_P(const int* EHH_RESTRICT ek, int n, int m,
+                             bool use_avx2) {
+#if defined(EHH_X86_AVX2)
+  if (use_avx2) return sum_run_two_P_avx2(ek, n, m);
+#else
+  (void)use_avx2;
+#endif
+  const int cnt = n + 1;
+  int i = 0;
+  uint64_t sum_sq = 0;
+#if defined(__SSE2__)
+  {
+    __m128i vacc = _mm_setzero_si128();
+    for (; i + 3 < cnt; i += 4) {
+      __m128i v0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ek + i));
+      __m128i v1 =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(ek + i + 1));
+      __m128i vsz = _mm_sub_epi32(v1, v0);
+      __m128i vodd = _mm_srli_epi64(vsz, 32);
+      __m128i sq0 = _mm_mul_epu32(vsz, vsz);
+      __m128i sq1 = _mm_mul_epu32(vodd, vodd);
+      vacc = _mm_add_epi64(vacc, _mm_add_epi64(sq0, sq1));
+    }
+    uint64_t lo64, hi64;
+    std::memcpy(&lo64, &vacc, 8);
+    __m128i vhi = _mm_srli_si128(vacc, 8);
+    std::memcpy(&hi64, &vhi, 8);
+    sum_sq = lo64 + hi64;
+  }
+#endif
+  for (; i < cnt; i++) {
+    uint64_t sz = static_cast<uint64_t>(ek[i + 1] - ek[i]);
+    sum_sq += sz * sz;
+  }
+  return static_cast<int64_t>(sum_sq - static_cast<uint64_t>(m));
+}
+
+struct BlockCurveWork {
+  std::vector<int> ek;       // kept edge positions (ek[0]=0, ek[1..n], ek[n+1]=m), padded for SIMD
+  std::vector<int> et;       // kept edge offsets (et[1..n]), padded for SIMD
+  std::vector<int> cnt;      // counting-sort histogram / bucket ends (1..c)
+  IndexScratch idx;          // kept edge order and lo/hi endpoints (16-bit when n <= 65534)
+  std::vector<Edge> stack;   // fallback monotone stack (when c > 16 * n + 256)
+  EventAccumulator acc;      // fallback accumulator (when c > 16 * n + 256)
+  bool use_avx2 = false;
+
+  explicit BlockCurveWork(int M)
+    : ek(M + 16), et(M + 16), idx(M), stack(M + 1) {
+#if defined(EHH_X86_AVX2)
+    use_avx2 = cpu_has_avx2();
+#endif
+  }
+};
+
+template <typename Idx>
+inline void merge_block_buckets(int n, int cap, int n_ev,
+                                const int* EHH_RESTRICT ek,
+                                const int* EHH_RESTRICT et,
+                                int* EHH_RESTRICT cnt,
+                                Idx* EHH_RESTRICT sorted,
+                                const Idx* EHH_RESTRICT iota,
+                                Idx* EHH_RESTRICT lo,
+                                Idx* EHH_RESTRICT hi, PairCurve& cv) {
+  for (int i = 1; i <= n; i++) {
+    sorted[cnt[et[i]]++] = static_cast<Idx>(i);
+  }
+  const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(Idx);
+  std::memcpy(lo, iota, nbytes);
+  std::memcpy(hi, iota, nbytes);
+
+  cv.tc.resize(n_ev);
+  cv.wc.resize(n_ev);
+  int* EHH_RESTRICT tc_out = cv.tc.data();
+  double* EHH_RESTRICT wc_out = cv.wc.data();
+  int ev = n_ev;
+  int start = 0;
+  for (int t = cap; t >= 1; t--) {
+    int end = cnt[t];
+    if (end == start) continue;
+    int64_t acc = 0;
+    for (int j = start; j < end; j++) {
+      const int i = sorted[j];
+      const int L = lo[i - 1];
+      const int R = hi[i];
+      const int km = ek[i];
+      acc += static_cast<int64_t>(km - ek[L]) * (ek[R + 1] - km);
+      hi[L] = static_cast<Idx>(R);
+      lo[R] = static_cast<Idx>(L);
+    }
+    --ev;
+    tc_out[ev] = t;
+    wc_out[ev] = static_cast<double>(acc);
+    start = end;
+  }
+}
 
 // Build the PairCurve of one allele block (m haplotypes, divergences d[1..m-1])
 // up to offset cap. If check_cutoff is true (used when cap < t_cap and
@@ -387,59 +656,21 @@ bool build_block_curve(const int* EHH_RESTRICT d, int m, int q, int cap,
   const int d_min = q1 - cap;
   int* EHH_RESTRICT ek = wk.ek.data();
   int* EHH_RESTRICT et = wk.et.data();
-  ek[0] = 0;
-  int n = 0;
-  // Branch-free selection of edges with offset t = q + 1 - d[k] <= cap
-  // (equivalently d[k] >= q + 1 - cap).
-  int k = 1;
-#if defined(__SSE2__)
-  // Most edges are beyond the cap (with very many haplotypes, nearly all):
-  // four are tested at a time, and only the groups with an edge to keep go
-  // through the selection (d_min >= 1, as cap <= q).
-  {
-    const __m128i v_thresh = _mm_set1_epi32(d_min - 1);
-    for (; k + 3 < m; k += 4) {
-      __m128i vd = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d + k));
-      int mask = _mm_movemask_ps(
-        _mm_castsi128_ps(_mm_cmpgt_epi32(vd, v_thresh)));
-      if (mask) {
-        for (int j = 0; j < 4; j++) {
-          ek[n + 1] = k + j;
-          et[n + 1] = q1 - d[k + j];
-          n += (mask >> j) & 1;
-        }
-      }
-    }
-  }
-#endif
-  for (; k < m; k++) {
-    int dk = d[k];
-    ek[n + 1] = k;
-    et[n + 1] = q1 - dk;
-    n += (dk >= d_min);
-  }
-  ek[n + 1] = m;
+  const int n = select_edges(d, m, q1, d_min, ek, et, wk.use_avx2);
 
   // Early check: EHH(cap) is determined solely by the sizes of the n + 1 runs
   // between the kept edges. If EHH(cap) > cutoff, decay cannot happen <= cap.
   if (check_cutoff) {
-    int64_t two_P = 0;
-    for (int i = 0; i <= n; i++) {
-      int64_t sz = ek[i + 1] - ek[i];
-      two_P += sz * (sz - 1);
-    }
+    int64_t two_P = sum_run_two_P(ek, n, m, wk.use_avx2);
     if (cv.H(static_cast<double>(two_P >> 1)) > cutoff) return false;
   }
   if (n == 0) return true;
 
-  // Branch-free counting-sort + flat compressed interval merge when cap is
-  // modest relative to n.
-  if (static_cast<int64_t>(cap) <= 4 * static_cast<int64_t>(n) + 64) {
+  // Counting-sort + register-accumulated interval merge per offset bucket.
+  if (static_cast<int64_t>(cap) <= 16 * static_cast<int64_t>(n) + 256) {
     const size_t need = static_cast<size_t>(cap) + 2;
     if (wk.cnt.size() < need) {
-      size_t sz = std::max(need, 2 * wk.cnt.size());
-      wk.cnt.resize(sz);
-      wk.wsum.resize(sz, 0);
+      wk.cnt.resize(std::max(need, 2 * wk.cnt.size()));
     }
     int* EHH_RESTRICT cnt = wk.cnt.data();
     std::memset(cnt + 1, 0, static_cast<size_t>(cap) * sizeof(int));
@@ -447,48 +678,22 @@ bool build_block_curve(const int* EHH_RESTRICT d, int m, int q, int cap,
       cnt[et[i]]++;
     }
     int total = 0;
+    int n_ev = 0;
     for (int t = cap; t >= 1; t--) {
       int ct = cnt[t];
       cnt[t] = total;
       total += ct;
+      n_ev += (ct != 0);
     }
-    Edge* EHH_RESTRICT sorted = wk.sorted.data();
-    for (int i = 1; i <= n; i++) {
-      int ti = et[i];
-      sorted[cnt[ti]++] = {i, ti};
+    if (n <= kMaxIdx16) {
+      merge_block_buckets(n, cap, n_ev, ek, et, cnt, wk.idx.sorted16.data(),
+                          wk.idx.iota16.data(), wk.idx.lo16.data(),
+                          wk.idx.hi16.data(), cv);
+    } else {
+      merge_block_buckets(n, cap, n_ev, ek, et, cnt, wk.idx.sorted32.data(),
+                          wk.idx.iota32.data(), wk.idx.lo32.data(),
+                          wk.idx.hi32.data(), cv);
     }
-    int* EHH_RESTRICT lo = wk.lo.data();
-    int* EHH_RESTRICT hi = wk.hi.data();
-    const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(int);
-    std::memcpy(lo, wk.iota.data(), nbytes);
-    std::memcpy(hi, wk.iota.data(), nbytes);
-    int64_t* EHH_RESTRICT wsum = wk.wsum.data();
-    // Single branch-free merge pass in descending offset order.
-    for (int j = 0; j < n; j++) {
-      const int i = sorted[j].k;
-      const int ti = sorted[j].t;
-      const int L = lo[i - 1];
-      const int R = hi[i];
-      const int km = ek[i];
-      wsum[ti] += static_cast<int64_t>(km - ek[L]) * (ek[R + 1] - km);
-      hi[L] = R;
-      lo[R] = L;
-    }
-    // Branch-free extraction in ascending offset order, resetting wsum to 0.
-    cv.tc.resize(cap + 1);
-    cv.wc.resize(cap + 1);
-    int* EHH_RESTRICT tc_out = cv.tc.data();
-    double* EHH_RESTRICT wc_out = cv.wc.data();
-    int n_ev = 0;
-    for (int t = 1; t <= cap; t++) {
-      int64_t w = wsum[t];
-      wsum[t] = 0;
-      tc_out[n_ev] = t;
-      wc_out[n_ev] = static_cast<double>(w);
-      n_ev += (w != 0);
-    }
-    cv.tc.resize(n_ev);
-    cv.wc.resize(n_ev);
     return true;
   }
 
@@ -649,6 +854,57 @@ struct XpEdge {
   int k, t, c1;
 };
 
+#if defined(EHH_X86_AVX2)
+__attribute__((target("avx2,popcnt")))
+void select_xp_seg_avx2(const int* EHH_RESTRICT a, const int* EHH_RESTRICT d,
+                        int m0, int q1, int d_min, int k_last,
+                        int* EHH_RESTRICT ekp, int* EHH_RESTRICT etp,
+                        int* EHH_RESTRICT ec1p, int& k, int& nk, int& c) {
+  int kl = k;
+  if (kl + 7 > k_last) return;
+  int nkl = nk, cl = c;
+  const int thresh = (d_min <= 0) ? -1 : (d_min - 1);
+  const __m256i vd_thresh = _mm256_set1_epi32(thresh);
+  const __m256i vm0_thresh = _mm256_set1_epi32(m0 - 1);
+  const __m256i v_q1 = _mm256_set1_epi32(q1);
+  const __m256i v_off = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
+  for (; kl + 7 <= k_last; kl += 8) {
+    __m256i va =
+      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + kl - 1));
+    __m256i vpop_cmp = _mm256_cmpgt_epi32(va, vm0_thresh);
+    int pm = _mm256_movemask_ps(_mm256_castsi256_ps(vpop_cmp));
+    __m256i vd = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(d + kl));
+    int mask = _mm256_movemask_ps(
+      _mm256_castsi256_ps(_mm256_cmpgt_epi32(vd, vd_thresh)));
+    if (mask) {
+      __m256i v_k = _mm256_add_epi32(_mm256_set1_epi32(kl), v_off);
+      __m256i vis1 = _mm256_srli_epi32(vpop_cmp, 31);
+      __m256i vp = _mm256_add_epi32(vis1, _mm256_bslli_epi128(vis1, 4));
+      vp = _mm256_add_epi32(vp, _mm256_bslli_epi128(vp, 8));
+      __m128i lo128 = _mm256_castsi256_si128(vp);
+      __m256i carry = _mm256_inserti128_si256(
+        _mm256_setzero_si256(), _mm_shuffle_epi32(lo128, 0xFF), 1);
+      __m256i vc1 =
+        _mm256_add_epi32(_mm256_set1_epi32(cl), _mm256_add_epi32(vp, carry));
+      __m256i perm = _mm256_cvtepu8_epi32(
+        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kCompact8.idx[mask])));
+      __m256i vt = _mm256_sub_epi32(v_q1, vd);
+      _mm256_storeu_si256(reinterpret_cast<__m256i*>(ekp + nkl + 1),
+                          _mm256_permutevar8x32_epi32(v_k, perm));
+      _mm256_storeu_si256(reinterpret_cast<__m256i*>(etp + nkl + 1),
+                          _mm256_permutevar8x32_epi32(vt, perm));
+      _mm256_storeu_si256(reinterpret_cast<__m256i*>(ec1p + nkl + 1),
+                          _mm256_permutevar8x32_epi32(vc1, perm));
+      nkl += __builtin_popcount(static_cast<unsigned>(mask));
+    }
+    cl += __builtin_popcount(static_cast<unsigned>(pm));
+  }
+  k = kl;
+  nk = nkl;
+  c = cl;
+}
+#endif
+
 // Scratch buffers and kept edges for cross-population curves.
 // Kept edges occupy indices 1..n in ek/et/ec1, with sentinels at 0
 // (k=0, c1=0) and n+1 (k=M, c1=m1). Allele-boundary edges have t=0.
@@ -659,23 +915,22 @@ struct XpCurveWork {
 
   // Counting-sort + compressed interval-merge workspace.
   std::vector<int> cnt;
-  std::vector<Edge> sorted;
-  std::vector<int> iota;
-  std::vector<int> lo, hi;
-  std::vector<int64_t> wsum; // 4 int64_t per offset (pooled, pop0, pop1, pad)
+  IndexScratch idx;
 
-  // Fallback for large cap (cap > 4 * n + 64).
+  // Fallback for large cap (cap > 16 * n + 256).
   std::vector<XpEdge> stack;
   EventAccumulator3 acc;
+  bool use_avx2 = false;
 
   explicit XpCurveWork(int M)
-    : ek(M + 2), et(M + 2), ec1(M + 2), sorted(M + 1), iota(M + 1),
-      lo(M + 1), hi(M + 1), stack(M + 2) {
-    for (int i = 0; i <= M; i++) iota[i] = i;
+    : ek(M + 16), et(M + 16), ec1(M + 16), idx(M), stack(M + 2) {
+#if defined(EHH_X86_AVX2)
+    use_avx2 = cpu_has_avx2();
+#endif
   }
 
-  // Build kept edges from existing PBWT arrays (uses SSE2 4-wide fast skip
-  // when PopSplit && __SSE2__, with portable branch-free fallback).
+  // Build kept edges from existing PBWT arrays (uses AVX2 8-wide / SSE2 4-wide
+  // when PopSplit, with portable branch-free fallback).
   template <bool PopSplit>
   void build_from_pbwt_impl(const int* EHH_RESTRICT a,
                             const int* EHH_RESTRICT d,
@@ -700,13 +955,20 @@ struct XpCurveWork {
       {0,0,0,1}, {1,1,1,2}, {0,1,1,2}, {1,2,2,3},
       {0,0,1,2}, {1,1,2,3}, {0,1,2,3}, {1,2,3,4}
     };
-    const __m128i vd_thresh = _mm_set1_epi32(d_min - 1);
+    const int thresh = (d_min <= 0) ? -1 : (d_min - 1);
+    const __m128i vd_thresh = _mm_set1_epi32(thresh);
     const __m128i vm0_thresh = _mm_set1_epi32(m0 - 1);
 #endif
     for (int seg = 0; seg < 3; seg++) {
       int k_last = (seg < 2) ? std::min(bnd[seg], M - 1) : (M - 1);
-#if defined(__SSE2__)
       if constexpr (PopSplit) {
+#if defined(EHH_X86_AVX2)
+        if (use_avx2) {
+          select_xp_seg_avx2(a, d, m0, q1, d_min, k_last, ekp, etp, ec1p, k,
+                             nk, c);
+        }
+#endif
+#if defined(__SSE2__)
         for (; k + 3 <= k_last; k += 4) {
           __m128i va = _mm_loadu_si128(
             reinterpret_cast<const __m128i*>(a + k - 1));
@@ -725,8 +987,8 @@ struct XpCurveWork {
           }
           c += p4[3];
         }
-      }
 #endif
+      }
       for (; k <= k_last; k++) {
         int h = a[k - 1];
         c += PopSplit ? (h >= m0) : hpop[h];
@@ -763,6 +1025,75 @@ struct XpCurveWork {
   }
 };
 
+template <typename Idx>
+inline void merge_xp_buckets(int n, int cap, int n_ev,
+                             const int* EHH_RESTRICT ek,
+                             const int* EHH_RESTRICT et,
+                             const int* EHH_RESTRICT ec1,
+                             int* EHH_RESTRICT cnt,
+                             Idx* EHH_RESTRICT sorted,
+                             const Idx* EHH_RESTRICT iota,
+                             Idx* EHH_RESTRICT lo,
+                             Idx* EHH_RESTRICT hi, PairCurve* cvs) {
+  for (int i = 1; i <= n; i++) {
+    sorted[cnt[et[i]]++] = static_cast<Idx>(i);
+  }
+  const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(Idx);
+  std::memcpy(lo, iota, nbytes);
+  std::memcpy(hi, iota, nbytes);
+
+  for (int c = 0; c < 3; c++) {
+    cvs[c].tc.resize(n_ev);
+    cvs[c].wc.resize(n_ev);
+  }
+  int* EHH_RESTRICT tc0 = cvs[0].tc.data();
+  int* EHH_RESTRICT tc1 = cvs[1].tc.data();
+  int* EHH_RESTRICT tc2 = cvs[2].tc.data();
+  double* EHH_RESTRICT wc0 = cvs[0].wc.data();
+  double* EHH_RESTRICT wc1 = cvs[1].wc.data();
+  double* EHH_RESTRICT wc2 = cvs[2].wc.data();
+  int p0 = n_ev, p1 = n_ev, p2 = n_ev;
+  int start = 0;
+  for (int t = cap; t >= 1; t--) {
+    int end = cnt[t];
+    if (end == start) continue;
+    int64_t a0 = 0, a1 = 0, a2 = 0;
+    for (int j = start; j < end; j++) {
+      const int i = sorted[j];
+      const int L = lo[i - 1];
+      const int R = hi[i];
+      const int km = ek[i];
+      const int c1m = ec1[i];
+      const int n_l = km - ek[L];
+      const int n_r = ek[R + 1] - km;
+      const int l1 = c1m - ec1[L];
+      const int r1 = ec1[R + 1] - c1m;
+      a0 += static_cast<int64_t>(n_l) * n_r;
+      a1 += static_cast<int64_t>(n_l - l1) * (n_r - r1);
+      a2 += static_cast<int64_t>(l1) * r1;
+      hi[L] = static_cast<Idx>(R);
+      lo[R] = static_cast<Idx>(L);
+    }
+    if (a0 != 0) { --p0; tc0[p0] = t; wc0[p0] = static_cast<double>(a0); }
+    if (a1 != 0) { --p1; tc1[p1] = t; wc1[p1] = static_cast<double>(a1); }
+    if (a2 != 0) { --p2; tc2[p2] = t; wc2[p2] = static_cast<double>(a2); }
+    start = end;
+  }
+  int pv[3] = {p0, p1, p2};
+  for (int c = 0; c < 3; c++) {
+    int p = pv[c];
+    int len = n_ev - p;
+    if (p > 0 && len > 0) {
+      std::memmove(cvs[c].tc.data(), cvs[c].tc.data() + p,
+                   static_cast<size_t>(len) * sizeof(int));
+      std::memmove(cvs[c].wc.data(), cvs[c].wc.data() + p,
+                   static_cast<size_t>(len) * sizeof(double));
+    }
+    cvs[c].tc.resize(len);
+    cvs[c].wc.resize(len);
+  }
+}
+
 // Build the three XP curves (pooled, pop 0, pop 1) from the kept edges in wk.
 void build_xp_curves(XpCurveWork& wk, int cap, PairCurve* cvs) {
   const int n = wk.n;
@@ -777,12 +1108,10 @@ void build_xp_curves(XpCurveWork& wk, int cap, PairCurve* cvs) {
   const int* EHH_RESTRICT et = wk.et.data();
   const int* EHH_RESTRICT ec1 = wk.ec1.data();
 
-  if (static_cast<int64_t>(cap) <= 4 * static_cast<int64_t>(n) + 64) {
+  if (static_cast<int64_t>(cap) <= 16 * static_cast<int64_t>(n) + 256) {
     const size_t need = static_cast<size_t>(cap) + 2;
     if (wk.cnt.size() < need) {
-      size_t sz = std::max(need, 2 * wk.cnt.size());
-      wk.cnt.resize(sz);
-      wk.wsum.resize(4 * sz, 0);
+      wk.cnt.resize(std::max(need, 2 * wk.cnt.size()));
     }
     int* EHH_RESTRICT cnt = wk.cnt.data();
     std::memset(cnt, 0, static_cast<size_t>(cap + 1) * sizeof(int));
@@ -790,69 +1119,25 @@ void build_xp_curves(XpCurveWork& wk, int cap, PairCurve* cvs) {
       cnt[et[i]]++;
     }
     int total = 0;
+    int n_ev = 0;
     for (int t = cap; t >= 1; t--) {
       int ct = cnt[t];
       cnt[t] = total;
       total += ct;
+      n_ev += (ct != 0);
     }
     const int n_pos = total;
     if (n_pos == 0) return;
     cnt[0] = n_pos; // allele-boundary edges (t = 0) land past n_pos
-    Edge* EHH_RESTRICT sorted = wk.sorted.data();
-    for (int i = 1; i <= n; i++) {
-      int ti = et[i];
-      sorted[cnt[ti]++] = {i, ti};
+    if (n <= kMaxIdx16) {
+      merge_xp_buckets(n, cap, n_ev, ek, et, ec1, cnt, wk.idx.sorted16.data(),
+                       wk.idx.iota16.data(), wk.idx.lo16.data(),
+                       wk.idx.hi16.data(), cvs);
+    } else {
+      merge_xp_buckets(n, cap, n_ev, ek, et, ec1, cnt, wk.idx.sorted32.data(),
+                       wk.idx.iota32.data(), wk.idx.lo32.data(),
+                       wk.idx.hi32.data(), cvs);
     }
-    int* EHH_RESTRICT lo = wk.lo.data();
-    int* EHH_RESTRICT hi = wk.hi.data();
-    const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(int);
-    std::memcpy(lo, wk.iota.data(), nbytes);
-    std::memcpy(hi, wk.iota.data(), nbytes);
-    int64_t* EHH_RESTRICT wsum = wk.wsum.data();
-    // Single branch-free merge pass over positive-offset edges.
-    for (int j = 0; j < n_pos; j++) {
-      const int i = sorted[j].k;
-      const int ti = sorted[j].t;
-      const int L = lo[i - 1];
-      const int R = hi[i];
-      const int km = ek[i];
-      const int c1m = ec1[i];
-      const int n_l = km - ek[L];
-      const int n_r = ek[R + 1] - km;
-      const int l1 = c1m - ec1[L];
-      const int r1 = ec1[R + 1] - c1m;
-      int64_t* ws = wsum + 4 * static_cast<size_t>(ti);
-      ws[0] += static_cast<int64_t>(n_l) * n_r;
-      ws[1] += static_cast<int64_t>(n_l - l1) * (n_r - r1);
-      ws[2] += static_cast<int64_t>(l1) * r1;
-      hi[L] = R;
-      lo[R] = L;
-    }
-    // Branch-free extraction in ascending offset order for all 3 curves.
-    for (int c = 0; c < 3; c++) {
-      cvs[c].tc.resize(cap + 1);
-      cvs[c].wc.resize(cap + 1);
-    }
-    int* EHH_RESTRICT tc0 = cvs[0].tc.data();
-    int* EHH_RESTRICT tc1 = cvs[1].tc.data();
-    int* EHH_RESTRICT tc2 = cvs[2].tc.data();
-    double* EHH_RESTRICT wc0 = cvs[0].wc.data();
-    double* EHH_RESTRICT wc1 = cvs[1].wc.data();
-    double* EHH_RESTRICT wc2 = cvs[2].wc.data();
-    int n0 = 0, n1 = 0, n2 = 0;
-    for (int t = 1; t <= cap; t++) {
-      int64_t* ws = wsum + 4 * static_cast<size_t>(t);
-      int64_t w0 = ws[0], w1 = ws[1], w2 = ws[2];
-      ws[0] = 0;
-      ws[1] = 0;
-      ws[2] = 0;
-      tc0[n0] = t; wc0[n0] = static_cast<double>(w0); n0 += (w0 != 0);
-      tc1[n1] = t; wc1[n1] = static_cast<double>(w1); n1 += (w1 != 0);
-      tc2[n2] = t; wc2[n2] = static_cast<double>(w2); n2 += (w2 != 0);
-    }
-    cvs[0].tc.resize(n0); cvs[0].wc.resize(n0);
-    cvs[1].tc.resize(n1); cvs[1].wc.resize(n1);
-    cvs[2].tc.resize(n2); cvs[2].wc.resize(n2);
     return;
   }
 
@@ -1874,65 +2159,35 @@ inline double ehh12_value(int64_t P, int first, int second, double Z) {
 
 struct Ehh12Work {
   BlockSizes bs;
-  std::vector<int> ek;     // kept edge positions (ek[0]=0, ek[1..n], ek[n+1]=M)
-  std::vector<int> el;     // kept edge match lengths (el[1..n])
-  std::vector<int> sorted; // kept edge indices (1..n) sorted by descending length
-  std::vector<int> iota;   // 0..M for fast lo/hi reset
-  std::vector<int> lo, hi; // compressed run endpoints (0..n)
+  std::vector<int> ek;     // kept edge positions (ek[0]=0, ek[1..n], ek[n+1]=M), padded for SIMD
+  std::vector<int> el;     // kept edge match lengths (el[1..n]), padded for SIMD
+  IndexScratch idx;        // kept edge indices and lo/hi endpoints (16-bit when n <= 65534)
   std::vector<int> lcount; // counting-sort buckets (index = length + 1)
   std::vector<std::pair<int, double>> rev;
+  bool use_avx2 = false;
 
-  explicit Ehh12Work(int M)
-    : ek(M + 2), el(M + 2), sorted(M + 1), iota(M + 1), lo(M + 1), hi(M + 1) {
+  explicit Ehh12Work(int M) : ek(M + 16), el(M + 16), idx(M) {
     bs.init(M);
-    for (int i = 0; i <= M; i++) iota[i] = i;
+#if defined(EHH_X86_AVX2)
+    use_avx2 = cpu_has_avx2();
+#endif
   }
 };
 
-// EHH12 as a step function of the offset, up to offset T, from the match
-// lengths of adjacent haplotypes in the sorted order at the core (step q):
-// len(i) = q - d[i], between i - 1 and i (-1 if they differ at the core,
-// where d[i] = q + 1)
-void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
-                 StepFunction& sf, Ehh12Work& wk) {
-  const double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
-  const int T0 = std::max(T, 0);
-  // Branch-free selection of edges with len = q - d[i] < T0
-  // (equivalently d[i] >= q - T0 + 1).
-  const int d_min = q - T0 + 1;
-  int* EHH_RESTRICT ek = wk.ek.data();
-  int* EHH_RESTRICT el = wk.el.data();
-  ek[0] = 0;
-  int n = 0;
-  for (int i = 1; i < M; i++) {
-    int di = d[i];
-    ek[n + 1] = i;
-    el[n + 1] = q - di;
-    n += (di >= d_min);
-  }
-  ek[n + 1] = M;
-
+template <typename Idx>
+inline void merge_ehh12_edges(int n, int M, int T0, int64_t P, double Z,
+                              const int* EHH_RESTRICT ek,
+                              const int* EHH_RESTRICT el,
+                              Idx* EHH_RESTRICT sorted,
+                              const Idx* EHH_RESTRICT iota,
+                              Idx* EHH_RESTRICT lo, Idx* EHH_RESTRICT hi,
+                              Ehh12Work& wk) {
   BlockSizes& bs = wk.bs;
-  bs.clear();
-  int64_t two_P = 0;
-  if (M > 0) {
-    for (int r = 0; r <= n; r++) {
-      int sz = ek[r + 1] - ek[r];
-      bs.add(sz);
-      two_P += static_cast<int64_t>(sz) * (sz - 1);
-    }
-  }
-  int64_t P = two_P >> 1;
+  const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(Idx);
+  std::memcpy(lo, iota, nbytes);
+  std::memcpy(hi, iota, nbytes);
 
-  int* EHH_RESTRICT lo = wk.lo.data();
-  int* EHH_RESTRICT hi = wk.hi.data();
-  const size_t nbytes = static_cast<size_t>(n + 1) * sizeof(int);
-  std::memcpy(lo, wk.iota.data(), nbytes);
-  std::memcpy(hi, wk.iota.data(), nbytes);
-
-  wk.rev.clear();
   int first, second;
-
   if (static_cast<int64_t>(T0) <= 8 * static_cast<int64_t>(M) + 64) {
     // Counting sort of lengths in -1..T0-1 (shifted by +1 so -1 lands in
     // bucket 0 and is ignored without a branch).
@@ -1951,11 +2206,9 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
       lc[l] = pos;
       pos += c;
     }
-    int n_order = pos;
-    lc[0] = n_order; // sentinel bucket for len == -1 (el[i] + 1 == 0)
-    int* EHH_RESTRICT sorted = wk.sorted.data();
+    lc[0] = pos; // sentinel bucket for len == -1 (el[i] + 1 == 0)
     for (int i = 1; i <= n; i++) {
-      sorted[lc[el[i] + 1]++] = i;
+      sorted[lc[el[i] + 1]++] = static_cast<Idx>(i);
     }
     // Emit EHH12 at each length that has at least one edge, plus the final
     // value at offset 0 (after all edges with len >= 0 are merged).
@@ -1986,8 +2239,8 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
         bbits[ab >> 6] |= static_cast<uint64_t>(1) << (ab & 63);
         if (ab > max_sz) max_sz = ab;
         P += static_cast<int64_t>(a) * b;
-        hi[L] = R;
-        lo[R] = L;
+        hi[L] = static_cast<Idx>(R);
+        lo[R] = static_cast<Idx>(L);
       }
       start_l = end_l;
     }
@@ -1995,14 +2248,13 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
     bs.top2(first, second);
     wk.rev.emplace_back(0, ehh12_value(P, first, second, Z));
   } else {
-    int* EHH_RESTRICT sorted = wk.sorted.data();
     int n_order = 0;
     for (int i = 1; i <= n; i++) {
-      sorted[n_order] = i;
+      sorted[n_order] = static_cast<Idx>(i);
       n_order += (el[i] >= 0);
     }
     std::sort(sorted, sorted + n_order,
-              [el](int a, int b) { return el[a] > el[b]; });
+              [el](Idx a, Idx b) { return el[a] > el[b]; });
     int e = 0;
     while (true) {
       int next_len = (e < n_order) ? el[sorted[e]] : -1;
@@ -2021,10 +2273,50 @@ void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
         bs.remove(b);
         bs.add(a + b);
         P += static_cast<int64_t>(a) * b;
-        hi[L] = R;
-        lo[R] = L;
+        hi[L] = static_cast<Idx>(R);
+        lo[R] = static_cast<Idx>(L);
       }
     }
+  }
+}
+
+// EHH12 as a step function of the offset, up to offset T, from the match
+// lengths of adjacent haplotypes in the sorted order at the core (step q):
+// len(i) = q - d[i], between i - 1 and i (-1 if they differ at the core,
+// where d[i] = q + 1)
+void ehh12_steps(const int* EHH_RESTRICT d, int q, int M, int T,
+                 StepFunction& sf, Ehh12Work& wk) {
+  const double Z = static_cast<double>(M) * (M - 1.0) / 2.0;
+  const int T0 = std::max(T, 0);
+  // SIMD selection of edges with len = q - d[i] < T0
+  // (equivalently d[i] >= q - T0 + 1).
+  const int d_min = q - T0 + 1;
+  int* EHH_RESTRICT ek = wk.ek.data();
+  int* EHH_RESTRICT el = wk.el.data();
+  const int n =
+    (M > 0) ? select_edges(d, M, q, d_min, ek, el, wk.use_avx2) : 0;
+
+  BlockSizes& bs = wk.bs;
+  bs.clear();
+  int64_t two_P = 0;
+  if (M > 0) {
+    for (int r = 0; r <= n; r++) {
+      int sz = ek[r + 1] - ek[r];
+      bs.add(sz);
+      two_P += static_cast<int64_t>(sz) * (sz - 1);
+    }
+  }
+  int64_t P = two_P >> 1;
+
+  wk.rev.clear();
+  if (n <= kMaxIdx16) {
+    merge_ehh12_edges(n, M, T0, P, Z, ek, el, wk.idx.sorted16.data(),
+                      wk.idx.iota16.data(), wk.idx.lo16.data(),
+                      wk.idx.hi16.data(), wk);
+  } else {
+    merge_ehh12_edges(n, M, T0, P, Z, ek, el, wk.idx.sorted32.data(),
+                      wk.idx.iota32.data(), wk.idx.lo32.data(),
+                      wk.idx.hi32.data(), wk);
   }
   // reverse into ascending offsets (the first entry starts at offset 0)
   sf.t.clear();
