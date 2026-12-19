@@ -8,9 +8,11 @@
 # The timings come from the pinned runs on manica01 (run_retime.sh), oldest
 # first in `timed_runs`. Each run timed only some cells (a tool, dataset,
 # statistic, phasing and number of threads), so each cell is taken from the
-# latest run that timed it: tidygensel 0.1.1 from retime4, gensel and
-# selscan with eight threads from retime2 and retime2s, selscan, rehh and
-# hapbin with one thread from retime3. The script stops if a tool would be
+# latest run that timed it: tidygensel 0.1.3 and gensel 0.1.3 from retime5
+# (which re-timed every cell of both; before it, tidygensel 0.1.1 from
+# retime4 and gensel 0.1.0 from retime2 and retime2s), selscan with eight
+# threads from retime2 and retime2s, selscan, rehh and hapbin with one
+# thread from retime3. The script stops if a tool would be
 # left with rows of more than one version. The accuracy comparisons, the
 # datasets and the mean extensions come from the first run
 # (desktop_2026-12/, run_desktop.sh); the outputs of the timed runs were
@@ -23,7 +25,7 @@ first_run <- file.path(bench_dir, "desktop_2026-12")
 # is superseded and left out
 timed_runs <- file.path(
   bench_dir,
-  paste0("desktop_2026-12_", c("retime2", "retime2s", "retime3", "retime4"))
+  paste0("desktop_2026-12_", c("retime2", "retime2s", "retime3", "retime4", "retime5"))
 )
 
 #' Read a summary file of each timed run

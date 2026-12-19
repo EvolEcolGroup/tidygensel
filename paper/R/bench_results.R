@@ -18,9 +18,15 @@
 # - desktop_2026-12_retime4/ (run_retime.sh, December 2026): tidygensel
 #   0.1.1 alone, its VCFs read with integer locus names (names_as_int =
 #   TRUE): imports pinned at 1 and 8 threads, scans, the extension
-#   experiment and the workflows. When it is in, every tidygensel row of the
-#   earlier re-timings is replaced by its own (tg_from_retime4()); gensel,
-#   selscan, rehh and hapbin keep theirs (they do not read gen_tibbles).
+#   experiment and the workflows;
+# - desktop_2026-12_retime5/ (run_retime.sh, 19 December 2026): tidygensel
+#   0.1.3 and gensel 0.1.3 (the speed work of tidygensel #49-#56 and
+#   gensel#16), as retime4 and with gensel: scans at 1 and 8 threads,
+#   imports pinned, the extension experiment, and the workflows of both.
+# A later run replaces every row of the tools it re-timed (`supersedes`,
+# from_latest_runs()): tidygensel from retime5 (before it, retime4), gensel
+# from retime5; selscan, rehh and hapbin keep the rows of retime2, retime2s
+# and retime3.
 # Until retime3 is in, the December single-threaded runs of selscan, rehh
 # and hapbin stand in for its own.
 #
@@ -33,29 +39,41 @@
 suppressPackageStartupMessages(library(ggplot2))
 
 bench_dir <- file.path("..", "dev_notes", "benchmark", "desktop_2026-12")
-retime_dirs <- file.path(
-  "..", "dev_notes", "benchmark",
-  c("desktop_2026-12_retime2", "desktop_2026-12_retime2s",
-    "desktop_2026-12_retime3", "desktop_2026-12_retime4")
+retime_runs <- c("retime2", "retime2s", "retime3", "retime4", "retime5")
+retime_dirs <- stats::setNames(
+  file.path(
+    "..", "dev_notes", "benchmark", paste0("desktop_2026-12_", retime_runs)
+  ),
+  retime_runs
+)
+# the runs that re-timed some tools wholly, and those tools
+supersedes <- list(
+  retime4 = "tidygensel",
+  retime5 = c("tidygensel", "gensel")
 )
 
-#' Take tidygensel's rows from retime4 when it has them
+#' Take the rows of each re-timed tool from its latest run
+#'
+#' A run in `supersedes` that has rows of one of its tools replaces every
+#' row of that tool in the earlier runs.
 #'
 #' @param parts a list of data frames (or NULL), one per element of
-#'   `retime_dirs`, each with a `tool` column.
-#' @return `parts`, without the tidygensel rows of the earlier re-timings if
-#'   retime4 (the last element) has tidygensel rows.
+#'   `retime_dirs` (in that order), each with a `tool` column.
+#' @return `parts`, without the rows that later runs replace.
 #' @examples
 #' parts <- lapply(retime_dirs, function(d) bench_read("timings.tsv", d))
-#' tg_from_retime4(parts)
-tg_from_retime4 <- function(parts) {
-  last <- parts[[length(parts)]]
-  if (is.null(last) || !"tidygensel" %in% last$tool) {
-    return(parts)
-  }
-  for (i in seq_len(length(parts) - 1)) {
-    if (!is.null(parts[[i]])) {
-      parts[[i]] <- parts[[i]][parts[[i]]$tool != "tidygensel", , drop = FALSE]
+#' from_latest_runs(parts)
+from_latest_runs <- function(parts) {
+  for (k in seq_along(parts)) {
+    run <- names(retime_dirs)[k]
+    if (is.null(parts[[k]]) || !run %in% names(supersedes)) {
+      next
+    }
+    tools <- intersect(supersedes[[run]], parts[[k]]$tool)
+    for (i in seq_len(k - 1)) {
+      if (!is.null(parts[[i]])) {
+        parts[[i]] <- parts[[i]][!parts[[i]]$tool %in% tools, , drop = FALSE]
+      }
     }
   }
   parts
@@ -85,12 +103,12 @@ bench_read <- function(file, dir = bench_dir) {
 #' @examples
 #' bench_read_retime("timings.tsv")
 bench_read_retime <- function(file) {
-  x <- tg_from_retime4(lapply(retime_dirs, function(d) bench_read(file, d)))
+  x <- from_latest_runs(lapply(retime_dirs, function(d) bench_read(file, d)))
   x <- x[!vapply(x, is.null, logical(1))]
   if (!length(x)) {
     return(NULL)
   }
-  do.call(rbind, x)
+  do.call(rbind, unname(x))
 }
 
 #' The timings of the paper
@@ -106,18 +124,19 @@ bench_timings <- function() {
   parts <- lapply(retime_dirs, function(d) {
     x <- bench_read("timings.tsv", d)
     # the imports of retime2 and retime2s were not pinned
-    if (!is.null(x) && !endsWith(d, "retime3") && !endsWith(d, "retime4")) {
+    if (!is.null(x) && basename(d) %in%
+          c("desktop_2026-12_retime2", "desktop_2026-12_retime2s")) {
       x <- x[x$stat != "build", , drop = FALSE]
     }
     x
   })
-  have_retime3 <- !is.null(parts[[3]])
-  parts <- tg_from_retime4(parts)
+  have_retime3 <- !is.null(parts[["retime3"]])
+  parts <- from_latest_runs(parts)
   parts <- parts[!vapply(parts, is.null, logical(1))]
   if (!length(parts)) {
     return(NULL)
   }
-  new <- do.call(rbind, parts)
+  new <- do.call(rbind, unname(parts))
   dec <- bench_read("timings.tsv")
   if (have_retime3 || is.null(dec)) {
     return(new)
@@ -327,8 +346,8 @@ fig_bench_scaling <- function(cells, sites) {
 
 #' The extension experiment: time per core against the mean extension
 #'
-#' gensel and tidygensel from the re-timing (retime2s), selscan from
-#' retime3.
+#' gensel and tidygensel from their latest re-timing (retime5; before it,
+#' retime2s and retime4), selscan from retime3.
 #'
 #' @return a data frame with one row per experiment, tool and maximum
 #'   extension: `mean_T_per_dir` (loci) and `us_per_core` (scan time per
@@ -336,11 +355,15 @@ fig_bench_scaling <- function(cells, sites) {
 #' @examples
 #' bench_extension()
 bench_extension <- function() {
-  # gensel and tidygensel from retime2s, selscan from retime3 (its runs of
-  # December failed)
+  # gensel and tidygensel from their latest re-timing, selscan from
+  # retime3 (its runs of December failed)
   timings <- bench_read_retime("extension_timings.tsv")
   if (is.null(timings)) timings <- bench_read("extension_timings.tsv")
-  tbar <- bench_read("extension_tbar.tsv", retime_dirs[2])
+  # the mean extensions (the same in every run), from the latest run
+  tbar <- NULL
+  for (d in rev(retime_dirs)) {
+    if (is.null(tbar)) tbar <- bench_read("extension_tbar.tsv", d)
+  }
   if (is.null(tbar)) tbar <- bench_read("extension_tbar.tsv")
   if (is.null(timings) || is.null(tbar)) {
     return(NULL)
@@ -720,18 +743,20 @@ bench_numbers <- function(cells, timings) {
   )
 }
 
-#' The workflows from the VCF file (retime3, or retime2)
+#' The workflows from the VCF file (the latest run that timed them)
 #'
 #' @return a data frame with one row per workflow and tool (times in
 #'   seconds, `peak_gb` in GB), or NULL if there are no results yet.
 #' @examples
 #' bench_workflows()
 bench_workflows <- function() {
-  # retime4: tidygensel 0.1.1 with integer locus names; else retime3:
+  # retime5: tidygensel and gensel 0.1.3 (with retime2's selscan steps);
+  # retime4: tidygensel 0.1.1 with integer locus names; retime3:
   # tidygensel's import pinned (both with retime2's selscan and gensel
   # steps); before them, retime2
   paths <- file.path(
-    retime_dirs[c(4, 3, 1)], "workflows", "tables", "workflows.csv"
+    retime_dirs[c("retime5", "retime4", "retime3", "retime2")],
+    "workflows", "tables", "workflows.csv"
   )
   paths <- paths[file.exists(paths)]
   if (!length(paths)) {
