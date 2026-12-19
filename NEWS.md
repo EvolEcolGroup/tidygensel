@@ -1,3 +1,11 @@
+# tidygensel (development version)
+
+* the README's speed section and the benchmark article give the times of
+  tidygensel 0.1.4 and gensel 0.1.4, re-timed on 19 December 2026 (every
+  output identical to the earlier runs), and add selscan v3.2.0, which has
+  adopted the PBWT algorithm of tidygensel and gensel, next to selscan
+  v3.1.0
+
 # tidygensel 0.1.4
 
 * no changes to the package: released in step with gensel 0.1.4, which

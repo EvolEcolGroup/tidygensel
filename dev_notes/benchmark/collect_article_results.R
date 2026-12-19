@@ -8,11 +8,15 @@
 # The timings come from the pinned runs on manica01 (run_retime.sh), oldest
 # first in `timed_runs`. Each run timed only some cells (a tool, dataset,
 # statistic, phasing and number of threads), so each cell is taken from the
-# latest run that timed it: tidygensel 0.1.1 from retime4, gensel and
-# selscan with eight threads from retime2 and retime2s, selscan, rehh and
-# hapbin with one thread from retime3. The script stops if a tool would be
-# left with rows of more than one version. The accuracy comparisons, the
-# datasets and the mean extensions come from the first run
+# latest run that timed it: tidygensel 0.1.4 and gensel 0.1.4 from retime5
+# (which re-timed every cell of both; before it, tidygensel 0.1.1 from
+# retime4 and gensel 0.1.0 from retime2 and retime2s), selscan with eight
+# threads from retime2 and retime2s, selscan, rehh and hapbin with one
+# thread from retime3, and selscan v3.2.0 (tool `selscan32`, which uses the
+# PBWT algorithm of tidygensel) from selscan32, which also timed its
+# workflows (the other tools' steps merged from retime5). The script stops
+# if a tool would be left with rows of more than one version. The accuracy
+# comparisons, the datasets and the mean extensions come from the first run
 # (desktop_2026-12/, run_desktop.sh); the outputs of the timed runs were
 # checked against its outputs (identical.tsv, compare_retime.R).
 
@@ -23,7 +27,9 @@ first_run <- file.path(bench_dir, "desktop_2026-12")
 # is superseded and left out
 timed_runs <- file.path(
   bench_dir,
-  paste0("desktop_2026-12_", c("retime2", "retime2s", "retime3", "retime4"))
+  paste0("desktop_2026-12_", c(
+    "retime2", "retime2s", "retime3", "retime4", "retime5", "selscan32"
+  ))
 )
 
 #' Read a summary file of each timed run
@@ -116,6 +122,11 @@ extension_tbar <- latest_run(read_runs("extension_tbar.tsv"))
 identical_outputs <- read_runs("identical.tsv") |>
   latest_per_cell(c("tool", "output"))
 
+# The outputs of selscan v3.2.0 compared with those of selscan v3.1.0
+# (compare_selscan.R; the latest run that compared them)
+identical_selscan <- latest_run(read_runs("identical_selscan.tsv")) |>
+  dplyr::select("output", "verdict", "max_abs_diff", "max_rel_diff")
+
 # The workflows, from the latest run that timed them
 workflows <- latest_run(read_runs(
   file.path("workflows", "tables", "workflows.csv"), utils::read.csv
@@ -142,19 +153,21 @@ commit_of <- function(tool_id) {
 tg_run <- last_run_of("tidygensel")
 versions <- data.frame(
   program = c(
-    "tidygensel", "tidypopgen", "gensel", "selscan", "rehh", "hapbin"
+    "tidygensel", "tidypopgen", "gensel", "selscan", "selscan 3.2", "rehh",
+    "hapbin"
   ),
   version = c(
     tool_version("tidygensel"),
     sub("^.*\\((.*)\\)$", "\\1", info_of("tidypopgen", tg_run)),
     tool_version("gensel"),
     paste0("v", tool_version("selscan3")),
+    paste0("v", tool_version("selscan32")),
     tool_version("rehh"),
     paste0("v", tool_version("hapbin"))
   ),
   commit = c(
     commit_of("tidygensel"), substr(info_of("tidypopgen", tg_run), 1, 7),
-    commit_of("gensel"), NA, NA, NA
+    commit_of("gensel"), NA, NA, NA, NA
   )
 )
 
@@ -166,7 +179,9 @@ machine_info <- c(
   cpu = sub("^Model name: *", "", machine[[length(machine)]][["cpu"]]),
   gcc = machine[[length(machine)]][["gcc"]],
   R = machine[[length(machine)]][["R"]],
-  threads = machine[[length(machine)]][["threads"]],
+  # the thread counts of every run, with the 4 threads of scale_500k (the
+  # latest run of tidygensel and gensel)
+  threads = machine[[tg_run]][["threads"]],
   `tidygensel locus names` = info_of("tidygensel locus names", tg_run)
 )
 
@@ -182,6 +197,7 @@ write_tsv(timings, "timings.tsv")
 write_tsv(extension_timings, "extension_timings.tsv")
 write_tsv(extension_tbar, "extension_tbar.tsv")
 write_tsv(identical_outputs, "identical.tsv")
+write_tsv(identical_selscan, "identical_selscan.tsv")
 utils::write.csv(workflows, file.path(out_dir, "workflows.csv"),
   row.names = FALSE
 )

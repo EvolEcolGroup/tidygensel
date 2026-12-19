@@ -95,6 +95,14 @@ RUN_IMPORT=${RUN_IMPORT:-0}
 IMPORT_DATASETS=${IMPORT_DATASETS:-"chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral chr19_small xp_chr1_small scale_10k scale_50k"}
 RUN_WF_TIDYGENSEL=${RUN_WF_TIDYGENSEL:-0}
 WF_BASE=${WF_BASE:-$WORK/results_retime2/workflows/timings.tsv}
+# retime5 (Andrea, 2026-12-19): WF_TOOLS are the tools whose workflow steps
+# RUN_WF_TIDYGENSEL=1 reruns (default tidygensel only, as in retime3 and
+# retime4); the merge keeps the steps of the other tools from WF_BASE. The
+# rerun writes into its own WF_DIR (workflows_<TAG>), so that the outputs of
+# gensel's workflows in $WORK/workflows/out (retime2's) stay, and
+# compare_retime.R checks the new ones against them.
+WF_TOOLS=${WF_TOOLS:-tidygensel}
+WF_DIR_TAG="$WORK/workflows_$TAG"
 RUN_ONE_THREAD=${RUN_ONE_THREAD:-0}
 ONE_THREAD_DATASETS=${ONE_THREAD_DATASETS:-"chr19 xp_chr1 chr19_small xp_chr1_small"}
 RUN_EXT_SELSCAN=${RUN_EXT_SELSCAN:-0}
@@ -108,6 +116,26 @@ RUN_EXT_SELSCAN=${RUN_EXT_SELSCAN:-0}
 #   TAG=retime4 HEADLINE="<all 13 datasets>" RUN_GENSEL=0 TG_BUILD_PINNED=1 \
 #     RUN_SELSCAN=0 RUN_WORKFLOWS=0 RUN_WF_TIDYGENSEL=1 RUN_EXTENSION=1 \
 #     EXT_TOOLS=tidygensel ...
+# retime5 (tidygensel and gensel 0.1.3) adds gensel to retime4's command:
+#   TAG=retime5 HEADLINE="<all 13 datasets>" RUN_GENSEL=1 TG_BUILD_PINNED=1 \
+#     RUN_SELSCAN=0 RUN_WORKFLOWS=0 RUN_WF_TIDYGENSEL=1 \
+#     WF_TOOLS="tidygensel gensel" RUN_EXTENSION=1 \
+#     EXT_TOOLS="gensel tidygensel" ...
+# selscan v3.2.0 (Andrea, 2026-12-19): selscan's PBWT algorithm, timed as a
+# separate tool (selscan32) beside selscan v3.1.0 (selscan3), on the cells of
+# selscan3: 8 threads on every HEADLINE dataset, 1 thread on chr19, xp_chr1
+# and the windows (GRID_selscan32=paper+max+small); RUN_SELSCAN32=1. Its
+# outputs are compared with those of selscan v3.1.0 (compare_selscan.R).
+# With WF_TOOLS=selscan32 and WF_BASE the merged workflows of retime5, the
+# workflow tables hold all four tools. PUSH=0 commits the results to the
+# local branch of REPO only (no push, no comment on the issue).
+#   TAG=selscan32 HEADLINE="<all 13 datasets>" RUN_GENSEL=0 RUN_TIDYGENSEL=0 \
+#     RUN_SELSCAN=0 RUN_SELSCAN32=1 RUN_WORKFLOWS=0 RUN_WF_TIDYGENSEL=1 \
+#     WF_TOOLS=selscan32 WF_BASE=$WORK/results_retime5/workflows/timings_merged.tsv \
+#     RUN_EXTENSION=1 EXT_TOOLS=selscan32 PUSH=0 ...
+RUN_SELSCAN32=${RUN_SELSCAN32:-0}
+RUN_TIDYGENSEL=${RUN_TIDYGENSEL:-1}
+PUSH=${PUSH:-1}
 RUN_GENSEL=${RUN_GENSEL:-1}
 TG_BUILD_PINNED=${TG_BUILD_PINNED:-0}
 EXT_TOOLS=${EXT_TOOLS:-"gensel tidygensel"}
@@ -131,6 +159,7 @@ export TG_LIB="$RLIB"
 export REHH_LIB
 export GENSEL="$WORK/bin/gensel-$GENSEL_REF"
 export GENSEL_REF
+export SELSCAN32="$WORK/bin/selscan-3.2.0"
 export GENSEL_CORE_DIR="" # the tidygensel submodule pinned by gensel
 export PYTHON="$CONDA_BIN/python"
 export THREADS PROFILE=full REPS_T8
@@ -216,7 +245,8 @@ versions() {
     echo "benchmark scripts: $(git -C "$REPO" rev-parse HEAD)"
     echo "tidygensel: $TG_REF ($(Rscript -e "cat(as.character(packageVersion('tidygensel', lib.loc = '$RLIB')))" 2>/dev/null))"
     echo "tidypopgen: $TP_REF ($(Rscript -e "cat(as.character(packageVersion('tidypopgen', lib.loc = '$RLIB')))" 2>/dev/null))"
-    if [ "$RUN_GENSEL" = 1 ] || { [ "$RUN_EXTENSION" = 1 ] && [[ " $EXT_TOOLS " == *" gensel "* ]]; }; then
+    if [ "$RUN_GENSEL" = 1 ] || { [ "$RUN_EXTENSION" = 1 ] && [[ " $EXT_TOOLS " == *" gensel "* ]]; } ||
+      { [ "$RUN_WF_TIDYGENSEL" = 1 ] && [[ " $WF_TOOLS " == *" gensel "* ]]; }; then
       echo "gensel: $GENSEL_REF ($("$GENSEL" --version 2>/dev/null))"
     else
       echo "gensel: not run"
@@ -239,11 +269,14 @@ versions() {
     [ "$RUN_EXTENSION" = 1 ] && echo "extension experiment: $EXT_TOOLS at 1 thread$([ "$RUN_EXT_SELSCAN" = 1 ] || echo " (selscan: a separate run with RUN_EXT_SELSCAN=1)")"
     [ "$TG_BUILD_PINNED" = 1 ] && echo "import (tidygensel build): pinned at each of $THREADS threads, n_cores as many, inside each headline phase"
     [ "$RUN_IMPORT" = 1 ] && echo "import (tidygensel build): pinned at each of $THREADS threads, n_cores as many, on $IMPORT_DATASETS"
-    [ "$RUN_WF_TIDYGENSEL" = 1 ] && echo "workflows: tidygensel rerun (import pinned), selscan and gensel steps from $WF_BASE"
+    [ "$RUN_WF_TIDYGENSEL" = 1 ] && echo "workflows: $WF_TOOLS rerun (tidygensel's import pinned), the other steps from $WF_BASE"
     if [ "$RUN_ONE_THREAD" = 1 ]; then
       echo "one thread: selscan $("$WORK/bin/selscan-3.1.0" --help 2>&1 | grep -m1 -i 'selscan v' || echo 3.1.0) on $ONE_THREAD_DATASETS; rehh $(Rscript -e "cat(as.character(packageVersion('rehh', lib.loc = '$REHH_LIB')))" 2>/dev/null) and hapbin on the windows"
     fi
     [ "$RUN_EXT_SELSCAN" = 1 ] && echo "extension experiment: selscan v3.1.0 on chr19_small (nSL) at 1 thread"
+    if [ "$RUN_SELSCAN32" = 1 ]; then
+      echo "selscan32: $("$SELSCAN32" --help 2>&1 | grep -m1 -i 'selscan v' || echo 3.2.0) (--algorithm pbwt, its default), the cells of selscan v3.1.0 (GRID_selscan32=paper+max+small, threads $THREADS)"
+    fi
   } > "$RES_DIR/machine_info.txt"
 }
 
@@ -257,13 +290,17 @@ sync_results() {
   cp -f "$RES_DIR/workflows/timings.tsv" "$RES_DIR/workflows/"*.groups.tsv \
     "$dest/workflows/" 2> /dev/null || true
   cp -rf "$RES_DIR/workflows/tables" "$dest/workflows/" 2> /dev/null || true
-  cp -f "$RES_DIR/workflows/timings_merged.tsv" "$dest/workflows/" 2> /dev/null || true
+  cp -f "$RES_DIR/workflows/timings_merged.tsv" "$RES_DIR/workflows/identical.tsv" \
+    "$dest/workflows/" 2> /dev/null || true
+  cp -f "$RES_DIR/identical_selscan.tsv" "$dest/" 2> /dev/null || true
+  cp -f "$RES_DIR/workflows/identical_selscan.tsv" "$dest/workflows/" \
+    2> /dev/null || true
   cp -f "$STATUS" "$dest/status.md" 2> /dev/null || true
-  if (cd "$REPO" && git pull --ff-only -q 2> /dev/null || true
+  if (cd "$REPO" && { [ "$PUSH" != 1 ] || git pull --ff-only -q 2> /dev/null || true; }
     git add "$RESULTS_IN_REPO" &&
       { git diff --cached --quiet || {
-        git commit -qm "benchmark: manica01 re-timing of gensel and tidygensel, and workflows ($label, $(date +%F))" &&
-          git push -q
+        git commit -qm "benchmark: manica01 re-timing ($TAG, $label, $(date +%F))" &&
+          { [ "$PUSH" != 1 ] || git push -q; }
       }; }) >> "$LOGS/report.log" 2>&1; then
     pushed="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)@$(git -C "$REPO" rev-parse --short HEAD)"
   fi
@@ -282,8 +319,12 @@ report() {
     echo
     cat "$STATUS"
   } > "$WORK/comment_$TAG.md"
-  gh api "repos/$ISSUE/comments" -F body=@"$WORK/comment_$TAG.md" >> "$LOGS/report.log" 2>&1 ||
-    say "could not post the comment; it is in $WORK/comment_$TAG.md"
+  if [ "$PUSH" = 1 ]; then
+    gh api "repos/$ISSUE/comments" -F body=@"$WORK/comment_$TAG.md" >> "$LOGS/report.log" 2>&1 ||
+      say "could not post the comment; it is in $WORK/comment_$TAG.md"
+  else
+    say "PUSH=0: results committed to the local branch of $REPO only; the report is in $WORK/comment_$TAG.md"
+  fi
 }
 
 trap report EXIT
@@ -291,7 +332,10 @@ say "run started on $(hostname): scripts $(git -C "$REPO" rev-parse --short HEAD
 
 # ---- set-up (not timed; before waiting for the machine to be idle) ----------
 phase install_packages install_packages
-phase build_gensel bash "$BENCH/01b_build_tools.sh" gensel
+if [ "$RUN_GENSEL" = 1 ] || [ "$RUN_TIDYGENSEL" = 1 ] || [ "$RUN_WF_TIDYGENSEL" = 1 ] || [ "$RUN_EXTENSION" = 1 ]; then
+  phase build_gensel bash "$BENCH/01b_build_tools.sh" gensel
+fi
+[ "$RUN_SELSCAN32" = 1 ] && phase get_selscan32 bash "$BENCH/01_download.sh" selscan32
 versions
 if [ "$SETUP_ONLY" = 1 ]; then
   trap - EXIT
@@ -311,16 +355,31 @@ for ds in $HEADLINE; do
   case " $EXTRA_T4 " in *" $ds "*) th="1 4 8" ;; esac
   bt=""
   [ "$TG_BUILD_PINNED" = 1 ] && bt="$THREADS"
-  phase "tg_$ds" env DATASETS="$ds" THREADS="$th" BUILD_THREADS="$bt" \
-    Rscript "$BENCH/06_run_tidygensel.R" all "$ds"
+  [ "$RUN_TIDYGENSEL" = 1 ] &&
+    phase "tg_$ds" env DATASETS="$ds" THREADS="$th" BUILD_THREADS="$bt" \
+      Rscript "$BENCH/06_run_tidygensel.R" all "$ds"
+  # selscan v3.2.0 on the cells of selscan v3.1.0, at 1 and 8 threads
+  [ "$RUN_SELSCAN32" = 1 ] &&
+    phase "ss32_$ds" env DATASETS="$ds" TOOLS=selscan32 REPS_T8= \
+      bash "$BENCH/05_run_selscan.sh" "$ds"
   [ "$RUN_GENSEL" = 1 ] &&
     phase "gs_$ds" env DATASETS="$ds" THREADS="$th" bash "$BENCH/05d_run_gensel.sh" "$ds"
   # the gen_tibbles of the re-timing are only needed for the scans above
   [ -e "$DONE/tg_$ds" ] && rm -f "$GT_DIR/$ds".bk "$GT_DIR/$ds".rds "$GT_DIR/$ds".gt
 done
-if [ -n "$HEADLINE" ]; then
+if [ -n "$HEADLINE" ] && [ "$RUN_SELSCAN32" = 1 ]; then
+  # selscan v3.2.0 against v3.1.0: the outputs of retime2 and retime2s (8
+  # threads), retime3 (1 thread) and December (16 threads)
+  phase identical_selscan Rscript "$REPO/dev_notes/benchmark/compare_selscan.R" \
+    "$RES_DIR/out/selscan32" "$RES_DIR/identical_selscan.tsv" \
+    "$WORK/results_retime2/out/selscan3" "$WORK/results_retime2s/out/selscan3" \
+    "$WORK/results_retime3/out/selscan3" "$WORK/results/out/selscan3"
+fi
+if [ -n "$HEADLINE" ] && { [ "$RUN_TIDYGENSEL" = 1 ] || [ "$RUN_GENSEL" = 1 ]; }; then
   phase identical Rscript "$REPO/dev_notes/benchmark/compare_retime.R" \
     "$WORK/results/out" "$RES_DIR/out" "$RES_DIR/identical.tsv"
+fi
+if [ -n "$HEADLINE" ]; then
   pushed=$(sync_results headline)
   say "pushed the headline re-timing: ${pushed:-none}"
 fi
@@ -393,21 +452,36 @@ if [ "$RUN_EXT_SELSCAN" = 1 ]; then
   say "pushed selscan's extension runs: ${pushed:-none}"
 fi
 
-# ---- 2f. tidygensel's part of the workflows, its import pinned --------------
+# ---- 2f. the workflows of WF_TOOLS, tidygensel's import pinned --------------
 wf_merge() {
   local m="$RES_DIR/workflows/timings_merged.tsv"
-  # the selscan and gensel steps of WF_BASE, then the new tidygensel ones
-  awk -F'\t' 'NR == 1 || $2 != "tidygensel"' "$WF_BASE" > "$m" &&
-    awk -F'\t' 'NR > 1 && $2 == "tidygensel"' "$RES_DIR/workflows/timings.tsv" >> "$m" &&
+  # the steps of the other tools from WF_BASE, then the new ones of WF_TOOLS
+  awk -F'\t' -v tools=" $WF_TOOLS " 'NR == 1 || index(tools, " " $2 " ") == 0' "$WF_BASE" > "$m" &&
+    awk -F'\t' -v tools=" $WF_TOOLS " 'NR > 1 && index(tools, " " $2 " ") > 0' "$RES_DIR/workflows/timings.tsv" >> "$m" &&
     cp -f "$(dirname "$WF_BASE")"/*.groups.tsv "$RES_DIR/workflows/" &&
     Rscript "$BENCH/10c_workflow_tables.R" "$m" "$RES_DIR/workflows/tables"
 }
 if [ "$RUN_WF_TIDYGENSEL" = 1 ]; then
-  phase wf_tidygensel bash "$BENCH/10_workflows.sh" all tidygensel
+  # (the phase keeps the name of retime3 and retime4 for tidygensel alone)
+  wf_phase=wf_tidygensel
+  [ "$WF_TOOLS" = tidygensel ] || wf_phase="wf_$(echo $WF_TOOLS | tr ' ' '_')"
+  # shellcheck disable=SC2086
+  phase "$wf_phase" env WF_DIR="$WF_DIR_TAG" bash "$BENCH/10_workflows.sh" all $WF_TOOLS
   phase wf_merge wf_merge
-  [ -e "$DONE/wf_tidygensel" ] && rm -rf "$WORK/workflows/gt"
+  if [[ " $WF_TOOLS " == *" gensel "* ]]; then
+    phase wf_identical Rscript "$REPO/dev_notes/benchmark/compare_retime.R" \
+      "$WORK/workflows/out" "$WF_DIR_TAG/out" "$RES_DIR/workflows/identical.tsv"
+  fi
+  if [[ " $WF_TOOLS " == *" selscan32 "* ]]; then
+    phase wf_identical_selscan Rscript "$REPO/dev_notes/benchmark/compare_selscan.R" \
+      "$WF_DIR_TAG/out/selscan32" "$RES_DIR/workflows/identical_selscan.tsv" \
+      "$WORK/workflows/out/selscan3"
+  fi
+  [ -e "$DONE/$wf_phase" ] && rm -rf "$WF_DIR_TAG/gt"
+  # selscan's VCFs per group (the outputs in $WF_DIR_TAG/out stay)
+  [ -e "$DONE/$wf_phase" ] && [ -e "$DONE/wf_merge" ] && rm -rf "$WF_DIR_TAG/split"
   pushed=$(sync_results workflows)
-  say "pushed tidygensel's workflows: ${pushed:-none}"
+  say "pushed the workflows of $WF_TOOLS: ${pushed:-none}"
 fi
 
 # ---- 3. the workflows -------------------------------------------------------

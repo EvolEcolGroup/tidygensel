@@ -63,11 +63,15 @@ run_point() {
   map=$(map_of "$ds")
   gmap=$(gensel_map_for "$ds")
 
-  # --- the selscans of TOOLS (selscan3, and selscan21 if added) ---
-  for tool in selscan21 selscan3; do
+  # --- the selscans of TOOLS (selscan3; selscan32 and selscan21 if added) ---
+  for tool in selscan21 selscan3 selscan32; do
     case " $TOOLS " in *" $tool "*) ;; *) continue ;; esac
     local bin ver
-    if [ "$tool" = selscan21 ]; then bin=$SELSCAN21; else bin=$SELSCAN3; fi
+    case $tool in
+      selscan21) bin=$SELSCAN21 ;;
+      selscan32) bin=$SELSCAN32 ;;
+      *) bin=$SELSCAN3 ;;
+    esac
     [ -x "$bin" ] || continue
     ver=$(tool_version "$tool")
     local -a args=(--vcf "$vcf" --maf "$P_MAF" --gap-scale "$P_GAP_SCALE"
@@ -79,9 +83,10 @@ run_point() {
       # Pass --cutoff 0 explicitly so that selscan v3.0.1, if run, does not
       # apply its 0.05 cutoff bug to phased nSL. v3.1.0 has no nSL cutoff and
       # refuses --cutoff 0 ("EHH cut off must be > 0 and < 1"): every one of
-      # its runs failed on 8 December 2026, so it gets no --cutoff.
+      # its runs failed on 8 December 2026, so it gets no --cutoff (nor
+      # does v3.2.0).
       args+=(--nsl --max-extend-nsl "$me")
-      [ "$tool" = selscan3 ] || args+=(--cutoff 0)
+      case $tool in selscan3 | selscan32) ;; *) args+=(--cutoff 0) ;; esac
     fi
     for rep in $(seq 1 "$EXT_REPS_SELSCAN"); do
       local tag="ext.${exp}.${tool}.me${me}.t${th}"

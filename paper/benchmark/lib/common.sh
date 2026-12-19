@@ -71,7 +71,7 @@ dataset_has_stat() {
 #   hapbin: iHS and XP-EHH, phased only
 tool_supports() { # tool_supports <tool> <stat> <phasing>
   case $1 in
-    selscan21 | selscan3 | selscan3_thap | selscan203 | tidygensel | gensel)
+    selscan21 | selscan3 | selscan32 | selscan3_thap | selscan203 | tidygensel | gensel)
       if [ "$2" = ihh12 ] && [ "$3" = unphased ]; then return 1; fi
       return 0
       ;;
@@ -124,7 +124,7 @@ grid_cells() {
     esac
   done
   local paper_tool=$tool
-  case $tool in selscan3 | selscan203 | gensel) paper_tool=selscan21 ;; esac
+  case $tool in selscan3 | selscan32 | selscan203 | gensel) paper_tool=selscan21 ;; esac
   {
     case $parts in *" paper "*)
       awk -F'\t' -v tool="$paper_tool" -v max="$(max_threads)" -v all="${REHH_ALL_CELLS:-0}" '
@@ -187,6 +187,7 @@ tool_version() {
   case $1 in
     selscan21) printf '%s' "${SELSCAN21_TAG#v}" ;;
     selscan3 | selscan3_thap) printf '%s' "$SELSCAN3_VERSION" ;;
+    selscan32) printf '%s' "$SELSCAN32_VERSION" ;;
     selscan203) printf '2.0.3' ;;
     hapbin) printf '%s' "${HAPBIN_TAG#v}" ;;
     gensel) # "gensel 0.1.0 (tidygensel core e39ae17)" -> 0.1.0+core.e39ae17

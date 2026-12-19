@@ -31,6 +31,10 @@ DATASETS=${DATASETS:-}
 # The tools (ids used in file names and in timings.tsv; plan.md section 4):
 #   selscan3    selscan v3.1.0, the latest release (binary), which
 #               tidygensel follows (dev_notes/decisions.md section 2) TIMING, ACCURACY
+#   selscan32   selscan v3.2.0 (18 December 2026), whose default
+#               --algorithm pbwt is tidygensel's (Han and Manica 2026): a
+#               separate tool, so that v3.1.0 (classic) and v3.2.0 (PBWT)
+#               can be compared; not in the default TOOLS        TIMING
 #   selscan21   selscan v2.1, the version of the selscan 2.1 paper, built from
 #               the source of the git tag by 01b_build_tools.sh; no longer in
 #               the default TOOLS (December 2026: only the latest selscan is
@@ -47,6 +51,9 @@ DATASETS=${DATASETS:-}
 SELSCAN3_VERSION=${SELSCAN3_VERSION:-3.1.0}
 SELSCAN3=${SELSCAN3:-$BENCH_WORK/bin/selscan-$SELSCAN3_VERSION}
 SELSCAN3_URL=${SELSCAN3_URL:-https://github.com/szpiech/selscan/releases/download/v$SELSCAN3_VERSION/selscan-$SELSCAN3_VERSION-linux-x86_64.tar.gz}
+SELSCAN32_VERSION=${SELSCAN32_VERSION:-3.2.0}
+SELSCAN32=${SELSCAN32:-$BENCH_WORK/bin/selscan-$SELSCAN32_VERSION}
+SELSCAN32_URL=${SELSCAN32_URL:-https://github.com/szpiech/selscan/releases/download/v$SELSCAN32_VERSION/selscan-$SELSCAN32_VERSION-linux-x86_64.tar.gz}
 # The selscan 2.1 paper's Data Availability statement says v2.1.1 was used;
 # the user asked for the tag v2.1. v2.1.1 fixes MAF edge cases, low minor
 # allele counts, and XP-EHH ignoring the genetic map (plan.md, open question).
@@ -106,6 +113,7 @@ SMALL_DATASETS=${SMALL_DATASETS:-"chr19_small xp_chr1_small"}
 # and GRID_hapbin=paper restore the paper's cells on whole chromosomes).
 GRID_selscan21=${GRID_selscan21:-paper+small}
 GRID_selscan3=${GRID_selscan3:-paper+max+small}
+GRID_selscan32=${GRID_selscan32:-paper+max+small} # the cells of selscan3
 GRID_tidygensel=${GRID_tidygensel:-full}
 GRID_gensel=${GRID_gensel:-full}
 GRID_rehh=${GRID_rehh:-small}
@@ -120,6 +128,7 @@ REPS=${REPS:-3}
 # the VCF on every run; rehh and hapbin are slow even on the small datasets)
 REPS_selscan21=${REPS_selscan21:-2}
 REPS_selscan3=${REPS_selscan3:-2}
+REPS_selscan32=${REPS_selscan32:-2}
 REPS_gensel=${REPS_gensel:-2}    # it parses the VCF on every run, as selscan
 REPS_rehh=${REPS_rehh:-1}
 REPS_hapbin=${REPS_hapbin:-1}
