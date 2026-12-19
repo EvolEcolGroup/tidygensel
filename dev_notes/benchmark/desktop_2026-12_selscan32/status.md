@@ -40,3 +40,10 @@
 - Sat 19 Dec 11:08: done ext_build (0 min, free 215G)
 - Sat 19 Dec 11:08: start extension (load 0.95 1.19 1.67, free 215G)
 - Sat 19 Dec 11:20: done extension (11 min, free 215G)
+- Sat 19 Dec 11:20: pushed the extension re-timing: bench/selscan32@fe831d3
+- Sat 19 Dec 11:21: start wf_selscan32 (load 0.59 1.26 1.51, free 223G)
+- Sat 19 Dec 11:47: done wf_selscan32 (25 min, free 213G)
+- Sat 19 Dec 11:48: start wf_merge (load 0.84 1.44 1.45, free 213G)
+- Sat 19 Dec 11:48: done wf_merge (0 min, free 213G)
+- Sat 19 Dec 11:48: start wf_identical_selscan (load 0.84 1.44 1.45, free 213G)
+- Sat 19 Dec 11:50: done wf_identical_selscan (2 min, free 213G)
