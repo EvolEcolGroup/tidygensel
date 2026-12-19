@@ -1,5 +1,11 @@
 # tidygensel (development version)
 
+* the haplotypes of a locus whose rarer allele is carried by at most a
+  quarter of them are reordered with AVX2 instructions, moving blocks of
+  haplotypes that do not carry it whole: iHS, nSL and XP-EHH run 3-13%
+  faster on one thread (gensel on 1000 Genomes chromosomes 1 and 19 and
+  simulated panels of 100,000-500,000 haplotypes), with identical results
+
 * the C++ kernel, shared with the command line program gensel, also reads
   genotypes packed two bits per individual (`ehh::PackedGenotypeMatrix`,
   with masks for missing genotypes), which gensel stores in a quarter of
