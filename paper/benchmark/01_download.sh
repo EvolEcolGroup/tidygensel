@@ -120,30 +120,36 @@ do_map() {
 # selscan v3.1.0, the latest release, from its release archive (a .tar.gz
 # holding the binary; older releases were a bare binary). selscan v2.1 (the
 # paper's version) and v2.0.3 are built from source by 01b_build_tools.sh.
-do_selscan() {
-  case $SELSCAN3_URL in
+# fetch_selscan <url> <binary>
+fetch_selscan() {
+  local url=$1 bin=$2
+  case $url in
     *.tar.gz)
-      fetch "$SELSCAN3_URL" "$SELSCAN3.tar.gz"
-      if [ "${DRY_RUN:-0}" != 1 ] && [ ! -x "$SELSCAN3" ]; then
+      fetch "$url" "$bin.tar.gz"
+      if [ "${DRY_RUN:-0}" != 1 ] && [ ! -x "$bin" ]; then
         local member
-        member=$(tar -tzf "$SELSCAN3.tar.gz" | grep -E '(^|/)selscan$' | head -1)
-        [ -n "$member" ] || die "no selscan binary in $SELSCAN3.tar.gz"
-        tar -xzOf "$SELSCAN3.tar.gz" "$member" > "$SELSCAN3.part"
-        mv "$SELSCAN3.part" "$SELSCAN3"
+        member=$(tar -tzf "$bin.tar.gz" | grep -E '(^|/)selscan$' | head -1)
+        [ -n "$member" ] || die "no selscan binary in $bin.tar.gz"
+        tar -xzOf "$bin.tar.gz" "$member" > "$bin.part"
+        mv "$bin.part" "$bin"
       fi
       ;;
-    *) fetch "$SELSCAN3_URL" "$SELSCAN3" ;;
+    *) fetch "$url" "$bin" ;;
   esac
-  [ "${DRY_RUN:-0}" = 1 ] || chmod +x "$SELSCAN3"
-  [ "${DRY_RUN:-0}" = 1 ] || "$SELSCAN3" --help 2>&1 | head -2 >&2 || true
+  [ "${DRY_RUN:-0}" = 1 ] || chmod +x "$bin"
+  [ "${DRY_RUN:-0}" = 1 ] || "$bin" --help 2>&1 | head -2 >&2 || true
 }
+do_selscan() { fetch_selscan "$SELSCAN3_URL" "$SELSCAN3"; }
+# selscan v3.2.0, whose default algorithm is tidygensel's PBWT (selscan32)
+do_selscan32() { fetch_selscan "$SELSCAN32_URL" "$SELSCAN32"; }
 
 case $what in
   vcf) do_vcf ;;
   panel) do_panel ;;
   map) do_map ;;
   selscan) do_selscan ;;
+  selscan32) do_selscan32 ;;
   all) do_panel; do_map; do_selscan; do_vcf ;;
-  *) die "usage: 01_download.sh [vcf|panel|map|selscan|all]" ;;
+  *) die "usage: 01_download.sh [vcf|panel|map|selscan|selscan32|all]" ;;
 esac
 msg "01_download: done"
