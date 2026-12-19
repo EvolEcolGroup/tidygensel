@@ -2,6 +2,14 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-19 (laptopX1gen14 + manica01): releases 0.1.3 and 0.1.4, retime5, selscan 3.2
+
+- **Andrea:** release before re-timing; then 0.1.4, so that nobody gets gensel 0.1.3's Windows bug; re-time gensel's workflow steps too; update the outdated R packages first; the paper is submitted, so only the article and the README change.
+- **Releases:** tidygensel 0.1.3 (#58, #59) and 0.1.4 (#60, #61; no code change); gensel 0.1.3 (gensel#17, #18) and 0.1.4 (gensel#20, #21: the Windows overwrite fix, a `NEWS.md`). gensel#19: CI on Linux, macOS and Windows, and release binaries (GitHub Release assets; macOS 13.3 or later, Andrea). gensel#22/#23: the README links the 0.1.4 binaries in Installation (Andrea), and pushes to `main` leave a published release alone.
+- **retime5** (manica01, 07:08-09:33, `bench/retime5`): tidygensel 0.1.4 and gensel 0.1.4, every cell, extension experiment and both workflows (`WF_TOOLS`); 155/155 and 62/62 outputs identical. Against 0.1.1/0.1.0, cells >5 s take a median 0.83x/0.80x of their old time; 8 threads, 38 analyses: tidygensel run 8.0-380x selscan 3.1 (median 27), gensel 12-520x (median 36). Article data and README updated: #62 (paper untouched).
+- **selscan 3.2** (09:33-11:50): timed as a separate tool, `selscan32`, on selscan 3.1's cells, the extension experiment and the workflows; outputs identical to 3.1's or in the last digit. Its results and numbers are on the local branch `bench/selscan32` only (Andrea), in `dev_notes/benchmark_selscan32.md` there.
+- **Topic document:** `benchmark_2026-12.md` (retime5, decisions of 19 December).
+
 ## 2026-12-19 (laptopX1gen14 + manica01): speed work merged (#49-#56, gensel#16)
 
 - **Andrea (18 Dec):** review and merge the speed drafts (#49-#53, merged 18 Dec), then chase the curve side overnight; hand the packed-bits leads to the gensel session and bring it all together. 19 Dec: merge #54, then the others.
