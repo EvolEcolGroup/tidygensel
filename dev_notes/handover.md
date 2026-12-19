@@ -14,11 +14,10 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 | `main` | releases: 0.1.4 (`d0119f4`, #60; no code change from 0.1.3, #58); its website is at the root | none | yes | n/a |
 | `dev` | development: every PR targets `dev`, with one version bump each; 0.1.4.9000 (#61); its website is in `dev/` | `main` | yes | n/a |
 | `bench/retime5` | retime5's results and selscan 3.2's run (`bench/selscan32` merged in), the article's data and text and the README's Speed section for tidygensel 0.1.4, gensel 0.1.4 and selscan v3.2.0; version 0.1.4.9001: **#62**, for Andrea's review | `dev` | yes | no |
-| `bench/selscan32` | merged into `bench/retime5` (#62); local only, delete after #62 merges: worktrees `~/git/tidygensel_ss32` (laptopX1gen14) and `~/git/tidygensel_selscan32` (manica01) | `bench/retime5` (c93f413) | no | into #62 |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) and published by GitHub Pages at https://evolecolgroup.github.io/tidygensel/ (`main` at the root, `dev` in `dev/`) | none | yes (CI) | n/a |
 | gensel `main` / `dev` | gensel 0.1.4 on `main` (`5dea8ba`, submodule at tidygensel 0.1.4; release v0.1.4 has binaries for Linux x86-64/arm64, macOS arm64/Intel 13.3+, Windows), `dev` 0.1.4.9000 (submodule at tidygensel `dev` b55ab64). CI on Linux, macOS and Windows for every PR and push (gensel#19); `release.yml` builds the binaries on each push to `main` with a new x.y.z | n/a | yes | n/a |
 
-Also local only, never pushed (Andrea): `notes/speed-leads` (`dev_notes/speed_leads.md`). Merged but not yet deleted (the deletion was blocked; Andrea to delete or allow): tidygensel `release/0.1.3`, `release/0.1.4`, `post-release/0.1.3`, `post-release/0.1.4` and the merged `perf/*`; gensel `ci/workflows`, `docs/download-binaries`, `merge/main-into-dev`, `release/0.1.3`, `release/0.1.4`, `post-release/0.1.3`, `post-release/0.1.4`, and `ci/workflows-main` (an early draft of the CI, superseded by #19; never merged). `perf/cap-guesses` (no PR) is the speed session's.
+Also local only, never pushed (Andrea): `notes/speed-leads` (`dev_notes/speed_leads.md`). Every merged branch was deleted, locally (laptopX1gen14 and manica01) and on GitHub, on 2026-12-19 (Andrea): tidygensel keeps `main`, `dev`, `pkgdown-site` and `bench/retime5`; gensel `main` and `dev`. `perf/cap-guesses` (no PR, superseded by #52; its joint caps are lead 8 of `speed_leads.md`) and gensel's `ci/workflows-main` (a draft superseded by gensel#19) were deleted too. On manica01 the main checkout is still on the merged `docs/readme-phased`, with local changes (`paper/tidygensel_mbe.qmd` staged), so it was left as it is.
 
 Branch model (Andrea, 2026-12-10): `main` holds releases (x.y.z), `dev`
 development versions (x.y.z.9000 and up, one bump per merged PR, NEWS under
@@ -75,12 +74,10 @@ The next steps of `summary.md`, in the same order and with the same labels.
 
 ### 4. **P3** [cleanup] Branches, worktrees, scratch
 
-- Delete the merged branches listed above (local and on GitHub), and the
-  local worktree `~/git/tidygensel_release` (tidygensel) and
-  `~/git/gensel_ci`, `~/git/gensel_main_ci` (gensel) on laptopX1gen14.
-  After #62 merges: `~/git/tidygensel_bench5` (`bench/retime5-collect`),
-  `~/git/tidygensel_ss32` and, on manica01, `~/git/tidygensel_selscan32`
-  (`bench/selscan32`).
+- After #62 merges: delete `bench/retime5` (GitHub, laptopX1gen14 and
+  the manica01 checkout `~/git/tidygensel_retime`, which stays as a
+  checkout) and the worktree `~/git/tidygensel_bench5`
+  (`bench/retime5-collect`).
 - laptopX1gen14, `~/project_temp/claude/`: `tidygensel/bench_smoke32`
   (1.3 GB, the selscan 3.2 smoke test), `tidygensel/gensel_build013`
   (23 MB), `tidygensel/article_render`, `tools/` (111 MB: bcftools 1.25,

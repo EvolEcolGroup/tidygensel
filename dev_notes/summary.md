@@ -17,7 +17,7 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 - [ ] **P1** [review] Review and merge #62 (the article and the README's Speed section with tidygensel 0.1.4, gensel 0.1.4 and selscan 3.2, noted as adopting our algorithm; nothing in the paper's text). Then [decide]: bring them to `main` now (the GitHub page and the website's root), or at the next release?
 - [ ] **P2** [decide] Paper TODOs: archiving the versions (Zenodo DOIs; pin gensel's submodule to the archived release); and the items of `dev_notes/decisions.md` marked **[needs you]**.
 - [ ] **P3** [claude] Optional, lead 10: shorter or shared warm-ups of the chunks of a sweep in `run_tasks()`; small regions at many threads only: done when timed on manica01 at 8 threads, kept only if faster.
-- [ ] **P3** [cleanup] Delete the merged release, post-release, CI and `perf/*` branches of both repositories, the merged worktrees and the scratch of the releases and of retime5 (listed in the handover; the branch deletion was blocked for Andrea's OK). Keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and its checkouts).
+- [ ] **P3** [cleanup] Delete the scratch of the releases and of retime5 (listed in the handover), and `bench/retime5` once #62 merges; the other merged branches and worktrees were deleted on 2026-12-19. Keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and its checkouts).
 
 **Done**
 - retime5 on manica01 (tidygensel 0.1.4 and gensel 0.1.4, 155/155 and 62/62 outputs identical), results on `bench/retime5`, #62 opened; selscan 3.2 timed and added to #62 (Andrea): 2026-12-19.
