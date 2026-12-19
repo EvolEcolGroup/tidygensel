@@ -18,7 +18,7 @@ integrated the algorithm.
 | a separate tool, `selscan32`, next to selscan 3.1 | replace selscan 3.1 | to compare the two selscans | 2026-12-19 | Andrea |
 | the cells of selscan 3.1 (`GRID_selscan32=paper+max+small`, 2 repeats), its extension runs and both workflows | a subset | like for like | 2026-12-19 | Andrea |
 | run right after retime5, in the same quiet window | another day | one quiet window | 2026-12-19 | Andrea |
-| the official Linux release binary, on the same `.vcf.gz` files as the other tools | build from source | as for selscan 3.1 and the other tools | 2026-12-19 | Andrea |
+| the official Linux release binary, on the same `.vcf.gz` files as the other tools | build from source | as for selscan 3.1: `01_download.sh` fetches each version's release binary (`selscan-<version>-linux-x86_64.tar.gz`) | 2026-12-19 | Andrea |
 | add selscan 3.2 to the README and the article (#62): its own column and colour, the speed-ups still over selscan 3.1, a section "What does selscan 3.2 change?" | keep it local; a separate PR | show that selscan has integrated the algorithm, and how far gensel and tidygensel still are ahead | 2026-12-19 | Andrea |
 | say only that selscan 3.2 is slower than gensel and tidygensel, with the numbers, without discussing why, in the README, the article and these notes | an explanation | Andrea's call | 2026-12-19 | Andrea |
 | outputs within the last digit if they differ by at most 1e-5 relative or 1e-6 absolute (`compare_selscan.R`) | 1e-5 relative only | unphased XP-EHH on `xp_chr1` has scores of the order of 1e-7 (the log of a ratio of two almost equal integrals): 6e-5 relative is 3e-11 absolute | 2026-12-19 | Claude |
