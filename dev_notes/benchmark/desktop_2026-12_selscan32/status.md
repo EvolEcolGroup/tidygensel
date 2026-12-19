@@ -35,3 +35,8 @@
 - Sat 19 Dec 11:05: done ss32_scale_50k (0 min, free 223G)
 - Sat 19 Dec 11:06: start identical_selscan (load 0.39 1.33 1.79, free 223G)
 - Sat 19 Dec 11:08: FAILED identical_selscan (2 min), see /home/andrea/project_temp/claude/tidygensel/bench/logs_selscan32/desktop/phase_identical_selscan.log
+- Sat 19 Dec 11:08: pushed the headline re-timing: bench/selscan32@7f34a57
+- Sat 19 Dec 11:08: start ext_build (load 0.94 1.20 1.68, free 223G)
+- Sat 19 Dec 11:08: done ext_build (0 min, free 215G)
+- Sat 19 Dec 11:08: start extension (load 0.95 1.19 1.67, free 215G)
+- Sat 19 Dec 11:20: done extension (11 min, free 215G)
