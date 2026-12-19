@@ -47,3 +47,6 @@
 - Sat 19 Dec 11:48: done wf_merge (0 min, free 213G)
 - Sat 19 Dec 11:48: start wf_identical_selscan (load 0.84 1.44 1.45, free 213G)
 - Sat 19 Dec 11:50: done wf_identical_selscan (2 min, free 213G)
+- Sat 19 Dec 11:50: pushed the workflows of selscan32: bench/selscan32@ca46efb
+- Sat 19 Dec 11:50: all phases finished
+- Sat 19 Dec 11:50: reporting (free 218G)
