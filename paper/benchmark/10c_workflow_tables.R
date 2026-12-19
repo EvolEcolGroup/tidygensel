@@ -115,8 +115,9 @@ fmt_x <- function(x) ifelse(is.na(x), "-", sprintf("%.1fx", x))
 tool_labels <- c(selscan3 = "selscan 3.1", selscan32 = "selscan 3.2")
 md <- data.frame(
   workflow = summ$workflow,
-  tool = ifelse(summ$tool %in% names(tool_labels),
-    tool_labels[summ$tool], summ$tool),
+  tool = ifelse(
+    summ$tool %in% names(tool_labels), tool_labels[summ$tool], summ$tool
+  ),
   runs = summ$runs,
   preparation = fmt_time(summ$prep_s),
   analysis = fmt_time(summ$analysis_s),
