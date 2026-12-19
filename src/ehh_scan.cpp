@@ -231,6 +231,69 @@ int ehh_simd_level_cpp(int level, bool idx32) {
   return ehh::set_simd_level(level, idx32);
 }
 
+namespace {
+
+// The genotypes of a matrix of bytes packed two bits per individual, for
+// the packed input of the kernel (ehh::PackedGenotypeMatrix): the alleles
+// of each byte from the tables of the byte input (code: hap1 and hap2 for
+// phased data, dosage for unphased data: 0 -> 00, 1 -> 0 then 1, 2 -> 11),
+// and a missing mask for each column with a byte that the tables mark as
+// missing (or out of range), as the kernel's Decoder does
+struct PackedCopy {
+  std::vector<uint64_t> words, masks;
+  std::vector<int64_t> index;
+  ehh::PackedGenotypeMatrix g;
+
+  PackedCopy(const ehh::GenotypeMatrix& gm, const ehh::ByteCode& code,
+             bool phased) {
+    // the two bits of each byte value, or -1 if it is missing
+    int bits[256];
+    for (int b = 0; b < 256; b++) {
+      if (phased) {
+        const int v1 = code.hap1[b], v2 = code.hap2[b];
+        const bool ok = v1 >= 0 && v1 <= 1 && v2 >= 0 && v2 <= 1;
+        bits[b] = ok ? (v1 | (v2 << 1)) : -1;
+      } else {
+        const int d = code.dosage[b];
+        bits[b] = (d == 0) ? 0 : (d == 1) ? 2 : (d == 2) ? 3 : -1;
+      }
+    }
+    const size_t nrow = gm.nrow, ncol = gm.ncol;
+    const size_t wpc = (2 * nrow + 63) / 64, mw = (nrow + 63) / 64;
+    words.assign(wpc * ncol, 0);
+    index.assign(ncol, -1);
+    std::vector<uint64_t> mask(mw);
+    for (size_t j = 0; j < ncol; j++) {
+      const unsigned char* c = gm.base + nrow * j;
+      uint64_t* w = words.data() + wpc * j;
+      std::fill(mask.begin(), mask.end(), 0);
+      bool any = false;
+      for (size_t i = 0; i < nrow; i++) {
+        const int v = bits[c[i]];
+        if (v < 0) {
+          mask[i / 64] |= 1ULL << (i % 64);
+          any = true;
+        } else {
+          w[i / 32] |= static_cast<uint64_t>(v) << (2 * (i % 32));
+        }
+      }
+      if (any) {
+        index[j] = static_cast<int64_t>(masks.size() / mw);
+        masks.insert(masks.end(), mask.begin(), mask.end());
+      }
+    }
+    g.base = words.data();
+    g.nrow = nrow;
+    g.ncol = ncol;
+    g.words_per_col = wpc;
+    g.missing_index = index.data();
+    g.missing = masks.data();
+    g.n_masks = mw > 0 ? masks.size() / mw : 0;
+  }
+};
+
+} // namespace
+
 //' Scan for EHH-based statistics (internal)
 //'
 //' @param BM the FBM.code256 (an environment)
@@ -262,6 +325,11 @@ int ehh_simd_level_cpp(int level, bool idx32) {
 //' @param external if TRUE, the outputs of each task are kept in C++
 //'   memory (an external pointer, read by ehh_results_cpp()), which R does
 //'   not count when it decides to collect garbage
+//' @param packed if TRUE, the genotypes are first packed two bits per
+//'   individual (through the same tables, with missing masks) and scanned
+//'   with the packed input of the kernel (ehh::PackedGenotypeMatrix), as
+//'   gensel does: for the tests, which compare it with the byte input (the
+//'   packed copy of the whole matrix takes a quarter of its size)
 //' @returns a list (one element per task) of lists with elements values
 //'   (matrix) and status (matrix, downstream and upstream), or, with
 //'   external = TRUE, of external pointers to the same (EhhTaskOutput).
@@ -274,7 +342,8 @@ int ehh_simd_level_cpp(int level, bool idx32) {
 // [[Rcpp::export]]
 List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
                   IntegerVector lut_unphased, List params, int n_cores,
-                  SEXP loci = R_NilValue, bool external = false) {
+                  SEXP loci = R_NilValue, bool external = false,
+                  bool packed = false) {
   XPtr<FBM> xpBM = BM["address"];
   ehh::GenotypeMatrix gm;
   gm.base = static_cast<const unsigned char*>(xpBM->matrix());
@@ -406,7 +475,16 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     stop("%s", msg.c_str());
   }
 
-  int bad = ehh::run_scan(gm, tk, ps, code, n_cores);
+  int bad;
+  if (packed) {
+    PackedCopy pc(gm, code, p.phased);
+    if (ehh::validate_tasks(pc.g, tk, ps, &msg, nullptr) != ehh::VAL_OK) {
+      stop("%s", msg.c_str());
+    }
+    bad = ehh::run_scan(pc.g, tk, ps, n_cores);
+  } else {
+    bad = ehh::run_scan(gm, tk, ps, code, n_cores);
+  }
   if (bad > 0) {
     stop("missing genotypes found in task %d; EHH-based statistics "
          "require complete data", bad);

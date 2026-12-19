@@ -127,8 +127,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // ehh_scan_cpp
-List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased, IntegerVector lut_unphased, List params, int n_cores, SEXP loci, bool external);
-RcppExport SEXP _tidygensel_ehh_scan_cpp(SEXP BMSEXP, SEXP tasksSEXP, SEXP lut_phasedSEXP, SEXP lut_unphasedSEXP, SEXP paramsSEXP, SEXP n_coresSEXP, SEXP lociSEXP, SEXP externalSEXP) {
+List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased, IntegerVector lut_unphased, List params, int n_cores, SEXP loci, bool external, bool packed);
+RcppExport SEXP _tidygensel_ehh_scan_cpp(SEXP BMSEXP, SEXP tasksSEXP, SEXP lut_phasedSEXP, SEXP lut_unphasedSEXP, SEXP paramsSEXP, SEXP n_coresSEXP, SEXP lociSEXP, SEXP externalSEXP, SEXP packedSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -140,7 +140,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type n_cores(n_coresSEXP);
     Rcpp::traits::input_parameter< SEXP >::type loci(lociSEXP);
     Rcpp::traits::input_parameter< bool >::type external(externalSEXP);
-    rcpp_result_gen = Rcpp::wrap(ehh_scan_cpp(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci, external));
+    Rcpp::traits::input_parameter< bool >::type packed(packedSEXP);
+    rcpp_result_gen = Rcpp::wrap(ehh_scan_cpp(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci, external, packed));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -196,7 +197,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_tidygensel_ehh_loci_cpp", (DL_FUNC) &_tidygensel_ehh_loci_cpp, 6},
     {"_tidygensel_ehh_kernel_params_cpp", (DL_FUNC) &_tidygensel_ehh_kernel_params_cpp, 1},
     {"_tidygensel_ehh_simd_level_cpp", (DL_FUNC) &_tidygensel_ehh_simd_level_cpp, 2},
-    {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 8},
+    {"_tidygensel_ehh_scan_cpp", (DL_FUNC) &_tidygensel_ehh_scan_cpp, 9},
     {"_tidygensel_ehh_flat_chroms_cpp", (DL_FUNC) &_tidygensel_ehh_flat_chroms_cpp, 2},
     {"_tidygensel_ehh_scan_loci_cpp", (DL_FUNC) &_tidygensel_ehh_scan_loci_cpp, 8},
     {"_tidygensel_parse_genetic_map_cpp", (DL_FUNC) &_tidygensel_parse_genetic_map_cpp, 2},

@@ -1,5 +1,12 @@
 # tidygensel (development version)
 
+* the C++ kernel, shared with the command line program gensel, also reads
+  genotypes packed two bits per individual (`ehh::PackedGenotypeMatrix`,
+  with masks for missing genotypes), which gensel stores in a quarter of
+  the memory of one byte per genotype; the results are identical to those
+  from bytes, and tidygensel's own scans, which read the bytes of the
+  `gen_tibble`, are unchanged
+
 * faster EHH curves and allele counts, with identical results: the decay
   of EHH is found without a division per change point, the integrals and
   the merges of the haplotype blocks avoid hard-to-predict branches, and

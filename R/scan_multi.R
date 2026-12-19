@@ -379,7 +379,8 @@ print.tidygensel_stat <- function(x, ...) {
       unname(params),
       n_cores = n_cores,
       loci = .scan_loci(loci, .set_positions(loci, sets$map[g])),
-      external = TRUE
+      external = TRUE,
+      packed = .packed_input()
     )
     # (only the loci of the tasks are needed from now on)
     task_loci <- lapply(tasks, `[[`, "loci_index")
@@ -488,7 +489,8 @@ print.tidygensel_stat <- function(x, ...) {
       unname(params),
       n_cores = n_cores,
       loci = .scan_loci(loci, .set_positions(loci, sets$map[g])),
-      external = TRUE
+      external = TRUE,
+      packed = .packed_input()
     )
     # scores, statuses and standardisation (genome-wide)
     for (j in seq_along(in_set)) {

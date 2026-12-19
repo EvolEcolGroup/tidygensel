@@ -549,6 +549,24 @@ The interface of the kernel (`ehh_core.h`) is:
   of the two haplotypes (`hap1`, `hap2`, phased data) or as a dosage
   (`dosage`, unphased data), with `-1` for missing or invalid bytes; only
   the table used by the statistic has to be filled;
+- `ehh::PackedGenotypeMatrix`: the other input, the genotypes packed two
+  bits per individual (the two alleles of row `i` are bits `2i` and
+  `2i + 1` of its column, in 64-bit words; unphased: the dosage is their
+  sum), with a missing mask for each column that has a missing genotype,
+  as gensel stores them (a quarter of the memory of the bytes). The
+  overloads of `validate_tasks()` and `run_scan()` that take it (without a
+  `ByteCode`) give the same results, errors and statuses as the bytes.
+  Inside, the sweeps are templates on a column source (`ByteColumns`:
+  `Decoder` and `RowAccess`; `PackedColumns`): the packed source copies
+  the bits of the task's rows (run by run; a plain copy when they start
+  at a word), counts the alleles with a population count, and either gives
+  the bits to `Pbwt::update_2_bits()` (from `pack_min` haplotypes, as the
+  bytes once packed) or expands them into bytes for `update_2()` (SIMD
+  paths under `set_simd_level()`); unphased, it expands the dosages for
+  `update_3()`. tidygensel itself scans the bytes of the FBM;
+  `ehh_scan_cpp(packed = TRUE)` (the internal option
+  `tidygensel.packed_input`) packs them first, for the tests that compare
+  the two inputs (`test-kernel_edge_cases.R`, `test-scan_multi.R`);
 - `ehh::ScanParams`: the statistic and its rules (`stat`, `phased`,
   `cutoff`, `max_extend`, `gap_scale`, `max_gap`, `trunc_ok`, `alt`, `maf`,
   `xp`), and `min_chunk`, the minimum number of loci of a parallel chunk of
@@ -639,9 +657,10 @@ VCF reading, options, outputs and logs.
 own repository) includes tidygensel as a git submodule and compiles
 `src/ehh_core.cpp` and `src/ehh_results.cpp` from it, with its own build
 system and without any R dependency; the rest of `src/` (and the R package)
-is ignored by its build. gensel fills a `GenotypeMatrix` with the genotypes
-it has read (it uses the same one byte per genotype layout, and its own
-`ByteCode`), builds the tasks itself, allocates `out` (filled with `NaN`)
+is ignored by its build. gensel fills a `PackedGenotypeMatrix` with the
+genotypes it has read (two bits per genotype, see gensel's
+`dev_notes/packed_genotypes.md`; before tidygensel 0.1.2.9006 it used the
+same one byte per genotype layout, with its own `ByteCode`), builds the tasks itself, allocates `out` (filled with `NaN`)
 and `status` (filled with 0), and calls `ehh::run_scan()`. gensel is
 written against `ehh_core.h` and `ehh_results.h`: adding members or
 helpers to them is fine, renaming or removing them breaks gensel. A change

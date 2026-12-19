@@ -173,6 +173,11 @@ ehh_simd_level_cpp <- function(level, idx32) {
 #' @param external if TRUE, the outputs of each task are kept in C++
 #'   memory (an external pointer, read by ehh_results_cpp()), which R does
 #'   not count when it decides to collect garbage
+#' @param packed if TRUE, the genotypes are first packed two bits per
+#'   individual (through the same tables, with missing masks) and scanned
+#'   with the packed input of the kernel (ehh::PackedGenotypeMatrix), as
+#'   gensel does: for the tests, which compare it with the byte input (the
+#'   packed copy of the whole matrix takes a quarter of its size)
 #' @returns a list (one element per task) of lists with elements values
 #'   (matrix) and status (matrix, downstream and upstream), or, with
 #'   external = TRUE, of external pointers to the same (EhhTaskOutput).
@@ -182,8 +187,8 @@ ehh_simd_level_cpp <- function(level, idx32) {
 #'   list per statistic
 #' @keywords internal
 #' @noRd
-ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci = NULL, external = FALSE) {
-    .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores, loci, external)
+ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci = NULL, external = FALSE, packed = FALSE) {
+    .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores, loci, external, packed)
 }
 
 #' Find contiguous chromosomes whose genetic_dist is constant (internal)

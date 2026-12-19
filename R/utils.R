@@ -37,6 +37,14 @@
 }
 
 # dosage for each byte (NA for missing and for non-integer dosages)
+# whether the scans use the packed input of the kernel (the genotypes packed
+# two bits per individual, as gensel stores them; ehh_scan_cpp(packed =
+# TRUE)) rather than the bytes of the FBM: the internal option
+# tidygensel.packed_input, set only by the tests that compare the two
+.packed_input <- function() {
+  isTRUE(getOption("tidygensel.packed_input", FALSE))
+}
+
 .lut_unphased <- function(fbm) {
   code <- fbm$code256
   ok <- !is.na(code) & code == round(code) & code >= 0 & code <= 2
