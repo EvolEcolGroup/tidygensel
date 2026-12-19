@@ -1,4 +1,4 @@
-# tidygensel (development version)
+# tidygensel 0.1.3
 
 * the haplotypes of a locus whose rarer allele is carried by at most a
   quarter of them are reordered with AVX2 instructions, moving blocks of
