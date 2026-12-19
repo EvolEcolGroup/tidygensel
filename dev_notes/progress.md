@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-19, evening (laptopX1gen14): #62 and #63 merged; no analysis of selscan's speed
+
+- **Andrea:** say only that selscan 3.2 is slower, without explaining why, and rewrite the history so that no commit explains it; then merge #62, and bring the README and articles to `main` without a version change.
+- **#62** rewritten (two commits replaced, force-pushed), merged into `dev` (56b7750, 0.1.4.9001). **#63** copied the README and `vignettes/articles/benchmark*` from `dev` to `main` (ab3c53c); both websites show selscan 3.2.
+- **Branches:** every merged branch and worktree deleted in tidygensel and gensel, locally, on manica01 and on GitHub; the laptop's checkout is on `dev`. Kept: `notes/speed-leads` (local).
+
 ## 2026-12-19, afternoon (laptopX1gen14): selscan 3.2 in the README and the article (#62)
 
 - **Andrea:** add selscan 3.2's numbers to the README and the benchmark article, with a note that it adopts our PBWT algorithm; all in #62.
