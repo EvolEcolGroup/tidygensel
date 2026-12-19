@@ -66,3 +66,10 @@
 - Sat 19 Dec 09:23: done ext_build (0 min, free 221G)
 - Sat 19 Dec 09:23: start extension (load 0.95 1.06 1.51, free 221G)
 - Sat 19 Dec 09:28: done extension (5 min, free 221G)
+- Sat 19 Dec 09:28: pushed the extension re-timing: bench/retime5@99e6215
+- Sat 19 Dec 09:29: start wf_tidygensel_gensel (load 0.37 0.85 1.28, free 229G)
+- Sat 19 Dec 09:31: done wf_tidygensel_gensel (2 min, free 222G)
+- Sat 19 Dec 09:33: start wf_merge (load 0.80 1.73 1.63, free 222G)
+- Sat 19 Dec 09:33: done wf_merge (0 min, free 222G)
+- Sat 19 Dec 09:33: start wf_identical (load 0.80 1.73 1.63, free 222G)
+- Sat 19 Dec 09:33: done wf_identical (0 min, free 222G)
