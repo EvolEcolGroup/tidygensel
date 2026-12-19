@@ -1,0 +1,70 @@
+output	verdict	max_abs_diff	max_rel_diff
+chr1.ihh12.phased.tr1.t1.ihh12.out	identical	0	0
+chr1.ihh12.phased.tr1.t8.ihh12.out	identical	0	0
+chr1.ihs.phased.tr1.t1.ihs.out	last digit	1.00000000001575e-09	1.69319909653562e-06
+chr1.ihs.phased.tr1.t8.ihs.out	last digit	1.00000000001575e-09	1.69319909653562e-06
+chr1.ihs.unphased.tr1.t8.ihs.out	last digit	1.00000000000655e-05	5.12949407803269e-06
+chr1.nsl.phased.tr1.t1.nsl.out	last digit	0.00010000000000332	1.62584970975851e-06
+chr1.nsl.phased.tr1.t8.nsl.out	last digit	0.00010000000000332	1.62584970975851e-06
+chr1.nsl.unphased.tr1.t8.nsl.out	identical	0	0
+chr10.ihh12.phased.tr1.t8.ihh12.out	last digit	9.9999999993443e-11	1.29120059696649e-06
+chr10.ihs.phased.tr1.t1.ihs.out	last digit	9.99999999921725e-13	1.34565595334574e-06
+chr10.ihs.phased.tr1.t8.ihs.out	last digit	9.99999999921725e-13	1.34565595334574e-06
+chr10.ihs.unphased.tr1.t8.ihs.out	last digit	1.00000000000655e-05	5.85209417193775e-06
+chr10.nsl.phased.tr1.t8.nsl.out	identical	0	0
+chr10.nsl.unphased.tr1.t8.nsl.out	identical	0	0
+chr19_small.ihh12.phased.tr1.t1.ihh12.out	identical	0	0
+chr19_small.ihh12.phased.tr1.t8.ihh12.out	identical	0	0
+chr19_small.ihs.phased.tr1.t1.ihs.out	identical	0	0
+chr19_small.ihs.phased.tr1.t8.ihs.out	identical	0	0
+chr19_small.ihs.unphased.tr1.t1.ihs.out	identical	0	0
+chr19_small.ihs.unphased.tr1.t8.ihs.out	identical	0	0
+chr19_small.nsl.phased.tr1.t1.nsl.out	identical	0	0
+chr19_small.nsl.phased.tr1.t8.nsl.out	identical	0	0
+chr19_small.nsl.unphased.tr1.t1.nsl.out	identical	0	0
+chr19_small.nsl.unphased.tr1.t8.nsl.out	identical	0	0
+chr19.ihh12.phased.tr1.t8.ihh12.out	identical	0	0
+chr19.ihs.phased.tr1.t1.ihs.out	identical	0	0
+chr19.ihs.phased.tr1.t8.ihs.out	identical	0	0
+chr19.ihs.unphased.tr1.t8.ihs.out	identical	0	0
+chr19.nsl.phased.tr1.t8.nsl.out	last digit	0.00010000000000332	2.27356435786175e-06
+chr19.nsl.unphased.tr1.t8.nsl.out	identical	0	0
+chr6.ihh12.phased.tr1.t8.ihh12.out	last digit	1.00000000000219e-10	3.06932060589062e-06
+chr6.ihs.phased.tr1.t1.ihs.out	last digit	9.99999999994061e-08	9.71552930197868e-06
+chr6.ihs.phased.tr1.t8.ihs.out	last digit	9.99999999994061e-08	9.71552930197868e-06
+chr6.ihs.unphased.tr1.t8.ihs.out	last digit	1.00000000000655e-05	8.5852385409091e-06
+chr6.nsl.phased.tr1.t8.nsl.out	identical	0	0
+chr6.nsl.unphased.tr1.t8.nsl.out	identical	0	0
+scale_100k.ihs.phased.tr1.t8.ihs.out	identical	0	0
+scale_100k.ihs.unphased.tr1.t8.ihs.out	identical	0	0
+scale_10k.ihs.phased.tr1.t8.ihs.out	identical	0	0
+scale_10k.ihs.unphased.tr1.t8.ihs.out	identical	0	0
+scale_500k.ihs.phased.tr1.t8.ihs.out	identical	0	0
+scale_500k.ihs.unphased.tr1.t8.ihs.out	identical	0	0
+scale_50k.ihs.phased.tr1.t8.ihs.out	identical	0	0
+scale_50k.ihs.unphased.tr1.t8.ihs.out	identical	0	0
+sim_neutral.ihh12.phased.tr1.t8.ihh12.out	last digit	9.99999999994061e-08	6.18173051360328e-06
+sim_neutral.ihs.phased.tr1.t1.ihs.out	last digit	1.00000000002876e-06	3.95981578934596e-06
+sim_neutral.ihs.phased.tr1.t8.ihs.out	last digit	1.00000000002876e-06	3.95981578934596e-06
+sim_neutral.ihs.unphased.tr1.t8.ihs.out	last digit	9.99999999994061e-09	6.48579934238164e-06
+sim_neutral.nsl.phased.tr1.t8.nsl.out	last digit	0.00100000000000477	9.04232713322571e-06
+sim_neutral.nsl.unphased.tr1.t8.nsl.out	identical	0	0
+sim_sweep.ihh12.phased.tr1.t8.ihh12.out	identical	0	0
+sim_sweep.ihs.phased.tr1.t1.ihs.out	identical	0	0
+sim_sweep.ihs.phased.tr1.t8.ihs.out	identical	0	0
+sim_sweep.ihs.unphased.tr1.t8.ihs.out	identical	0	0
+sim_sweep.nsl.phased.tr1.t8.nsl.out	identical	0	0
+sim_sweep.nsl.unphased.tr1.t8.nsl.out	identical	0	0
+xp_chr1_small.xpehh.phased.tr1.t1.xpehh.out	identical	0	0
+xp_chr1_small.xpehh.phased.tr1.t8.xpehh.out	identical	0	0
+xp_chr1_small.xpehh.unphased.tr1.t1.xpehh.out	last digit	9.99999999961535e-10	3.47535969959524e-06
+xp_chr1_small.xpehh.unphased.tr1.t8.xpehh.out	last digit	9.99999999961535e-10	3.47535969959524e-06
+xp_chr1_small.xpnsl.phased.tr1.t1.xpnsl.out	identical	0	0
+xp_chr1_small.xpnsl.phased.tr1.t8.xpnsl.out	identical	0	0
+xp_chr1_small.xpnsl.unphased.tr1.t1.xpnsl.out	identical	0	0
+xp_chr1_small.xpnsl.unphased.tr1.t8.xpnsl.out	identical	0	0
+xp_chr1.xpehh.phased.tr1.t8.xpehh.out	last digit	1.00000000002876e-07	8.34418076835046e-06
+xp_chr1.xpehh.unphased.tr1.t8.xpehh.out	last digit	1.00000000002876e-06	6.38934334975033e-05
+xp_chr1.xpnsl.phased.tr1.t1.xpnsl.out	identical	0	0
+xp_chr1.xpnsl.phased.tr1.t8.xpnsl.out	identical	0	0
+xp_chr1.xpnsl.unphased.tr1.t8.xpnsl.out	identical	0	0
