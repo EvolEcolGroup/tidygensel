@@ -73,3 +73,6 @@
 - Sat 19 Dec 09:33: done wf_merge (0 min, free 222G)
 - Sat 19 Dec 09:33: start wf_identical (load 0.80 1.73 1.63, free 222G)
 - Sat 19 Dec 09:33: done wf_identical (0 min, free 222G)
+- Sat 19 Dec 09:33: pushed the workflows of tidygensel gensel: bench/retime5@ecb23ac
+- Sat 19 Dec 09:33: all phases finished
+- Sat 19 Dec 09:33: reporting (free 226G)
