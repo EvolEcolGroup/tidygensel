@@ -180,11 +180,12 @@ inline int clz64(uint64_t x) {
 // (t = 0) and loses w[j] pairs at offset t[j] (ascending).
 
 struct PairCurve {
-  double P0;
+  // (initialised, as CurveCache swaps curves that may not have been built)
+  double P0 = 0.0;
   std::vector<int> tc;
   std::vector<double> wc;
-  double m;   // number of haplotypes in the sample
-  bool alt;
+  double m = 0.0;   // number of haplotypes in the sample
+  bool alt = false;
 
   // homozygosity (EHH) given the number of matching pairs
   inline double H(double P) const {
@@ -218,17 +219,41 @@ struct PairCurve {
   // so that the result is that of the curve built to the cap
   int first_decay(double cutoff, double H0, int limit = T_INF) const {
     if (H0 <= cutoff) return 0;
+    // H(P) <= cutoff exactly when P <= P_star (see decay_pairs()): the
+    // loop compares numbers of pairs instead of dividing at every event
+    const double P_star = decay_pairs(cutoff);
     double P = P0;
     size_t j = 0;
     const size_t nc = tc.size();
     while (j < nc && tc[j] <= 1 && tc[j] <= limit) P -= wc[j++];
-    if (H(P) <= cutoff) return 1;
+    if (P <= P_star) return 1;
     while (j < nc && tc[j] <= limit) {
       int t = tc[j];
       P -= wc[j++];
-      if (H(P) <= cutoff) return t;
+      if (P <= P_star) return t;
     }
     return T_INF;
+  }
+
+  // The largest number of pairs P (an integer from -1 to P0) with
+  // H(P) <= cutoff, or -1 if there is none. The numbers of pairs of a curve
+  // are integers, exact in a double (below 2^53), and H() is nondecreasing
+  // in P (a correctly rounded division, or sum, by a fixed positive number
+  // is monotone), so H(P) <= cutoff if and only if P <= decay_pairs(cutoff),
+  // with the same rounding as H() itself: a first guess from the inverse of
+  // H() is corrected with H() in a few steps.
+  double decay_pairs(double cutoff) const {
+    double g;
+    if (alt) {
+      g = std::floor((cutoff * (m * m) - m) / 2.0);
+    } else {
+      g = std::floor(cutoff * (m * (m - 1.0) / 2.0));
+    }
+    if (!(g >= -1.0)) g = -1.0; // also NaN
+    if (g > P0) g = P0;
+    while (g + 1.0 <= P0 && H(g + 1.0) <= cutoff) g += 1.0;
+    while (g >= 0.0 && H(g) > cutoff) g -= 1.0;
+    return g;
   }
 
   // first offset t >= 1 at which no pairs are left, i.e. all the
@@ -643,25 +668,30 @@ inline void merge_block_buckets(int n, int cap, int n_ev,
   cv.wc.resize(n_ev);
   int* EHH_RESTRICT tc_out = cv.tc.data();
   double* EHH_RESTRICT wc_out = cv.wc.data();
-  int ev = n_ev;
-  int start = 0;
-  for (int t = cap; t >= 1; t--) {
-    int end = cnt[t];
-    if (end == start) continue;
-    int64_t acc = 0;
-    for (int j = start; j < end; j++) {
-      const int i = sorted[j];
-      const int L = lo[i - 1];
-      const int R = hi[i];
-      const int km = ek[i];
-      acc += static_cast<int64_t>(km - ek[L]) * (ek[R + 1] - km);
-      hi[L] = static_cast<Idx>(R);
-      lo[R] = static_cast<Idx>(L);
-    }
-    --ev;
+  // one loop over the edges in the order of their offsets (decreasing),
+  // without a branch per bucket (their sizes are hard to predict): each
+  // edge writes the event of its bucket so far to the current slot, which
+  // moves on after the last edge of the bucket (the next edge has another
+  // offset, or there is none)
+  (void)cap;
+  int ev = n_ev - 1;
+  int64_t acc = 0;
+  int t_next = (n > 0) ? et[sorted[0]] : 0;
+  for (int j = 0; j < n; j++) {
+    const int i = sorted[j];
+    const int t = t_next;
+    const int L = lo[i - 1];
+    const int R = hi[i];
+    const int km = ek[i];
+    acc += static_cast<int64_t>(km - ek[L]) * (ek[R + 1] - km);
+    hi[L] = static_cast<Idx>(R);
+    lo[R] = static_cast<Idx>(L);
+    t_next = (j + 1 < n) ? et[sorted[j + 1]] : 0;
     tc_out[ev] = t;
     wc_out[ev] = static_cast<double>(acc);
-    start = end;
+    const bool last = (t_next != t);
+    ev -= last;
+    acc = last ? 0 : acc;
   }
 }
 
@@ -1344,7 +1374,10 @@ double integrate_curve(const PairCurve& cv, double H0, int T, int q,
     if (ts >= T) break;
     int tnext = (j < nc) ? cv.tc[j] : T_INF;
     int te = (tnext == T_INF) ? T : std::min(T, tnext - 1);
-    if (te > ts) sum += Hs * (g.cd(q, te) - g.cd(q, ts));
+    // without a branch (whether the next event is at the next offset is hard
+    // to predict): if te == ts, the difference of distances is exactly 0, and
+    // adding Hs * 0 = +0 leaves the sum as it is
+    sum += Hs * (g.cd(q, te) - g.cd(q, ts));
     tprev = te;
     prevH = Hs;
     if (te >= T) break;
