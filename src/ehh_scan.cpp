@@ -55,24 +55,29 @@ void count_values(const unsigned char* c, size_t n, const ValueSet& vs,
                   uint64_t cnt[4]) {
   size_t i = 0;
 #if defined(__SSE2__)
-  __m128i val[N];
-  for (int k = 0; k < N; k++) {
-    val[k] = _mm_set1_epi8(static_cast<char>(vs.value[k]));
-  }
+  // one named accumulator per value, kept in registers (with arrays
+  // indexed by k, GCC does not unroll the loop over the values for N >= 3,
+  // and keeps the accumulators on the stack: a store and a load per value
+  // and block); the values beyond N are not used (N is a constant)
+  const __m128i val0 = _mm_set1_epi8(static_cast<char>(vs.value[0]));
+  const __m128i val1 = _mm_set1_epi8(static_cast<char>(vs.value[1]));
+  const __m128i val2 = _mm_set1_epi8(static_cast<char>(vs.value[2]));
+  const __m128i val3 = _mm_set1_epi8(static_cast<char>(vs.value[3]));
   const __m128i zero = _mm_setzero_si128();
   while (i + 16 <= n) {
     // at most 255 blocks of 16 bytes before the 8-bit counters (one per
     // byte lane, decremented by the -1 of each match) overflow
     size_t n_blk = std::min((n - i) / 16, static_cast<size_t>(255));
-    __m128i acc[N];
-    for (int k = 0; k < N; k++) acc[k] = zero;
+    __m128i acc0 = zero, acc1 = zero, acc2 = zero, acc3 = zero;
     for (size_t b = 0; b < n_blk; b++, i += 16) {
       __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(c + i));
-      for (int k = 0; k < N; k++) {
-        acc[k] = _mm_sub_epi8(acc[k], _mm_cmpeq_epi8(v, val[k]));
-      }
+      acc0 = _mm_sub_epi8(acc0, _mm_cmpeq_epi8(v, val0));
+      if (N > 1) acc1 = _mm_sub_epi8(acc1, _mm_cmpeq_epi8(v, val1));
+      if (N > 2) acc2 = _mm_sub_epi8(acc2, _mm_cmpeq_epi8(v, val2));
+      if (N > 3) acc3 = _mm_sub_epi8(acc3, _mm_cmpeq_epi8(v, val3));
     }
     // horizontal sums of the 16 lanes (two 64-bit halves)
+    const __m128i acc[4] = {acc0, acc1, acc2, acc3};
     for (int k = 0; k < N; k++) {
       __m128i s = _mm_sad_epu8(acc[k], zero);
       cnt[k] += static_cast<uint64_t>(_mm_cvtsi128_si32(s)) +
@@ -210,6 +215,85 @@ List ehh_kernel_params_cpp(List params) {
     _["maf"] = p.maf, _["xp"] = p.xp, _["min_chunk"] = p.min_chunk);
 }
 
+//' Choose the vector paths of the kernel (internal, for tests)
+//'
+//' @param level -1 for the best the CPU supports (the default), 0 for the
+//'   portable scalar code, 1 for at most SSE2, 2 for at most AVX2
+//' @param idx32 use the 32-bit index arrays of the curve builders even for
+//'   fewer than 65,535 kept edges
+//' @returns the level now in use (the one asked for, capped by what the CPU
+//'   and the build support). Call it between scans only: see
+//'   ehh::set_simd_level() in ehh_core.h
+//' @keywords internal
+//' @noRd
+// [[Rcpp::export]]
+int ehh_simd_level_cpp(int level, bool idx32) {
+  return ehh::set_simd_level(level, idx32);
+}
+
+namespace {
+
+// The genotypes of a matrix of bytes packed two bits per individual, for
+// the packed input of the kernel (ehh::PackedGenotypeMatrix): the alleles
+// of each byte from the tables of the byte input (code: hap1 and hap2 for
+// phased data, dosage for unphased data: 0 -> 00, 1 -> 0 then 1, 2 -> 11),
+// and a missing mask for each column with a byte that the tables mark as
+// missing (or out of range), as the kernel's Decoder does
+struct PackedCopy {
+  std::vector<uint64_t> words, masks;
+  std::vector<int64_t> index;
+  ehh::PackedGenotypeMatrix g;
+
+  PackedCopy(const ehh::GenotypeMatrix& gm, const ehh::ByteCode& code,
+             bool phased) {
+    // the two bits of each byte value, or -1 if it is missing
+    int bits[256];
+    for (int b = 0; b < 256; b++) {
+      if (phased) {
+        const int v1 = code.hap1[b], v2 = code.hap2[b];
+        const bool ok = v1 >= 0 && v1 <= 1 && v2 >= 0 && v2 <= 1;
+        bits[b] = ok ? (v1 | (v2 << 1)) : -1;
+      } else {
+        const int d = code.dosage[b];
+        bits[b] = (d == 0) ? 0 : (d == 1) ? 2 : (d == 2) ? 3 : -1;
+      }
+    }
+    const size_t nrow = gm.nrow, ncol = gm.ncol;
+    const size_t wpc = (2 * nrow + 63) / 64, mw = (nrow + 63) / 64;
+    words.assign(wpc * ncol, 0);
+    index.assign(ncol, -1);
+    std::vector<uint64_t> mask(mw);
+    for (size_t j = 0; j < ncol; j++) {
+      const unsigned char* c = gm.base + nrow * j;
+      uint64_t* w = words.data() + wpc * j;
+      std::fill(mask.begin(), mask.end(), 0);
+      bool any = false;
+      for (size_t i = 0; i < nrow; i++) {
+        const int v = bits[c[i]];
+        if (v < 0) {
+          mask[i / 64] |= 1ULL << (i % 64);
+          any = true;
+        } else {
+          w[i / 32] |= static_cast<uint64_t>(v) << (2 * (i % 32));
+        }
+      }
+      if (any) {
+        index[j] = static_cast<int64_t>(masks.size() / mw);
+        masks.insert(masks.end(), mask.begin(), mask.end());
+      }
+    }
+    g.base = words.data();
+    g.nrow = nrow;
+    g.ncol = ncol;
+    g.words_per_col = wpc;
+    g.missing_index = index.data();
+    g.missing = masks.data();
+    g.n_masks = mw > 0 ? masks.size() / mw : 0;
+  }
+};
+
+} // namespace
+
 //' Scan for EHH-based statistics (internal)
 //'
 //' @param BM the FBM.code256 (an environment)
@@ -241,6 +325,11 @@ List ehh_kernel_params_cpp(List params) {
 //' @param external if TRUE, the outputs of each task are kept in C++
 //'   memory (an external pointer, read by ehh_results_cpp()), which R does
 //'   not count when it decides to collect garbage
+//' @param packed if TRUE, the genotypes are first packed two bits per
+//'   individual (through the same tables, with missing masks) and scanned
+//'   with the packed input of the kernel (ehh::PackedGenotypeMatrix), as
+//'   gensel does: for the tests, which compare it with the byte input (the
+//'   packed copy of the whole matrix takes a quarter of its size)
 //' @returns a list (one element per task) of lists with elements values
 //'   (matrix) and status (matrix, downstream and upstream), or, with
 //'   external = TRUE, of external pointers to the same (EhhTaskOutput).
@@ -253,7 +342,8 @@ List ehh_kernel_params_cpp(List params) {
 // [[Rcpp::export]]
 List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
                   IntegerVector lut_unphased, List params, int n_cores,
-                  SEXP loci = R_NilValue, bool external = false) {
+                  SEXP loci = R_NilValue, bool external = false,
+                  bool packed = false) {
   XPtr<FBM> xpBM = BM["address"];
   ehh::GenotypeMatrix gm;
   gm.base = static_cast<const unsigned char*>(xpBM->matrix());
@@ -385,7 +475,16 @@ List ehh_scan_cpp(Environment BM, List tasks, IntegerMatrix lut_phased,
     stop("%s", msg.c_str());
   }
 
-  int bad = ehh::run_scan(gm, tk, ps, code, n_cores);
+  int bad;
+  if (packed) {
+    PackedCopy pc(gm, code, p.phased);
+    if (ehh::validate_tasks(pc.g, tk, ps, &msg, nullptr) != ehh::VAL_OK) {
+      stop("%s", msg.c_str());
+    }
+    bad = ehh::run_scan(pc.g, tk, ps, n_cores);
+  } else {
+    bad = ehh::run_scan(gm, tk, ps, code, n_cores);
+  }
   if (bad > 0) {
     stop("missing genotypes found in task %d; EHH-based statistics "
          "require complete data", bad);

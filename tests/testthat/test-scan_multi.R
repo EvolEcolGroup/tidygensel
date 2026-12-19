@@ -111,6 +111,65 @@ test_that("statistics that share the curves of a core keep their results", {
   }
 })
 
+test_that("iHH12 keeps its results when it shares a pass with iHS and nSL", {
+  # iHH12 may share the curves of a core with iHS and nSL, and several iHH12
+  # statistics may share a pass: each must read the curves only up to its
+  # own cap (max_extend), whichever statistic built them, and in whatever
+  # order the statistics are given; with groups of 100 haplotypes, a core
+  # has enough distinct edges for the long and the short builds of a curve
+  old <- options(tidygensel.min_chunk = 7, bigstatsr.ncores.max = 4)
+  on.exit(options(old), add = TRUE)
+  haps <- sim_haplotypes(200, 300, seed = 45)
+  loci <- sim_loci(300, n_chrom = 1, seed = 46, big_gaps = 2)
+  x <- sim_phased_gt(haps, loci, pops = rep(c("a", "b"), each = 50))
+  xg <- dplyr::group_by(x, population)
+  for (n in c(1, 3)) {
+    res <- loci_ehh_stats(xg,
+      ihs = stat_ihs(max_extend = 2e4), ihh12 = stat_ihh12(),
+      ihh12_c = stat_ihh12(cutoff = 0.1, max_extend = 2e4, trunc_ok = TRUE),
+      nsl = stat_nsl(max_extend = 10, alt = TRUE),
+      n_cores = n
+    )
+    expect_identical(res$ihs, loci_ihs(xg, max_extend = 2e4))
+    expect_identical(res$ihh12, loci_ihh12(xg))
+    expect_identical(res$ihh12_c, loci_ihh12(xg,
+      cutoff = 0.1, max_extend = 2e4, trunc_ok = TRUE
+    ))
+    expect_identical(res$nsl, loci_nsl(xg, max_extend = 10, alt = TRUE))
+    # iHH12 with the longest extension, given first
+    res <- loci_ehh_stats(xg,
+      ihh12 = stat_ihh12(max_extend = 5e5, cutoff = 0.01),
+      ihs = stat_ihs(cutoff = 0.2), nsl = stat_nsl(), n_cores = n
+    )
+    expect_identical(res$ihh12, loci_ihh12(xg, max_extend = 5e5, cutoff = 0.01))
+    expect_identical(res$ihs, loci_ihs(xg, cutoff = 0.2))
+    expect_identical(res$nsl, loci_nsl(xg))
+    # nSL (cutoff 0, so built first) reaching only 3 loci: the curves it
+    # builds end before the decay of iHS, which must then extend them
+    res <- loci_ehh_stats(xg,
+      nsl = stat_nsl(max_extend = 3), ihs = stat_ihs(),
+      ihs_c = stat_ihs(cutoff = 0.01, trunc_ok = TRUE), n_cores = n
+    )
+    expect_identical(res$nsl, loci_nsl(xg, max_extend = 3))
+    expect_identical(res$ihs, loci_ihs(xg))
+    expect_identical(res$ihs_c, loci_ihs(xg, cutoff = 0.01, trunc_ok = TRUE))
+  }
+})
+
+test_that("iHS keeps its results when nSL builds the curves first", {
+  # nSL (cutoff 0) builds the curves of a core before iHS: with long
+  # haplotypes (rare recombination and mutation), a curve built for nSL can
+  # end before the decay of iHS, and iHS must then extend it rather than
+  # take the end of the curve for the end of its extension
+  haps <- sim_haplotypes(100, 3000, switch_rate = 0.02, mut_rate = 0.002,
+    seed = 7
+  )
+  x <- sim_phased_gt(haps, sim_loci(3000, seed = 8))
+  res <- loci_ehh_stats(x, ihs = stat_ihs(), nsl = stat_nsl())
+  expect_identical(res$ihs, loci_ihs(x))
+  expect_identical(res$nsl, loci_nsl(x))
+})
+
 test_that("statistics are grouped into passes by their loci and map", {
   sets <- .sweep_sets(
     list(
@@ -161,4 +220,48 @@ test_that("loci_ehh_stats() checks its arguments", {
   expect_error(stat_nsl(maf = -1), "maf")
   expect_error(stat_xpnsl(gap_scale = 0), "gap_scale")
   expect_output(print(stat_ihs()), "maf +\\(from the call\\)")
+})
+
+test_that("the scalar, SSE2 and AVX2 paths of the kernel agree", {
+  # the kernel picks its vector paths at run time (AVX2 where the CPU has
+  # it, else SSE2 on x86-64, else portable code), and its curve builders
+  # use 16-bit indices up to 65,534 kept edges: every path must give the
+  # same results, so each is forced in turn (paths the CPU lacks fall back
+  # to the best it has) and compared with the default
+  on.exit(ehh_simd_level_cpp(-1L, FALSE), add = TRUE)
+  haps <- sim_haplotypes(120, 400, seed = 61)
+  loci <- sim_loci(400, n_chrom = 1, seed = 62, big_gaps = 2)
+  xg <- dplyr::group_by(
+    sim_phased_gt(haps, loci, pops = rep(c("a", "b"), each = 30)),
+    population
+  )
+  run_all <- function() {
+    list(
+      single = loci_ehh_stats(xg,
+        ihs = stat_ihs(), nsl = stat_nsl(alt = TRUE), ihh12 = stat_ihh12()
+      ),
+      unphased = loci_ehh_stats(xg,
+        ihs = stat_ihs(), nsl = stat_nsl(), phased = FALSE
+      ),
+      xp = loci_ehh_stats(xg,
+        xpehh = stat_xpehh(), xpnsl = stat_xpnsl(), pop_a = "a", pop_b = "b"
+      )
+    )
+  }
+  ref <- run_all()
+  for (level in 0:2) {
+    for (idx32 in c(FALSE, TRUE)) {
+      used <- ehh_simd_level_cpp(level, idx32)
+      expect_lte(used, level)
+      expect_identical(run_all(), ref, info = paste(level, idx32))
+    }
+  }
+  # the same scans on the genotypes packed two bits per individual (the
+  # kernel's packed input, which gensel uses), on every path
+  old <- options(tidygensel.packed_input = TRUE)
+  on.exit(options(old), add = TRUE)
+  for (level in 0:2) {
+    ehh_simd_level_cpp(level, FALSE)
+    expect_identical(run_all(), ref, info = paste("packed", level))
+  }
 })

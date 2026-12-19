@@ -2,6 +2,15 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-19 (laptopX1gen14 + manica01): speed work merged (#49-#56, gensel#16)
+
+- **Andrea (18 Dec):** review and merge the speed drafts (#49-#53, merged 18 Dec), then chase the curve side overnight; hand the packed-bits leads to the gensel session and bring it all together. 19 Dec: merge #54, then the others.
+- **tidygensel `dev` 0.1.2.9008:** #54 (curves and allele counts: XP-EHH + XP-nSL -13% at 1 thread, -8% at 8, 1000 Genomes chr1), #55 (packed input of the kernel), #56 (rare-allele update; its macOS arm64 build fixed in aaed225: an AVX2 function outside its guard). Each with identical outputs; suite 2369; ctest 20/20 Release/ASan/UBSan.
+- **gensel `dev`:** gensel#16 (packed genotypes, peak memory 2.2-3.6x lower; faster reader, scale_500k at 8 threads 10.2 to 6.3 s), submodule at d21bffe; 34/34 whole-run result files identical on manica01.
+- **Large samples (laptop, 100k haplotypes):** iHS + nSL + iHH12 -26% against 0.1.2.9005.
+- **Leads:** those above ~3% are done; the small ones left, and all tried and dropped, are in `speed_leads.md` on the local branch `notes/speed-leads` (Andrea: keep it local).
+- **Next (Andrea):** re-time tidygensel and gensel on a quiet manica01 (retime5; handover, task 1).
+
 ## 2026-12-18 (laptopX1gen14): release 0.1.2 of tidygensel and gensel
 
 - **Andrea:** bring in all the PRs, then release 0.1.2 from `dev` into `main`, tidygensel first, then gensel with the right pins.

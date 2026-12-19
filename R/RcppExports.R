@@ -127,6 +127,21 @@ ehh_kernel_params_cpp <- function(params) {
     .Call(`_tidygensel_ehh_kernel_params_cpp`, params)
 }
 
+#' Choose the vector paths of the kernel (internal, for tests)
+#'
+#' @param level -1 for the best the CPU supports (the default), 0 for the
+#'   portable scalar code, 1 for at most SSE2, 2 for at most AVX2
+#' @param idx32 use the 32-bit index arrays of the curve builders even for
+#'   fewer than 65,535 kept edges
+#' @returns the level now in use (the one asked for, capped by what the CPU
+#'   and the build support). Call it between scans only: see
+#'   ehh::set_simd_level() in ehh_core.h
+#' @keywords internal
+#' @noRd
+ehh_simd_level_cpp <- function(level, idx32) {
+    .Call(`_tidygensel_ehh_simd_level_cpp`, level, idx32)
+}
+
 #' Scan for EHH-based statistics (internal)
 #'
 #' @param BM the FBM.code256 (an environment)
@@ -158,6 +173,11 @@ ehh_kernel_params_cpp <- function(params) {
 #' @param external if TRUE, the outputs of each task are kept in C++
 #'   memory (an external pointer, read by ehh_results_cpp()), which R does
 #'   not count when it decides to collect garbage
+#' @param packed if TRUE, the genotypes are first packed two bits per
+#'   individual (through the same tables, with missing masks) and scanned
+#'   with the packed input of the kernel (ehh::PackedGenotypeMatrix), as
+#'   gensel does: for the tests, which compare it with the byte input (the
+#'   packed copy of the whole matrix takes a quarter of its size)
 #' @returns a list (one element per task) of lists with elements values
 #'   (matrix) and status (matrix, downstream and upstream), or, with
 #'   external = TRUE, of external pointers to the same (EhhTaskOutput).
@@ -167,8 +187,8 @@ ehh_kernel_params_cpp <- function(params) {
 #'   list per statistic
 #' @keywords internal
 #' @noRd
-ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci = NULL, external = FALSE) {
-    .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores, loci, external)
+ehh_scan_cpp <- function(BM, tasks, lut_phased, lut_unphased, params, n_cores, loci = NULL, external = FALSE, packed = FALSE) {
+    .Call(`_tidygensel_ehh_scan_cpp`, BM, tasks, lut_phased, lut_unphased, params, n_cores, loci, external, packed)
 }
 
 #' Find contiguous chromosomes whose genetic_dist is constant (internal)

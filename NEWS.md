@@ -1,3 +1,50 @@
+# tidygensel 0.1.3
+
+* the haplotypes of a locus whose rarer allele is carried by at most a
+  quarter of them are reordered with AVX2 instructions, moving blocks of
+  haplotypes that do not carry it whole: iHS, nSL and XP-EHH run 3-13%
+  faster on one thread (gensel on 1000 Genomes chromosomes 1 and 19 and
+  simulated panels of 100,000-500,000 haplotypes), with identical results
+
+* the C++ kernel, shared with the command line program gensel, also reads
+  genotypes packed two bits per individual (`ehh::PackedGenotypeMatrix`,
+  with masks for missing genotypes), which gensel stores in a quarter of
+  the memory of one byte per genotype; the results are identical to those
+  from bytes, and tidygensel's own scans, which read the bytes of the
+  `gen_tibble`, are unchanged
+
+* faster EHH curves and allele counts, with identical results: the decay
+  of EHH is found without a division per change point, the integrals and
+  the merges of the haplotype blocks avoid hard-to-predict branches, and
+  the allele counts keep their counters in registers. On 1000 Genomes data
+  (chromosomes 1 and 19), XP-EHH with XP-nSL runs about 13% faster on one
+  thread (8% on eight), unphased iHS 5-8% faster, and iHS with nSL and
+  iHH12 about 4% faster
+
+* a locus that splits the haplotypes exactly as the previous segregating
+  locus (perfect LD, or complementary alleles) no longer reorders them,
+  and as a core it reuses the EHH curves of the previous core, shifted:
+  calls run 2-4% faster on 1000 Genomes chromosomes 1 and 19 (where 5-6%
+  of the loci are such), and up to 13% on small groups, with identical
+  results
+
+* iHS and nSL guess where EHH decays at each core from the recent cores
+  with a similar allele frequency, so that fewer EHH curves are built
+  twice: iHS alone runs about 7% faster (1000 Genomes chromosome 19), with
+  identical results
+
+* `loci_ehh_stats()` with iHH12 and iHS or nSL builds the EHH curves of
+  the alleles and the EHH12 step function in one pass: such calls run
+  about 6-9% faster on one thread (1000 Genomes chromosomes 1 and 19),
+  with identical results
+
+* the scans build their EHH curves with AVX2 instructions where the CPU has
+  them (chosen at run time, with SSE2 or portable code otherwise), and
+  with 16-bit indices for panels of up to 65,534 haplotypes: iHS and nSL,
+  XP-EHH and XP-nSL, and iHH12 run about 15% faster on one thread, and
+  8-14% faster on several (1000 Genomes chromosomes 1 and 19), with
+  identical results
+
 # tidygensel 0.1.2
 
 * new `loci_ehh_stats()` computes several statistics (or one statistic

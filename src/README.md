@@ -29,7 +29,8 @@ or the intrinsics of MSVC, with a portable fallback):
   standard exception (never from inside an OpenMP region: exceptions are
   caught there and rethrown afterwards);
 - no R constants (`NA_REAL`, `NA_INTEGER`, ...): missing genotypes are
-  bytes whose entry in `ehh::ByteCode` is `-1`; missing outputs of the
+  bytes whose entry in `ehh::ByteCode` is `-1` (or, in the packed input,
+  the bits of a column's missing mask); missing outputs of the
   kernel are whatever the caller put in the output arrays before the call
   (the R wrapper fills them with `NA_REAL`, gensel with `NaN`), and the
   functions of `ehh_results` that write doubles take the missing value as
@@ -51,7 +52,8 @@ so that both reach gensel without any porting (see
 `dev_notes/implementation.md`, section 3).
 
 The public interfaces of the kernel (`ehh::ScanParams`, `ehh::ScanTask`,
-`ehh::GenotypeMatrix`, `ehh::ByteCode`, `ehh::values_per_direction()`,
+`ehh::GenotypeMatrix`, `ehh::ByteCode`, `ehh::PackedGenotypeMatrix`,
+`ehh::values_per_direction()`,
 `ehh::validate_tasks()`, `ehh::run_scan()`) and of the results
 (`ehh::Statistic`, `ehh::scan_params()`, `ehh::locus_role()`,
 `ehh::LocusStatus`, `ehh::locus_result()`, `ehh::standardise_by_freq()`,

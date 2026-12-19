@@ -531,18 +531,22 @@ test_that("a missing genotype is reported for the right task", {
   )
   tasks <- list(task_of(1:2), task_of(3:4))
   lut <- .lut_phased()
-  for (n_cores in c(1L, 4L)) {
-    expect_type(
-      ehh_scan_cpp(fbm, tasks, lut, .lut_unphased(fbm), params, n_cores),
-      "list"
-    )
-    # byte 2 (1|1) now decodes to a missing genotype: only task 2 reads it
-    bad_lut <- lut
-    bad_lut[3, ] <- NA_integer_
-    expect_error(
-      ehh_scan_cpp(fbm, tasks, bad_lut, .lut_unphased(fbm), params, n_cores),
-      "missing genotypes found in task 2"
-    )
+  # (also with the packed input, where the missing genotypes are a mask of
+  # the columns that have any: task 1 alone reads none of them)
+  for (packed in c(FALSE, TRUE)) {
+    for (n_cores in c(1L, 4L)) {
+      run <- function(tasks, lut) {
+        ehh_scan_cpp(fbm, tasks, lut, .lut_unphased(fbm), params, n_cores,
+          packed = packed
+        )
+      }
+      expect_type(run(tasks, lut), "list")
+      # byte 2 (1|1) now decodes to a missing genotype: only task 2 reads it
+      bad_lut <- lut
+      bad_lut[3, ] <- NA_integer_
+      expect_error(run(tasks, bad_lut), "missing genotypes found in task 2")
+      expect_identical(run(tasks[1], bad_lut), run(tasks[1], lut))
+    }
   }
 })
 
@@ -582,7 +586,7 @@ test_that("a missing genotype is reported by every kind of sweep", {
       trunc_ok = TRUE, alt = FALSE, maf = 0.05, min_chunk = 3L
     ))
     ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm), params,
-      n_cores = n_cores
+      n_cores = n_cores, packed = packed
     )
   }
   x <- edge_gt(H, loci)
@@ -591,14 +595,17 @@ test_that("a missing genotype is reported by every kind of sweep", {
     H[5, locus] <- NA
     edge_gt(H, loci)
   })
-  for (config in configs) {
-    for (n_cores in c(1L, 4L)) {
-      expect_type(run(x, config, n_cores), "list")
-      for (xi in x_na) {
-        expect_error(run(xi, config, n_cores),
-          "missing genotypes found in task 2; EHH-based statistics require",
-          fixed = TRUE
-        )
+  # (with the bytes, and with the packed input)
+  for (packed in c(FALSE, TRUE)) {
+    for (config in configs) {
+      for (n_cores in c(1L, 4L)) {
+        expect_type(run(x, config, n_cores), "list")
+        for (xi in x_na) {
+          expect_error(run(xi, config, n_cores),
+            "missing genotypes found in task 2; EHH-based statistics require",
+            fixed = TRUE
+          )
+        }
       }
     }
   }
@@ -638,6 +645,129 @@ test_that("the PBWT update gives the same results from packed alleles", {
         )
       }
       expect_identical(run(0L), run(1000L))
+    }
+  }
+})
+
+test_that("the packed input gives the results of the bytes, on every path", {
+  # The genotypes packed two bits per individual (ehh::PackedGenotypeMatrix,
+  # the input of gensel; ehh_scan_cpp(packed = TRUE) packs the FBM) must
+  # give exactly the values and statuses of the bytes: for every kind of
+  # sweep, phased and unphased; for tasks whose rows are one run starting at
+  # a word (rows 1-75: bits 0-149), one run starting inside a word (rows
+  # 6-70), and scattered rows in any order (copied run by run); with the
+  # PBWT update reading the bits (pack_min = 0) or bytes expanded from them
+  # (pack_min above the number of haplotypes); on one thread and in chunks;
+  # and on every vector path of the expansion (scalar, SSE2, AVX2). Some
+  # neighbouring loci are identical, or complementary, so that the reuse of
+  # neighbouring cores compares the packed alleles; the XP populations
+  # alternate with period 3, so that a wrong order of the haplotypes within
+  # a word of bits is not the same relabelling in every population
+  on.exit(ehh_simd_level_cpp(-1L, FALSE), add = TRUE)
+  n_loci <- 120
+  H <- sim_haplotypes(150, n_loci, seed = 211)
+  for (j in c(20, 50, 90)) {
+    H[, j + 1] <- H[, j]
+    H[, j + 2] <- 1L - H[, j]
+    H[, j + 3] <- H[, j]
+    H[, j + 4] <- 1L - H[, j]
+  }
+  # and near-repeats: the complement of a locus j0, then a copy of that,
+  # except for two haplotypes of the last word of bits of the first task
+  # (haplotypes 129-150), swapped so that the allele counts still match
+  # (the comparison must read that word too); j0 is the first locus from
+  # 95 on with both alleles among those haplotypes
+  near <- function(v) {
+    i <- 128 + which(v[129:150] == 1L)[1]
+    k <- 128 + which(v[129:150] == 0L)[1]
+    v[c(i, k)] <- v[c(k, i)]
+    v
+  }
+  j0 <- 94 + which(apply(H[129:150, 95:115], 2, function(v) {
+    length(unique(v)) == 2
+  }))[1]
+  H[, j0 + 1] <- near(1L - H[, j0])
+  H[, j0 + 2] <- near(H[, j0 + 1])
+  # loci where most individuals are homozygous for the reference allele,
+  # eight (spread out) for the alternative and two heterozygous: the update
+  # of unphased genotypes moves the blocks of individuals of the common
+  # genotype whole, and must carry the divergences across them to the next
+  # individual of each other genotype
+  for (j in seq(60, 84, by = 4)) {
+    hom <- (j + 9 * seq_len(8)) %% 75 + 1
+    het <- setdiff(seq_len(75), hom)[c(3, 40)]
+    H[, j] <- 0L
+    H[c(2 * hom - 1, 2 * hom), j] <- 1L
+    H[2 * het, j] <- 1L
+  }
+  loci <- sim_loci(n_loci, seed = 212)
+  x <- edge_gt(H, loci)
+  fbm <- .get_fbm(x)
+  task_of <- function(rows) {
+    list(
+      rows = rows, pop = as.integer(seq_along(rows) %% 3 == 0),
+      cols = seq_len(n_loci), pos = as.numeric(loci$position),
+      gpos = loci$genetic_dist, is_core = rep(TRUE, n_loci)
+    )
+  }
+  scattered <- c(40:75, 1:20, seq(21, 39, by = 2), c(38, 36, 34))
+  tasks <- list(task_of(1:75), task_of(6:70), task_of(scattered))
+  configs <- list(
+    list(stat = 0L, phased = TRUE, xp = FALSE),
+    list(stat = 1L, phased = TRUE, xp = FALSE),
+    list(stat = 2L, phased = TRUE, xp = FALSE),
+    list(stat = 0L, phased = TRUE, xp = TRUE),
+    list(stat = 0L, phased = FALSE, xp = FALSE),
+    list(stat = 1L, phased = FALSE, xp = TRUE)
+  )
+  run <- function(config, pack_min, n_cores, packed) {
+    params <- c(config, list(
+      cutoff = 0.05, max_extend = 1e6, gap_scale = 20000, max_gap = 2e5,
+      trunc_ok = TRUE, alt = FALSE, maf = 0.05, min_chunk = 10L,
+      pack_min = pack_min
+    ))
+    ehh_scan_cpp(fbm, tasks, .lut_phased(), .lut_unphased(fbm), params,
+      n_cores = n_cores, packed = packed
+    )
+  }
+  for (config in configs) {
+    for (n_cores in c(1L, 4L)) {
+      ehh_simd_level_cpp(-1L, FALSE)
+      ref <- run(config, 1000L, n_cores, FALSE)
+      for (level in 0:2) {
+        ehh_simd_level_cpp(level, FALSE)
+        for (pack_min in c(0L, 1000L)) {
+          expect_identical(run(config, pack_min, n_cores, TRUE), ref,
+            info = paste(config$stat, config$phased, config$xp, n_cores,
+              level, pack_min)
+          )
+        }
+      }
+    }
+  }
+  # Missing genotypes whose bits of the missing mask (one per row) are
+  # copied across a word: individual 66 (row 65) in tasks whose runs cross
+  # bit 64 from bits 5 and 39, and individual 65 (row 64) in a task of rows
+  # 60-64, whose 5 bits end exactly one bit into the next word. Each task
+  # alone must stop with the error, with both inputs
+  H_na <- H
+  H_na[2 * 65 - 1, 50] <- NA
+  H_na[2 * 66, 51] <- NA
+  fbm_na <- .get_fbm(edge_gt(H_na, loci))
+  params <- list(
+    stat = 0L, phased = TRUE, xp = FALSE, cutoff = 0.05, max_extend = 1e6,
+    gap_scale = 20000, max_gap = 2e5, trunc_ok = TRUE, alt = FALSE,
+    maf = 0.05, min_chunk = 10L
+  )
+  for (rows in list(6:70, scattered, 61:65)) {
+    for (packed in c(FALSE, TRUE)) {
+      expect_error(
+        ehh_scan_cpp(fbm_na, list(task_of(rows)), .lut_phased(),
+          .lut_unphased(fbm_na), params,
+          n_cores = 1L, packed = packed
+        ),
+        "missing genotypes found in task 1"
+      )
     }
   }
 })
