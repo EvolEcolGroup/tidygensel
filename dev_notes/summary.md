@@ -23,25 +23,6 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 **Done**
 - retime5 on manica01 (tidygensel 0.1.4 and gensel 0.1.4, 155/155 and 62/62 outputs identical), results on `bench/retime5`, #62 opened; selscan 3.2 timed (local branch `bench/selscan32`): 2026-12-19.
 - Released tidygensel and gensel 0.1.3 (#58, #59; gensel#17, #18) and 0.1.4 (#60, #61; gensel#20, #21; gensel's Windows fix and `NEWS.md`); gensel CI and release binaries (gensel#19), README links to them (gensel#22, #23): 2026-12-19.
-- Clean-up of the packed and speed work: the worktrees, merged local branches and scratch of both sessions removed (including `~/project_temp/claude/gensel` on both machines); left: `~/project_temp/claude/tidygensel/speed_review` on manica01 (~2 GB, deletion awaits Andrea) and real-data copies on the laptop (~3 GB): 2026-12-19.
-- Merged #54 (curves and allele counts), #55 (packed input, after dev), #56 (rare-allele update; macOS arm64 build fixed in aaed225) into tidygensel `dev` (0.1.2.9008), and gensel#16 (packed genotypes, submodule on d21bffe) into gensel `dev`; whole-run outputs identical (34/34 files): 2026-12-19.
-- Merged the speed stack (#49 tests, #50 SIMD curves, #51 shared iHH12 curves, #52 capped guesses, #53 neighbouring cores) into `dev`, now 0.1.2.9005: 2026-12-18.
-- Merged gensel#9 (the reader's serial steps) and gensel#8 (outputs of the populations in parallel) into gensel's `dev`, now 0.1.0.9002; README: the section Speed leads with total times: 2026-12-16.
-- Merged #33 into `main`, and `main` into `dev`: the benchmark article compares total times, as the paper, with figures first and the tables and scan times further down: 2026-12-16.
-- Merged #30 (`main` into `dev`), #31 (notes) and #21 (grouped results in C++; 0.1.1.9004) into `dev`; the notes copied to `main`; merged branches deleted; GitHub Pages on, from `pkgdown-site`: 2026-12-16.
-- The overlapping reader: prototyped (~6% at 8 threads) and left as a recorded experiment (Andrea, 2026-12-11; `speed_2026-12.md`).
-- Merged #29 (README: the phased encoding as a table) into `main`, and #26 (new example data with a sweep; `ehh_decay()` returns `chromosome`; 0.1.1.9002) into `dev`: 2026-12-10.
-- Benchmark article: one set of results (`collect_article_results.R`), the versions named, no run history; Andrea's paper and README edits: #28 merged (`4a7d18e`), 2026-12-10.
-- Merged #27 (retime4's numbers) into `main` (`57baffb`): 2026-12-10.
-- retime4: tidygensel 0.1.1 re-timed with integer locus names (51/51 outputs identical); README, article and paper updated on `bench/retime4`: 2026-12-10.
-- Released 0.1.1 on `main` (#25, `af15dc2`); `dev` at 0.1.1.9000: 2026-12-10.
-- Merged #20 (`ehh_decay()` with integer names) and #23 into `dev`: 2026-12-10.
-- Branches: `dev` created at 0.1.0.9000 in tidygensel and gensel (gensel's `main` was already 0.1.0); #20, #21, #23 and gensel#8 target `dev`: 2026-12-10.
-- Merged the benchmark PRs #13, #15, #14, #9 and #22; the paper's authors are Jiaxu Han (first) and Andrea Manica (last, corresponding): 2026-12-10.
-- retime3 (all pinned, one series): imports at 1 and 8 threads, selscan/rehh/hapbin at 1 thread, selscan's extension runs, workflows; carried into #22, #9 and #14: 2026-12-10.
-- Paper: the implementation as benchmarked (75184b5), the mean extensions, the development timings as a short history, the XP check; `main` merged in (Jiaxu's section 2): #22, 2026-12-10.
-- retime2 and retime2s (1 and 8 threads, pinned; 155/155 outputs identical): `bench-workflows`, 2026-12-09.
-- Merge #19 (tests of scans on VCFs read by tidypopgen, version 0.0.0.9007): 2026-12-09.
 
 
 
