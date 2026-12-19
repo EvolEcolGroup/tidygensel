@@ -1,6 +1,6 @@
 # tidygensel: handover
 
-Updated 2026-12-19, afternoon (laptopX1gen14 + manica01: releases 0.1.3 and 0.1.4 of tidygensel and gensel, gensel's CI and release binaries, retime5 and selscan 3.2 in the README and the article (#62)).
+Updated 2026-12-19, afternoon (laptopX1gen14 + manica01: releases 0.1.3 and 0.1.4 of tidygensel and gensel, gensel's CI and release binaries, retime5 and selscan 3.2 in the README and the article (#62 into `dev`, #63 into `main`)).
 For the next session: read this and `summary.md` first. History is in
 `progress.md`; the project, its parts and its conventions are in
 `project.md`, and the designs in the topic documents listed in `README.md`.
@@ -11,9 +11,8 @@ headline numbers, how to reproduce) is in `benchmark_2026-12.md`.
 
 | branch | purpose | base | pushed | merged |
 |---|---|---|---|---|
-| `main` | releases: 0.1.4 (`d0119f4`, #60; no code change from 0.1.3, #58); its website is at the root | none | yes | n/a |
-| `dev` | development: every PR targets `dev`, with one version bump each; 0.1.4.9000 (#61); its website is in `dev/` | `main` | yes | n/a |
-| `bench/retime5` | retime5's results and selscan 3.2's run (`bench/selscan32` merged in), the article's data and text and the README's Speed section for tidygensel 0.1.4, gensel 0.1.4 and selscan v3.2.0; version 0.1.4.9001: **#62**, for Andrea's review | `dev` | yes | no |
+| `main` | releases: 0.1.4 (`d0119f4`, #60; no code change from 0.1.3, #58), with the README and the benchmark article of `dev` (#63); its website is at the root | none | yes | n/a |
+| `dev` | development: every PR targets `dev`, with one version bump each; 0.1.4.9001 (#62); its website is in `dev/` | `main` | yes | n/a |
 | `pkgdown-site` | the website, deployed by CI (never edit or push by hand) and published by GitHub Pages at https://evolecolgroup.github.io/tidygensel/ (`main` at the root, `dev` in `dev/`) | none | yes (CI) | n/a |
 | gensel `main` / `dev` | gensel 0.1.4 on `main` (`5dea8ba`, submodule at tidygensel 0.1.4; release v0.1.4 has binaries for Linux x86-64/arm64, macOS arm64/Intel 13.3+, Windows), `dev` 0.1.4.9000 (submodule at tidygensel `dev` b55ab64). CI on Linux, macOS and Windows for every PR and push (gensel#19); `release.yml` builds the binaries on each push to `main` with a new x.y.z | n/a | yes | n/a |
 
@@ -39,45 +38,24 @@ its README's binaries table (Installation).
 
 The next steps of `summary.md`, in the same order and with the same labels.
 
-### 1. **P1** [review] #62: the article and the README with tidygensel 0.1.4, gensel 0.1.4 and selscan 3.2
-
-- **What:** retime5's results (`dev_notes/benchmark/desktop_2026-12_retime5/`)
-  and selscan 3.2's (`desktop_2026-12_selscan32/`), the article's data
-  rebuilt (`collect_article_results.R`), the article's text (selscan 3.1
-  and 3.2 as two tools; a section "What does selscan 3.2 change?", with
-  the note that it adopts our algorithm), every number of the README's
-  Speed section and a selscan v3.2.0 column (from the article's own code),
-  version 0.1.4.9001. Nothing in the paper's text: the paper is submitted
-  (Andrea, 2026-12-19); `paper/benchmark/` (the runners) learns the tool
-  `selscan32`.
-- **Checks done:** 155/155 headline and 62/62 workflow outputs of
-  tidygensel and gensel identical; selscan 3.2's identical to 3.1's or in
-  the last digit; the article renders, its figures checked; the README's
-  numbers reproduce the old README from the old data. CI of #62 to check
-  before merging.
-- **Then [decide]:** bring the README and article to `main` too (the
-  GitHub page and the website's root show `main`), as #27 and #33 did, or
-  wait for the next release?
-
-### 2. **P2** [decide] Paper TODOs and open decisions
+### 1. **P2** [decide] Paper TODOs and open decisions
 
 - The paper is submitted (Andrea, 2026-12-19). Still open: the Zenodo DOIs
   of the archived versions, and gensel's submodule pinned to the archived
   tidygensel release (Data availability).
 - `dev_notes/decisions.md`: the items marked **[needs you]**.
 
-### 3. **P3** [claude] Optional, lead 10
+### 2. **P3** [claude] Optional, lead 10
 
 - Shorter or shared warm-ups of the chunks of a sweep in `run_tasks()`
   (`speed_leads.md` on `notes/speed-leads`): small regions at many threads
   only; done when timed on manica01 at 8 threads, kept only if faster.
 
-### 4. **P3** [cleanup] Branches, worktrees, scratch
+### 3. **P3** [cleanup] Branches, worktrees, scratch
 
-- After #62 merges: delete `bench/retime5` (GitHub, laptopX1gen14 and
-  the manica01 checkout `~/git/tidygensel_retime`, which stays as a
-  checkout) and the worktree `~/git/tidygensel_bench5`
-  (`bench/retime5-collect`).
+- Done 2026-12-19: every merged branch and worktree. The laptop's main
+  checkout is on `dev`; manica01's `~/git/tidygensel_retime` is detached
+  at retime5's last commit (kept as a checkout).
 - laptopX1gen14, `~/project_temp/claude/`: `tidygensel/bench_smoke32`
   (1.3 GB, the selscan 3.2 smoke test), `tidygensel/gensel_build013`
   (23 MB), `tidygensel/article_render`, `tools/` (111 MB: bcftools 1.25,
