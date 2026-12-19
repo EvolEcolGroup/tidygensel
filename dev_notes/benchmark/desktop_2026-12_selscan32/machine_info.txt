@@ -1,0 +1,15 @@
+date: 2026-12-19T09:35:15+00:00
+host: manica01
+benchmark scripts: e7a1a72d2618e14961ea2874fd6428f82039978c
+tidygensel: d0119f4512a6c2955274317e08521b2b88b86862 (0.1.4)
+tidypopgen: cc7285539b04ec1635b808beaf750b19516c5c7e (1.1.0.9027)
+gensel: not run
+tidygensel locus names: integer (names_as_int = TRUE)
+cpu: Model name:                              13th Gen Intel(R) Core(TM) i9-13900
+gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+R: Rscript (R) version 4.5.2 (2025-10-31)
+threads: 1 8 (1: core 2; 8: cores 0-7)
+datasets: chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral chr19_small xp_chr1_small scale_10k scale_50k
+extension experiment: selscan32 at 1 thread (selscan: a separate run with RUN_EXT_SELSCAN=1)
+workflows: selscan32 rerun (tidygensel's import pinned), the other steps from /home/andrea/project_temp/claude/tidygensel/bench/results_retime5/workflows/timings_merged.tsv
+selscan32: selscan v3.2.0 (--algorithm pbwt, its default), the cells of selscan v3.1.0 (GRID_selscan32=paper+max+small, threads 1 8)
