@@ -13,6 +13,14 @@
   from bytes, and tidygensel's own scans, which read the bytes of the
   `gen_tibble`, are unchanged
 
+* faster EHH curves and allele counts, with identical results: the decay
+  of EHH is found without a division per change point, the integrals and
+  the merges of the haplotype blocks avoid hard-to-predict branches, and
+  the allele counts keep their counters in registers. On 1000 Genomes data
+  (chromosomes 1 and 19), XP-EHH with XP-nSL runs about 13% faster on one
+  thread (8% on eight), unphased iHS 5-8% faster, and iHS with nSL and
+  iHH12 about 4% faster
+
 * a locus that splits the haplotypes exactly as the previous segregating
   locus (perfect LD, or complementary alleles) no longer reorders them,
   and as a core it reuses the EHH curves of the previous core, shifted:
