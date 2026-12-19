@@ -55,24 +55,29 @@ void count_values(const unsigned char* c, size_t n, const ValueSet& vs,
                   uint64_t cnt[4]) {
   size_t i = 0;
 #if defined(__SSE2__)
-  __m128i val[N];
-  for (int k = 0; k < N; k++) {
-    val[k] = _mm_set1_epi8(static_cast<char>(vs.value[k]));
-  }
+  // one named accumulator per value, kept in registers (with arrays
+  // indexed by k, GCC does not unroll the loop over the values for N >= 3,
+  // and keeps the accumulators on the stack: a store and a load per value
+  // and block); the values beyond N are not used (N is a constant)
+  const __m128i val0 = _mm_set1_epi8(static_cast<char>(vs.value[0]));
+  const __m128i val1 = _mm_set1_epi8(static_cast<char>(vs.value[1]));
+  const __m128i val2 = _mm_set1_epi8(static_cast<char>(vs.value[2]));
+  const __m128i val3 = _mm_set1_epi8(static_cast<char>(vs.value[3]));
   const __m128i zero = _mm_setzero_si128();
   while (i + 16 <= n) {
     // at most 255 blocks of 16 bytes before the 8-bit counters (one per
     // byte lane, decremented by the -1 of each match) overflow
     size_t n_blk = std::min((n - i) / 16, static_cast<size_t>(255));
-    __m128i acc[N];
-    for (int k = 0; k < N; k++) acc[k] = zero;
+    __m128i acc0 = zero, acc1 = zero, acc2 = zero, acc3 = zero;
     for (size_t b = 0; b < n_blk; b++, i += 16) {
       __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(c + i));
-      for (int k = 0; k < N; k++) {
-        acc[k] = _mm_sub_epi8(acc[k], _mm_cmpeq_epi8(v, val[k]));
-      }
+      acc0 = _mm_sub_epi8(acc0, _mm_cmpeq_epi8(v, val0));
+      if (N > 1) acc1 = _mm_sub_epi8(acc1, _mm_cmpeq_epi8(v, val1));
+      if (N > 2) acc2 = _mm_sub_epi8(acc2, _mm_cmpeq_epi8(v, val2));
+      if (N > 3) acc3 = _mm_sub_epi8(acc3, _mm_cmpeq_epi8(v, val3));
     }
     // horizontal sums of the 16 lanes (two 64-bit halves)
+    const __m128i acc[4] = {acc0, acc1, acc2, acc3};
     for (int k = 0; k < N; k++) {
       __m128i s = _mm_sad_epu8(acc[k], zero);
       cnt[k] += static_cast<uint64_t>(_mm_cvtsi128_si32(s)) +
