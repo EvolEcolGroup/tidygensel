@@ -1,3 +1,9 @@
+# tidygensel (development version)
+
+* the README's speed section and the benchmark article give the times of
+  tidygensel 0.1.4 and gensel 0.1.4, re-timed on 19 December 2026 (every
+  output identical to the earlier runs); selscan's times are unchanged
+
 # tidygensel 0.1.4
 
 * no changes to the package: released in step with gensel 0.1.4, which
