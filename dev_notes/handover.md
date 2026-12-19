@@ -51,31 +51,13 @@ The next steps of `summary.md`, in the same order and with the same labels.
   (`speed_leads.md` on `notes/speed-leads`): small regions at many threads
   only; done when timed on manica01 at 8 threads, kept only if faster.
 
-### 3. **P3** [cleanup] Branches, worktrees, scratch
-
-- Done 2026-12-19: every merged branch and worktree. The laptop's main
-  checkout is on `dev`; manica01's `~/git/tidygensel_retime` is detached
-  at retime5's last commit (kept as a checkout).
-- laptopX1gen14, `~/project_temp/claude/`: `tidygensel/bench_smoke32`
-  (1.3 GB, the selscan 3.2 smoke test), `tidygensel/gensel_build013`
-  (23 MB), `tidygensel/article_render`, `tools/` (111 MB: bcftools 1.25,
-  built for the workflow smoke test).
-- manica01, `~/project_temp/claude/tidygensel/bench/`: `smoke5/`,
-  `../rlib_retime5smoke`, `bin/gensel-44b184d*` (the dev smoke test),
-  `compare_selscan_v2.R`, `compare_selscan_v3.R`, the launch and intruder
-  scripts and logs (`*retime5*`, `*selscan32*`). Keep the rest
-  (`bench`, 236 GB, and the checkout `~/git/tidygensel_retime`): the
-  benchmark will be updated again (Andrea, 2026-12-10).
-- The six outdated R packages were updated into the user library on
-  manica01 (optparse 1.9.1, class 7.3-24, KernSmooth 2.23-27, lattice
-  0.23-1, MASS 7.3-66, Matrix 1.7-8); the system copies are older.
-
 ## Desktop queue
 
 - None. manica01 is free (autogeoref runs there again from 12:01).
 
 ## Backlog
 
+- Kept on purpose: on manica01 the benchmark files (`~/project_temp/claude/tidygensel/bench`, ~300 GB, its R libraries and the checkout `~/git/tidygensel_retime`): the benchmark will be updated again (Andrea, 2026-12-10); on the laptop the local branch `notes/speed-leads` (`dev_notes/speed_leads.md`), until Andrea says to delete it (Andrea, 2026-12-19). The six outdated R packages were updated into the user library on manica01 (optparse 1.9.1, class 7.3-24, KernSmooth 2.23-27, lattice 0.23-1, MASS 7.3-66, Matrix 1.7-8). Scratch of the releases, retime5 and selscan 3.2 deleted on 2026-12-19.
 - Small speed leads (each 1-5%, in `speed_leads.md` on the local branch `notes/speed-leads`): serial result assembly (`ehh_results_cpp`, ~3% at 8 threads), allele counts of interleaved groups (gather path), a moving pointer in `first_max_extend`, shorter chunk warm-ups (small regions at many threads only).
 - Kernel: parallelism within a locus for very many haplotypes (with 500,000 haplotypes the PBWTs of 8 chunks outgrow the L3 cache; 4 threads are faster). See `speed_2026-12.md`.
 - tidypopgen `gt_load()`: mostly `readRDS()` of the loci table; factors for the alleles and integer names would halve it (integer names: #20).
