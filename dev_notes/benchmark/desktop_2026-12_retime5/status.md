@@ -61,3 +61,8 @@
 - Sat 19 Dec 09:20: done gs_scale_50k (0 min, free 228G)
 - Sat 19 Dec 09:21: start identical (load 0.79 1.08 1.56, free 229G)
 - Sat 19 Dec 09:22: done identical (1 min, free 229G)
+- Sat 19 Dec 09:22: pushed the headline re-timing: bench/retime5@d737a02
+- Sat 19 Dec 09:22: start ext_build (load 0.86 1.05 1.51, free 229G)
+- Sat 19 Dec 09:23: done ext_build (0 min, free 221G)
+- Sat 19 Dec 09:23: start extension (load 0.95 1.06 1.51, free 221G)
+- Sat 19 Dec 09:28: done extension (5 min, free 221G)
