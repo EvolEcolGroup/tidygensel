@@ -5,7 +5,8 @@
 # Usage: bash 05_run_selscan.sh [--accuracy] [dataset ...]
 #
 # Timing (default): every selscan of TOOLS (selscan3 = v3.1.0, the latest
-#   release, the only one in the default TOOLS; selscan21 = v2.1, the paper's
+#   release, the only one in the default TOOLS; selscan32 = v3.2.0, whose
+#   default algorithm is tidygensel's PBWT, if added to TOOLS; selscan21 = v2.1, the paper's
 #   version, built by 01b_build_tools.sh, if added to TOOLS), over the cells of its grid (lib/common.sh grid_cells), with
 #   REPS_<tool> repeats, VCF input (as in the paper), --trunc-ok (P_TRUNC_OK=1,
 #   as the paper's command lines), each run capped at TIME_LIMIT_S.
@@ -50,6 +51,7 @@ binary_of() {
   case $1 in
     selscan21) printf '%s' "$SELSCAN21" ;;
     selscan3 | selscan3_thap) printf '%s' "$SELSCAN3" ;;
+    selscan32) printf '%s' "$SELSCAN32" ;;
     selscan203) printf '%s' "$SELSCAN203" ;;
     *) die "not a selscan: $1" ;;
   esac
@@ -158,7 +160,7 @@ have_output() { # have_output <tool> <dataset> <stat> <phasing> <trunc>
 
 if [ "$mode" = timing ]; then
   for tool in $TOOLS; do
-    case $tool in selscan21 | selscan3) ;; *) continue ;; esac
+    case $tool in selscan21 | selscan3 | selscan32) ;; *) continue ;; esac
     reps=$(reps_of "$tool")
     while IFS=$'\t' read -r name stat phasing th; do
       cell_reps=$reps

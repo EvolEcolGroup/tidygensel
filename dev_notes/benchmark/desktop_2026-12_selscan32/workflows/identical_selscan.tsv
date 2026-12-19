@@ -1,0 +1,63 @@
+output	old	verdict	lines	only_one	differing	max_abs_diff	max_rel_diff
+pop_chr19.ACB.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.ACB.ihs.phased.tr1.t8.ihs.out	identical	200336	0	0	0	0
+pop_chr19.ACB.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.ACB.nsl.phased.tr1.t8.nsl.out	last digit	200673	0	291	0.00100000000000477	9.99370396654882e-06
+pop_chr19.ASW.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.ASW.ihs.phased.tr1.t8.ihs.out	identical	195593	0	0	0	0
+pop_chr19.ASW.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.ASW.nsl.phased.tr1.t8.nsl.out	last digit	195882	0	253	0.00100000000000477	9.97874527247527e-06
+pop_chr19.BEB.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.BEB.ihs.phased.tr1.t8.ihs.out	identical	143744	0	0	0	0
+pop_chr19.BEB.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.BEB.nsl.phased.tr1.t8.nsl.out	last digit	144461	0	216	0.00100000000000477	9.97376898761033e-06
+pop_chr19.CDX.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CDX.ihs.phased.tr1.t8.ihs.out	identical	128339	0	0	0	0
+pop_chr19.CDX.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CDX.nsl.phased.tr1.t8.nsl.out	last digit	128682	0	177	0.00100000000000477	9.91935563870508e-06
+pop_chr19.CEU.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CEU.ihs.phased.tr1.t8.ihs.out	identical	140486	0	0	0	0
+pop_chr19.CEU.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CEU.nsl.phased.tr1.t8.nsl.out	last digit	140833	0	31	0.00100000000000477	9.83400204551938e-06
+pop_chr19.CHB.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CHB.ihs.phased.tr1.t8.ihs.out	identical	128615	0	0	0	0
+pop_chr19.CHB.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CHB.nsl.phased.tr1.t8.nsl.out	last digit	128662	0	170	0.00100000000000477	9.98621901780318e-06
+pop_chr19.CHS.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CHS.ihs.phased.tr1.t8.ihs.out	identical	128659	0	0	0	0
+pop_chr19.CHS.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CHS.nsl.phased.tr1.t8.nsl.out	last digit	129412	0	37	0.00100000000000477	9.73823621070402e-06
+pop_chr19.CLM.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CLM.ihs.phased.tr1.t8.ihs.out	identical	146586	0	0	0	0
+pop_chr19.CLM.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.CLM.nsl.phased.tr1.t8.nsl.out	last digit	147090	0	175	0.00100000000000477	9.99370396654882e-06
+pop_chr19.ESN.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.ESN.ihs.phased.tr1.t8.ihs.out	identical	202985	0	0	0	0
+pop_chr19.ESN.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.ESN.nsl.phased.tr1.t8.nsl.out	last digit	203176	0	380	0.00100000000000477	9.95886986735347e-06
+pop_chr19.FIN.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.FIN.ihs.phased.tr1.t8.ihs.out	identical	142824	0	0	0	0
+pop_chr19.FIN.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.FIN.nsl.phased.tr1.t8.nsl.out	last digit	142994	0	252	0.00100000000000477	9.90707166780375e-06
+pop_chr19.GBR.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.GBR.ihs.phased.tr1.t8.ihs.out	identical	139110	0	0	0	0
+pop_chr19.GBR.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.GBR.nsl.phased.tr1.t8.nsl.out	last digit	139628	0	201	0.00100000000000477	9.98123527772562e-06
+pop_chr19.GIH.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.GIH.ihs.phased.tr1.t8.ihs.out	identical	144889	0	0	0	0
+pop_chr19.GIH.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.GIH.nsl.phased.tr1.t8.nsl.out	last digit	145126	0	153	0.00100000000000477	9.95143698754851e-06
+pop_chr19.GWD.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.GWD.ihs.phased.tr1.t8.ihs.out	identical	201755	0	0	0	0
+pop_chr19.GWD.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.GWD.nsl.phased.tr1.t8.nsl.out	last digit	201900	0	47	0.00100000000000477	9.77392902177411e-06
+pop_chr19.IBS.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.IBS.ihs.phased.tr1.t8.ihs.out	identical	141826	0	0	0	0
+pop_chr19.IBS.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.IBS.nsl.phased.tr1.t8.nsl.out	last digit	142340	0	229	0.00100000000000477	9.99370396654882e-06
+pop_chr19.ITU.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.ITU.ihs.phased.tr1.t8.ihs.out	identical	145838	0	0	0	0
+pop_chr19.ITU.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.ITU.nsl.phased.tr1.t8.nsl.out	last digit	146043	0	142	0.00100000000000477	9.98621901780318e-06
+pop_chr19.JPT.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.JPT.ihs.phased.tr1.t8.ihs.out	identical	126250	0	0	0	0
+pop_chr19.JPT.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.JPT.nsl.phased.tr1.t8.nsl.out	last digit	126403	0	155	0.00100000000000477	9.98123527772562e-06
+pop_chr19.KHV.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.KHV.ihs.phased.tr1.t8.ihs.out	identical	128708	0	0	0	0
+pop_chr19.KHV.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.KHV.nsl.phased.tr1.t8.nsl.out	last digit	128866	0	159	0.00100000000000477	9.9440151945027e-06
+pop_chr19.LWK.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.LWK.ihs.phased.tr1.t8.ihs.out	last digit	205187	0	1	1.00000000000219e-10	2.89701404762747e-06
+pop_chr19.LWK.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.LWK.nsl.phased.tr1.t8.nsl.out	last digit	205236	0	333	0.00100000000000477	9.96631385906201e-06
+pop_chr19.MSL.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.MSL.ihs.phased.tr1.t8.ihs.out	identical	207740	0	0	0	0
+pop_chr19.MSL.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.MSL.nsl.phased.tr1.t8.nsl.out	last digit	207939	0	318	0.00100000000000477	9.96134996219443e-06
+pop_chr19.MXL.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.MXL.ihs.phased.tr1.t8.ihs.out	identical	144092	0	0	0	0
+pop_chr19.MXL.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.MXL.nsl.phased.tr1.t8.nsl.out	last digit	144985	0	203	0.00100000000000477	9.97625650955501e-06
+pop_chr19.PEL.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.PEL.ihs.phased.tr1.t8.ihs.out	identical	126261	0	0	0	0
+pop_chr19.PEL.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.PEL.nsl.phased.tr1.t8.nsl.out	last digit	126577	0	215	0.00100000000000477	9.80988443960814e-06
+pop_chr19.PJL.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.PJL.ihs.phased.tr1.t8.ihs.out	identical	146053	0	0	0	0
+pop_chr19.PJL.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.PJL.nsl.phased.tr1.t8.nsl.out	last digit	146476	0	199	0.00100000000000477	9.91443839668436e-06
+pop_chr19.PUR.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.PUR.ihs.phased.tr1.t8.ihs.out	identical	151875	0	0	0	0
+pop_chr19.PUR.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.PUR.nsl.phased.tr1.t8.nsl.out	last digit	152436	0	221	0.00100000000000477	9.9440151945027e-06
+pop_chr19.STU.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.STU.ihs.phased.tr1.t8.ihs.out	identical	146497	0	0	0	0
+pop_chr19.STU.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.STU.nsl.phased.tr1.t8.nsl.out	last digit	146878	0	141	0.00100000000000477	9.991207737097e-06
+pop_chr19.TSI.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.TSI.ihs.phased.tr1.t8.ihs.out	identical	142537	0	0	0	0
+pop_chr19.TSI.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.TSI.nsl.phased.tr1.t8.nsl.out	last digit	142994	0	160	0.00100000000000477	9.89481808381678e-06
+pop_chr19.YRI.ihs.phased.tr1.t8.ihs.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.YRI.ihs.phased.tr1.t8.ihs.out	identical	202174	0	0	0	0
+pop_chr19.YRI.nsl.phased.tr1.t8.nsl.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/pop_chr19.YRI.nsl.phased.tr1.t8.nsl.out	last digit	202385	0	52	0.00100000000000477	9.7501048136733e-06
+xp_chr19.AFR-AMR.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.AFR-AMR.xpehh.phased.tr1.t8.xpehh.out	last digit	980979	0	13	1.00000000002876e-06	4.8435766907001e-06
+xp_chr19.AFR-EAS.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.AFR-EAS.xpehh.phased.tr1.t8.xpehh.out	last digit	1011422	0	8	1.00000000002876e-06	3.49811801260583e-06
+xp_chr19.AFR-EUR.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.AFR-EUR.xpehh.phased.tr1.t8.xpehh.out	last digit	987428	0	3	9.99999999994061e-09	3.5869806948486e-06
+xp_chr19.AFR-SAS.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.AFR-SAS.xpehh.phased.tr1.t8.xpehh.out	last digit	1054624	0	8	1.00000000002876e-06	7.07568864141254e-06
+xp_chr19.AMR-EAS.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.AMR-EAS.xpehh.phased.tr1.t8.xpehh.out	last digit	801085	0	2	1.00000000001575e-09	2.14321842816689e-06
+xp_chr19.AMR-EUR.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.AMR-EUR.xpehh.phased.tr1.t8.xpehh.out	last digit	733790	0	2	9.99999999959367e-08	5.24636951230344e-06
+xp_chr19.AMR-SAS.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.AMR-SAS.xpehh.phased.tr1.t8.xpehh.out	last digit	826342	0	11	9.99999999994061e-09	2.03181414573741e-06
+xp_chr19.EAS-EUR.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.EAS-EUR.xpehh.phased.tr1.t8.xpehh.out	last digit	677783	0	3	1.00000000002876e-07	4.73884239571588e-06
+xp_chr19.EAS-SAS.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.EAS-SAS.xpehh.phased.tr1.t8.xpehh.out	last digit	689601	0	3	9.99999999994061e-09	1.64902212990295e-06
+xp_chr19.EUR-SAS.xpehh.phased.tr1.t8.xpehh.out	/home/andrea/project_temp/claude/tidygensel/bench/workflows/out/selscan3/xp_chr19.EUR-SAS.xpehh.phased.tr1.t8.xpehh.out	last digit	690481	0	2	9.9999999998864e-10	5.5913713955987e-06

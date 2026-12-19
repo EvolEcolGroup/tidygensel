@@ -52,7 +52,7 @@ tm$norm <- startsWith(tm$stat, "norm_")
 tm$scan_run <- !tm$prep & !tm$norm
 # the scan alone, as in 08_tables.R
 tm$scan_s <- ifelse(!tm$scan_run, 0,
-  ifelse(tm$tool == "selscan3", tm$inner_s - tm$load_s, tm$inner_s))
+  ifelse(startsWith(tm$tool, "selscan"), tm$inner_s - tm$load_s, tm$inner_s))
 
 # ------------------------------------------------------------ per repeat
 key <- paste(tm$workflow, tm$tool, tm$rep, sep = "\r")
@@ -90,14 +90,15 @@ summ <- do.call(rbind, lapply(split(per_rep, key), function(g) {
     stringsAsFactors = FALSE
   )
 }))
-# speed-ups over selscan, from the whole workflow and from the scans alone
+# speed-ups over selscan v3.1.0 (selscan3), from the whole workflow and from
+# the scans alone
 ss <- summ[summ$tool == "selscan3", c("workflow", "total_s", "scan_s")]
 names(ss)[2:3] <- c("ss_total", "ss_scan")
 summ <- merge(summ, ss, by = "workflow", all.x = TRUE)
 summ$speedup_total <- summ$ss_total / summ$total_s
 summ$speedup_scan <- summ$ss_scan / summ$scan_s
 summ$ss_total <- summ$ss_scan <- NULL
-tool_order <- c("selscan3", "gensel", "tidygensel")
+tool_order <- c("selscan3", "selscan32", "gensel", "tidygensel")
 summ <- summ[order(summ$workflow, match(summ$tool, tool_order)), ]
 utils::write.csv(summ, file.path(tab_dir, "workflows.csv"), row.names = FALSE)
 
@@ -111,9 +112,12 @@ fmt_time <- function(s) {
   }, character(1))
 }
 fmt_x <- function(x) ifelse(is.na(x), "-", sprintf("%.1fx", x))
+tool_labels <- c(selscan3 = "selscan 3.1", selscan32 = "selscan 3.2")
 md <- data.frame(
   workflow = summ$workflow,
-  tool = sub("selscan3", "selscan", summ$tool),
+  tool = ifelse(
+    summ$tool %in% names(tool_labels), tool_labels[summ$tool], summ$tool
+  ),
   runs = summ$runs,
   preparation = fmt_time(summ$prep_s),
   analysis = fmt_time(summ$analysis_s),

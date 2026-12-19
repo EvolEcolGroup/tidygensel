@@ -35,7 +35,9 @@
 # --trunc-ok when P_TRUNC_OK=1, the genetic map unless MAP_MODE=physical).
 #
 # Usage: bash 10_workflows.sh [pop|xp|all] [tool ...]
-#   tools: selscan3 gensel tidygensel (default: all three)
+#   tools: selscan3 selscan32 gensel tidygensel (default: selscan3, gensel
+#   and tidygensel; selscan32, selscan v3.2.0 with its default PBWT
+#   algorithm, runs the workflow of selscan3 with its own binary)
 #
 # Every step runs under run_timed (lib/common.sh: wall clock, peak memory,
 # thread pinning from PIN_CPUS_<threads>). The whole workflow, preparation
@@ -78,7 +80,7 @@ case ${1:-} in pop | xp | all) workflows=$1; shift ;; esac
 tools=("$@")
 [ ${#tools[@]} -gt 0 ] || tools=(selscan3 gensel tidygensel)
 for tool in "${tools[@]}"; do
-  case $tool in selscan3 | gensel | tidygensel) ;; *) die "unknown tool $tool" ;; esac
+  case $tool in selscan3 | selscan32 | gensel | tidygensel) ;; *) die "unknown tool $tool" ;; esac
 done
 
 vcf=$(vcf_input "$WF_DATASET")
@@ -92,6 +94,11 @@ if [ "${DRY_RUN:-0}" != 1 ]; then
   [ -s "$WF_POP_FILE" ] || die "no sample table at $WF_POP_FILE (run 01_download.sh)"
   case " ${tools[*]} " in *" selscan3 "*)
     [ -x "$SELSCAN3" ] || die "selscan not found at $SELSCAN3"
+    need bcftools
+    ;;
+  esac
+  case " ${tools[*]} " in *" selscan32 "*)
+    [ -x "$SELSCAN32" ] || die "selscan v3.2.0 not found at $SELSCAN32 (run 01_download.sh selscan32)"
     need bcftools
     ;;
   esac
@@ -148,6 +155,10 @@ out_base_of() { # out_base_of <tool> <tag> <rep>
 }
 
 # ------------------------------------------------------------------ selscan
+# the selscan of the current workflow: SS_TOOL (selscan3 or selscan32) and
+# its binary SS_BIN, set by selscan_workflow()
+SS_TOOL=selscan3
+SS_BIN=$SELSCAN3
 # the selscan arguments of a statistic (as common_args() and input_args() of
 # 05_run_selscan.sh)
 selscan_args() { # selscan_args <stat>
@@ -170,26 +181,26 @@ selscan_one() {
   local -a sargs
   mapfile -t sargs < <(selscan_args "$stat")
   tag=$(run_tag "$label" "$stat" "$phasing" "$P_TRUNC_OK" "$th")
-  out_base=$(out_base_of selscan3 "$tag" "$rep")
-  timefile="$LOG_DIR/workflow.selscan3.$tag.r$rep.time"
-  msg "selscan3 $tag rep $rep"
-  run_timed "$tag" "$timefile" -- "$SELSCAN3" "--$stat" "$@" "${sargs[@]}" \
+  out_base=$(out_base_of "$SS_TOOL" "$tag" "$rep")
+  timefile="$LOG_DIR/workflow.$SS_TOOL.$tag.r$rep.time"
+  msg "$SS_TOOL $tag rep $rep"
+  run_timed "$tag" "$timefile" -- "$SS_BIN" "--$stat" "$@" "${sargs[@]}" \
     --threads "$th" --out "$out_base" || code=$?
   [ "${DRY_RUN:-0}" = 1 ] && return 0
   if [ "$code" = 0 ]; then
     read -r load total < <(parse_selscan_log "$out_base.$stat.log")
     n=$(awk 'NR == 1 && ($1 == "id" || $1 == "chr") { next } NF { n++ } END { print n + 0 }' "$out_base.$stat.out")
   fi
-  record_run workflow selscan3 "$label" "$stat" "$phasing" "$th" "$rep" \
+  record_run workflow "$SS_TOOL" "$label" "$stat" "$phasing" "$th" "$rep" \
     "$P_TRUNC_OK" "$code" "$timefile" "$load" "$total" "$n" "$out_base.$stat.out"
   [ "$code" = 0 ] || { msg "  $(run_status "$code"); see $timefile.out"; return 0; }
   # the standardised scores (selscan norm runs on one thread)
   local ntag nfile ncode=0
   ntag=$(run_tag "$label" "norm_$stat" "$phasing" "$P_TRUNC_OK" 1)
-  nfile="$LOG_DIR/workflow.selscan3.$ntag.r$rep.time"
-  run_timed "$ntag" "$nfile" -- "$SELSCAN3" norm "--$stat" \
+  nfile="$LOG_DIR/workflow.$SS_TOOL.$ntag.r$rep.time"
+  run_timed "$ntag" "$nfile" -- "$SS_BIN" norm "--$stat" \
     --files "$out_base.$stat.out" --log "$out_base.$stat.norm.log" || ncode=$?
-  record_run workflow selscan3 "$label" "norm_$stat" "$phasing" 1 "$rep" \
+  record_run workflow "$SS_TOOL" "$label" "norm_$stat" "$phasing" 1 "$rep" \
     "$P_TRUNC_OK" "$ncode" "$nfile" NA NA NA "$out_base.$stat.out"
   msg "  $(parse_time "$timefile" | cut -d' ' -f1) s + norm $(parse_time "$nfile" | cut -d' ' -f1) s, $n loci scored"
 }
@@ -201,19 +212,21 @@ selscan_split() { # selscan_split <wf> <rep>
   rm -rf "$dir"
   mkdir -p "$dir"
   tag="$label.split.t1"
-  timefile="$LOG_DIR/workflow.selscan3.$tag.r$rep.time"
+  timefile="$LOG_DIR/workflow.$SS_TOOL.$tag.r$rep.time"
   msg "bcftools +split $label rep $rep"
   run_timed "$tag" "$timefile" -- bcftools +split -G "$WF_RES/$WF_DATASET.$wf.split" \
     -O z -o "$dir" "$vcf" || code=$?
   [ "${DRY_RUN:-0}" = 1 ] && return 0
-  record_run workflow selscan3 "$label" split "$phasing" 1 "$rep" "$P_TRUNC_OK" \
+  record_run workflow "$SS_TOOL" "$label" split "$phasing" 1 "$rep" "$P_TRUNC_OK" \
     "$code" "$timefile" NA NA "$(find "$dir" -name '*.vcf.gz' | wc -l)" "$dir"
   [ "$code" = 0 ] || die "bcftools +split failed; see $timefile.out"
   msg "  $(parse_time "$timefile" | cut -d' ' -f1) s"
 }
 
-selscan_workflow() { # selscan_workflow <wf> <rep>
+selscan_workflow() { # selscan_workflow <wf> <rep> [tool]
   local wf=$1 rep=$2 dir="$WF_DIR/split/${1}_$WF_DATASET" group stat a b
+  SS_TOOL=${3:-selscan3}
+  if [ "$SS_TOOL" = selscan32 ]; then SS_BIN=$SELSCAN32; else SS_BIN=$SELSCAN3; fi
   selscan_split "$wf" "$rep"
   if [ "$wf" = pop ]; then
     for group in $(groups_of pop); do
@@ -344,7 +357,10 @@ for wf in $workflows; do
       for ((i = ${#tools[@]} - 1; i >= 0; i--)); do order+=("${tools[i]}"); done
     fi
     for tool in "${order[@]}"; do
-      "${tool%3}_workflow" "$wf" "$rep"
+      case $tool in
+        selscan3 | selscan32) selscan_workflow "$wf" "$rep" "$tool" ;;
+        *) "${tool}_workflow" "$wf" "$rep" ;;
+      esac
     done
   done
 done
