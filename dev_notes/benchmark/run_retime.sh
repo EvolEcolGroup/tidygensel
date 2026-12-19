@@ -292,8 +292,9 @@ sync_results() {
   cp -rf "$RES_DIR/workflows/tables" "$dest/workflows/" 2> /dev/null || true
   cp -f "$RES_DIR/workflows/timings_merged.tsv" "$RES_DIR/workflows/identical.tsv" \
     "$dest/workflows/" 2> /dev/null || true
-  cp -f "$RES_DIR/identical_selscan.tsv" "$RES_DIR/workflows/identical_selscan.tsv" \
-    "$dest/" 2> /dev/null || true
+  cp -f "$RES_DIR/identical_selscan.tsv" "$dest/" 2> /dev/null || true
+  cp -f "$RES_DIR/workflows/identical_selscan.tsv" "$dest/workflows/" \
+    2> /dev/null || true
   cp -f "$STATUS" "$dest/status.md" 2> /dev/null || true
   if (cd "$REPO" && { [ "$PUSH" != 1 ] || git pull --ff-only -q 2> /dev/null || true; }
     git add "$RESULTS_IN_REPO" &&

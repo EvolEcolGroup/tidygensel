@@ -14,8 +14,13 @@
 # differing values, and the largest absolute and relative difference over
 # the numeric columns. Lines of the two files are matched by their locus id
 # and position. The script fails if a file has no counterpart, if the loci
-# differ, or if a value differs by more than one unit in its sixth
-# significant digit (selscan prints six; relative difference above 1e-5).
+# differ, or if a value differs by more than 1e-5 relative to the value
+# (selscan prints six significant digits) and by more than 1e-6 absolute.
+# The absolute bound is for scores close to zero: an XP score is the log of
+# a ratio of two integrals, so its absolute precision is that of the
+# integrals (about 1e-6), and a score of the order of 1e-7 (two almost
+# equal integrals, e.g. unphased XP-EHH on xp_chr1) can differ by 6e-5
+# relative while differing by 3e-11.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3) {
@@ -101,6 +106,7 @@ compare_one <- function(file) {
     c("key", "id", "pos", "chr")
   )
   differing <- 0L
+  beyond <- 0L
   max_abs <- 0
   max_rel <- 0
   for (v in value_cols) {
@@ -115,6 +121,8 @@ compare_one <- function(file) {
       rel_diff <- abs_diff / pmax(abs(na), abs(nb))
       max_abs <- max(max_abs, abs_diff, na.rm = TRUE)
       max_rel <- max(max_rel, rel_diff, na.rm = TRUE)
+      within <- rel_diff <= 1e-5 | abs_diff <= 1e-6
+      beyond <- beyond + sum(!within | is.na(within))
     }
   }
   row$differing <- differing
@@ -122,7 +130,7 @@ compare_one <- function(file) {
   row$max_rel_diff <- max_rel
   row$verdict <- if (row$only_one > 0) {
     "DIFFERENT LOCI"
-  } else if (max_rel > 1e-5) {
+  } else if (beyond > 0) {
     "DIFFERENT"
   } else {
     "last digit"
