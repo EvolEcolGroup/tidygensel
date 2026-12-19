@@ -1,3 +1,10 @@
+# tidygensel 0.1.4
+
+* no changes to the package: released in step with gensel 0.1.4, which
+  fixes repeated runs on Windows (an existing output is now replaced) and
+  is the first release of gensel with precompiled binaries for Linux,
+  macOS and Windows
+
 # tidygensel 0.1.3
 
 * the haplotypes of a locus whose rarer allele is carried by at most a
