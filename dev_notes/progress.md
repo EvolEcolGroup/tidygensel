@@ -2,6 +2,12 @@
 
 Newest entry first. Never rewrite old entries.
 
+## 2026-12-19, afternoon (laptopX1gen14): selscan 3.2 in the README and the article (#62)
+
+- **Andrea:** add selscan 3.2's numbers to the README and the benchmark article, with a note that it adopts our PBWT algorithm; all in #62.
+- **#62:** `bench/selscan32` merged in (scripts, results, `benchmark_selscan32.md`); the collector takes the run `selscan32`; the article shows "selscan 3.1" and "selscan 3.2" as two tools (speed-ups still over 3.1) and has a section "What does selscan 3.2 change?"; the README has a selscan v3.2.0 column in its three tables and a note.
+- **Headline:** selscan 3.2 runs 4.4x faster than 3.1 (median; 2.0-38x), but gensel is still 9.6x faster than selscan 3.2 (3.0-14x).
+
 ## 2026-12-19 (laptopX1gen14 + manica01): releases 0.1.3 and 0.1.4, retime5, selscan 3.2
 
 - **Andrea:** release before re-timing; then 0.1.4, so that nobody gets gensel 0.1.3's Windows bug; re-time gensel's workflow steps too; update the outdated R packages first; the paper is submitted, so only the article and the README change.

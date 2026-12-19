@@ -14,7 +14,8 @@ them for the paper; `collect_article_results.R` collects them into the one
 set of files the article reads; the README copies their numbers. The paper
 was submitted with the numbers of retime2 to retime4 and is no longer
 updated (Andrea, 2026-12-19); the article and the README have those of
-retime5 for tidygensel and gensel.
+retime5 for tidygensel and gensel, and selscan v3.2.0 from its own run
+(`benchmark_selscan32.md`).
 
 ## The runs
 
@@ -27,6 +28,7 @@ retime5 for tidygensel and gensel.
 | `desktop_2026-12_retime3/` | 9-10 December | tidygensel's import pinned at 1 and 8 threads (13 datasets); tidygensel's part of the workflows with its import pinned (merged with retime2's selscan and gensel steps: `workflows/timings_merged.tsv`, `workflows/tables/`); selscan, rehh and hapbin at 1 thread; selscan's extension runs | timings (not tidygensel's, which retime4 replaces) |
 | `desktop_2026-12_retime4/` | 10 December | tidygensel 0.1.1 alone, VCFs read with integer locus names (`names_as_int = TRUE`): import pinned and scans at 1 and 8 threads (4 for `scale_500k`) on all 13 datasets, its extension experiment, its part of the workflows (merged with retime2's selscan and gensel steps); identity with December (51 outputs, `name` left out) | tidygensel's timings in the paper |
 | `desktop_2026-12_retime5/` | 19 December | tidygensel 0.1.4 and gensel 0.1.4 on all 13 datasets at 1 and 8 threads (4 for `scale_500k`), tidygensel's import pinned, the extension experiment of both, both tools' parts of the workflows (merged with retime2's selscan steps; `WF_TOOLS="tidygensel gensel"`); identity with December (155 of 155 outputs) and with retime2's gensel workflow outputs (62 of 62) | tidygensel's and gensel's timings in the article and the README |
+| `desktop_2026-12_selscan32/` | 19 December | selscan v3.2.0 (`selscan32`, PBWT) on selscan 3.1's cells at 1 and 8 threads, its extension runs, its part of the workflows (merged with retime5's other steps); outputs against selscan 3.1 (`identical_selscan.tsv`: 46 identical, 23 last digit; workflows 25 and 37) | selscan 3.2 in the article and the README (`benchmark_selscan32.md`) |
 
 Every timing comes from retime2 to retime5: the same machine and pinning.
 The article and the README take tidygensel and gensel from retime5
@@ -69,7 +71,7 @@ the versions from `versions.tsv` and no longer mentions the runs (Andrea,
 | re-time gensel's workflow steps too (`WF_TOOLS="tidygensel gensel"`; selscan's steps from retime2) | keep retime2's gensel steps | like for like with its re-timed scans | 2026-12-19 | Andrea |
 | update the outdated R packages (optparse, class, KernSmooth, lattice, MASS, Matrix) into the user library before retime5 | time with the old ones | the benchmarking rule: dependencies up to date before timing | 2026-12-19 | Andrea |
 | the paper is left as submitted; retime5 updates only the article and the README | update `bench_results.R` and the paper's tables | the paper was submitted | 2026-12-19 | Andrea |
-| time selscan v3.2.0 (which uses the PBWT algorithm of this paper) as a separate tool, `selscan32`, on selscan 3.1's cells, right after retime5; results on the local branch `bench/selscan32` only | replace selscan 3.1 | to show that selscan has integrated the algorithm, next to the old selscan | 2026-12-19 | Andrea |
+| time selscan v3.2.0 (which uses the PBWT algorithm of this paper) as a separate tool, `selscan32`, on selscan 3.1's cells, right after retime5; results first on a local branch, then (the same day) in the README and the article, with a note that it adopts our algorithm (#62; `benchmark_selscan32.md`) | replace selscan 3.1 | to show that selscan has integrated the algorithm, next to the old selscan | 2026-12-19 | Andrea |
 
 ## How it works
 
@@ -187,9 +189,8 @@ core, 04:44) overlapped six chr6 runs, none of which was an outlier.
 
 ## Open questions
 
-- selscan v3.2.0 (`selscan32`, local branch `bench/selscan32`): whether
-  and how to show it next to selscan 3.1 in the article and the README is
-  Andrea's call once its results are in.
+- selscan v3.2.0 is in the article and the README (#62); its run, numbers
+  and decisions are in `benchmark_selscan32.md`.
 - `machine_info.txt` of retime2 and retime2s says that selscan's (and
   rehh's and hapbin's) single-threaded runs come from December: that was
   the plan when they ran; retime3 replaced them (the script now writes
