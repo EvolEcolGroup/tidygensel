@@ -16,8 +16,8 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 **Next steps**
 - [ ] **P2** [decide] Paper TODOs: archiving the versions (Zenodo DOIs; pin gensel's submodule to the archived release); and the items of `dev_notes/decisions.md` marked **[needs you]**.
 - [ ] **P3** [claude] Optional, lead 10: shorter or shared warm-ups of the chunks of a sweep in `run_tasks()`; small regions at many threads only: done when timed on manica01 at 8 threads, kept only if faster.
-- [ ] **P3** [cleanup] Delete the scratch of the releases and of retime5 (listed in the handover), the merged branches and worktrees were deleted on 2026-12-19. Keep the benchmark files on manica01 (`~/project_temp/claude/tidygensel/bench`, 236 GB, and its checkouts).
 
 **Done**
+- Merged branches, worktrees and the scratch of the releases and of retime5 deleted; `notes/speed-leads` kept (Andrea): 2026-12-19.
 - retime5 on manica01 (tidygensel 0.1.4 and gensel 0.1.4, 155/155 and 62/62 outputs identical), selscan 3.2 timed; the README and the article updated on `dev` (#62, 0.1.4.9001) and `main` (#63, files copied from `dev`, no version change): 2026-12-19.
 - Released tidygensel and gensel 0.1.3 (#58, #59; gensel#17, #18) and 0.1.4 (#60, #61; gensel#20, #21; gensel's Windows fix and `NEWS.md`); gensel CI and release binaries (gensel#19), README links to them (gensel#22, #23): 2026-12-19.
