@@ -11,7 +11,10 @@ series, plus two workflows of a whole sample. The scripts are in
 `run_retime.sh` for the re-timings), and the summary files of each run in
 `dev_notes/benchmark/desktop_2026-12*/`. `paper/R/bench_results.R` reads
 them for the paper; `collect_article_results.R` collects them into the one
-set of files the article reads; the README copies their numbers.
+set of files the article reads; the README copies their numbers. The paper
+was submitted with the numbers of retime2 to retime4 and is no longer
+updated (Andrea, 2026-12-19); the article and the README have those of
+retime5 for tidygensel and gensel.
 
 ## The runs
 
@@ -22,10 +25,14 @@ set of files the article reads; the README copies their numbers.
 | `desktop_2026-12_retime2/` | 9 December | tidygensel and gensel at 1 and 8 threads (4 for `scale_500k`), selscan at 8, on the whole chromosomes and samples of at least 100,000 haplotypes; workflows; identity with December (116 outputs) | timings (not its imports, which were not pinned) |
 | `desktop_2026-12_retime2s/` | 9 December | the same on the windows and `scale_10k`/`scale_50k`; rehh and hapbin at 8 threads; the extension experiment of gensel and tidygensel; identity (39 outputs) | timings (not its imports) |
 | `desktop_2026-12_retime3/` | 9-10 December | tidygensel's import pinned at 1 and 8 threads (13 datasets); tidygensel's part of the workflows with its import pinned (merged with retime2's selscan and gensel steps: `workflows/timings_merged.tsv`, `workflows/tables/`); selscan, rehh and hapbin at 1 thread; selscan's extension runs | timings (not tidygensel's, which retime4 replaces) |
-| `desktop_2026-12_retime4/` | 10 December | tidygensel 0.1.1 alone, VCFs read with integer locus names (`names_as_int = TRUE`): import pinned and scans at 1 and 8 threads (4 for `scale_500k`) on all 13 datasets, its extension experiment, its part of the workflows (merged with retime2's selscan and gensel steps); identity with December (51 outputs, `name` left out) | tidygensel's timings |
+| `desktop_2026-12_retime4/` | 10 December | tidygensel 0.1.1 alone, VCFs read with integer locus names (`names_as_int = TRUE`): import pinned and scans at 1 and 8 threads (4 for `scale_500k`) on all 13 datasets, its extension experiment, its part of the workflows (merged with retime2's selscan and gensel steps); identity with December (51 outputs, `name` left out) | tidygensel's timings in the paper |
+| `desktop_2026-12_retime5/` | 19 December | tidygensel 0.1.4 and gensel 0.1.4 on all 13 datasets at 1 and 8 threads (4 for `scale_500k`), tidygensel's import pinned, the extension experiment of both, both tools' parts of the workflows (merged with retime2's selscan steps; `WF_TOOLS="tidygensel gensel"`); identity with December (155 of 155 outputs) and with retime2's gensel workflow outputs (62 of 62) | tidygensel's and gensel's timings in the article and the README |
 
-Every timing of the paper, the article and the README comes from retime2,
-retime2s, retime3 and retime4: the same machine and pinning. tidygensel's
+Every timing comes from retime2 to retime5: the same machine and pinning.
+The article and the README take tidygensel and gensel from retime5
+(tidygensel `d0119f4`, 0.1.4; gensel `5dea8ba`, 0.1.4; tidypopgen
+`cc72855`), selscan, rehh and hapbin from retime2, retime2s and retime3.
+In the paper, as submitted: tidygensel's
 rows (scans, imports, extension experiment, workflow) come from retime4
 (tidygensel `af15dc2`, 0.1.1, integer locus names; tidypopgen `cc72855`,
 1.1.0.9027), the others from retime2, retime2s and retime3 (gensel
@@ -33,7 +40,8 @@ rows (scans, imports, extension experiment, workflow) come from retime4
 3.2.3, hapbin v1.3.0). `bench_results.R` drops the tidygensel rows of
 the earlier runs when retime4 has them. For the article,
 `dev_notes/benchmark/collect_article_results.R` (run from the root) merges
-the runs once into `vignettes/articles/benchmark_results/`: each cell
+the runs (retime2 to retime5) once into
+`vignettes/articles/benchmark_results/`: each cell
 (tool, dataset, statistic, phasing, threads) from the latest run that timed
 it, one version per tool (it stops otherwise), plus `versions.tsv` and
 `machine_info.txt`; the accuracy files, `sites.tsv` and
@@ -57,6 +65,11 @@ the versions from `versions.tsv` and no longer mentions the runs (Andrea,
 | selscan's extension runs without `--cutoff 0` | `--cutoff 0` (December, all failed) | selscan v3.1.0 rejects a cutoff of 0 | 2026-12-09 | Claude |
 | release tidygensel 0.1.1 (#20, #23) and re-time it alone, with integer locus names (retime4); gensel, selscan, rehh and hapbin keep their runs | keep the numbers of `75184b5` with character names (decided earlier the same day) | integer names make loading a `gen_tibble` about 4 times as fast; the published numbers should be those of the release; the scan code is unchanged, so the other tools need no re-time | 2026-12-10 | Andrea |
 | the article reads one set of results, each cell from the latest run that timed it (`collect_article_results.R`), and names the versions timed; no history of the runs | read every run at render time and describe them | readers need the numbers and the versions, not the generations of runs | 2026-12-10 | Andrea |
+| release tidygensel and gensel 0.1.3, then 0.1.4 (gensel's Windows fix, its first release binaries), and re-time both on every cell (retime5); selscan, rehh and hapbin keep their runs | time `dev`; re-time tidygensel only | the published numbers are those of the release users get; gensel's kernel had changed since 0.1.0 | 2026-12-19 | Andrea |
+| re-time gensel's workflow steps too (`WF_TOOLS="tidygensel gensel"`; selscan's steps from retime2) | keep retime2's gensel steps | like for like with its re-timed scans | 2026-12-19 | Andrea |
+| update the outdated R packages (optparse, class, KernSmooth, lattice, MASS, Matrix) into the user library before retime5 | time with the old ones | the benchmarking rule: dependencies up to date before timing | 2026-12-19 | Andrea |
+| the paper is left as submitted; retime5 updates only the article and the README | update `bench_results.R` and the paper's tables | the paper was submitted | 2026-12-19 | Andrea |
+| time selscan v3.2.0 (which uses the PBWT algorithm of this paper) as a separate tool, `selscan32`, on selscan 3.1's cells, right after retime5; results on the local branch `bench/selscan32` only | replace selscan 3.1 | to show that selscan has integrated the algorithm, next to the old selscan | 2026-12-19 | Andrea |
 
 ## How it works
 
@@ -76,34 +89,37 @@ from, the repeats, the memory, the speed summaries), and
 
 ## Numbers
 
-manica01 (i9-13900; 1 thread on P-core 2, 8 threads on P-cores 0-7),
-9 and 10 December 2026; tidygensel `af15dc2` (0.1.1, integer locus
-names), gensel `9f0ca14`, tidypopgen `cc72855`, selscan v3.1.0. Scan times leave out reading the input; whole
+manica01 (i9-13900; 1 thread on P-core 2, 8 threads on P-cores 0-7):
+tidygensel 0.1.4 (`d0119f4`, integer locus names) and gensel 0.1.4
+(`5dea8ba`) on 19 December 2026 (retime5), tidypopgen `cc72855`, selscan
+v3.1.0 on 9 and 10 December. These are the numbers of the article and the
+README; the paper has those of tidygensel 0.1.1 and gensel 0.1.0 (retime4,
+retime2: e.g. scan speed-ups 19-820x, median 38, and 15-1,700x, median 59). Scan times leave out reading the input; whole
 runs include it. Speed-ups are over the 38 analyses at 8 threads on the
 whole chromosomes and the samples of at least 100,000 haplotypes.
 
 | what | tidygensel | gensel | selscan v3.1.0 |
 |---|---:|---:|---:|
-| phased iHS scan, chr19, 1 / 8 threads | 5.6 s / 1.1 s | 4.7 s / 0.7 s | 6.8 min / 52 s |
-| phased iHS scan, chr1, 8 threads | 2.7 s | 1.8 s | 2.0 min |
-| phased iHS scan, simulated sweep, 8 threads | 0.8 s | 0.4 s | 10.8 min |
-| scan speed-up over selscan, 8 threads (38 analyses) | 19-820x, median 38 | 15-1,700x, median 59 | |
-| whole-run speed-up over selscan, 8 threads | import + run 2.7-91x (median 6.7); each further run 7.9-370x (median 25) | 10-420x, median 27 | |
-| import of the VCF file, chr19 / chr1, 8 threads (1 thread) | 5.4 s / 17 s (11 s / 34 s) | | |
-| phased iHS scan, 500,000 haplotypes, 4 / 8 threads | 4.2 s / 6.2 s | 3.6 s / 5.6 s | |
-| workflow: iHS and nSL in each of 26 populations, chr19, from the VCF | 19 s | 11 s | 9.2 min |
-| workflow: XP-EHH between the 10 pairs of 5 groups, chr19, from the VCF | 22 s | 33 s | 17.4 min |
+| phased iHS scan, chr19, 1 / 8 threads | 3.8 s / 0.8 s | 2.9 s / 0.4 s | 6.8 min / 52 s |
+| phased iHS scan, chr1, 8 threads | 2.1 s | 1.2 s | 2.0 min |
+| phased iHS scan, simulated sweep, 8 threads | 0.7 s | 0.2 s | 10.8 min |
+| scan speed-up over selscan, 8 threads (38 analyses) | 21-970x, median 45 | 16-2,800x, median 81 | |
+| whole-run speed-up over selscan, 8 threads | import + run 2.7-91x (median 6.7); each further run 8.0-380x (median 27) | 12-520x, median 36 | |
+| import of the VCF file, chr19 / chr1, 8 threads (1 thread) | 5.5 s / 17 s (11 s / 34 s) | | |
+| phased iHS scan, 500,000 haplotypes, 4 / 8 threads | 3.5 s / 6.1 s | 2.3 s / 4.7 s | |
+| workflow: iHS and nSL in each of 26 populations, chr19, from the VCF | 16 s | 6.3 s | 9.2 min |
+| workflow: XP-EHH between the 10 pairs of 5 groups, chr19, from the VCF | 19 s | 23 s | 17.4 min |
 
 - The speed-up of tidygensel's scans grows with the mean extension T bar
   (log-log correlation 0.91); T bar ranged from 56 loci (unphased XP-nSL)
   to 5,173 (phased iHS on the simulated sweep).
 - Extension experiment (one thread): over a 96-fold range of T bar
   (phased nSL on `chr19_small`, maximum extension 10 to 1,000 loci), the
-  time per core grew 134-fold in selscan, 3.9-fold in gensel and 3.1-fold
+  time per core grew 134-fold in selscan, 4.2-fold in gensel and 3.3-fold
   in tidygensel; over a 47-fold range on the simulated sweep (50 kb to
-  5 Mb), by 39% in gensel and 26% in tidygensel.
-- On the windows, with one thread, rehh and hapbin took 18 to 480 times as
-  long as tidygensel from an existing `gen_tibble`.
+  5 Mb), by 25% in gensel and 13% in tidygensel.
+- On the windows, with one thread, rehh and hapbin took 21 to 540 times as
+  long as tidygensel from an existing `gen_tibble` (18 to 480 with 0.1.1).
 - Integer locus names (retime4 against retime3): loading the `gen_tibble`
   of chr1 for an analysis fell from 5.0 s to 1.3 s, the import of chr1
   from 23 s to 17 s at 8 threads (47 s to 34 s at 1), and tidygensel's
@@ -115,7 +131,13 @@ whole chromosomes and the samples of at least 100,000 haplotypes.
 - Outputs of gensel and tidygensel at `75184b5` are identical to December's
   in 155 of 155 comparisons (`identical.tsv` of retime2 and retime2s); those
   of tidygensel 0.1.1 in 51 of 51, leaving out the `name` column, which is
-  now an integer (`identical.tsv` of retime4).
+  now an integer (`identical.tsv` of retime4); those of tidygensel 0.1.4
+  and gensel 0.1.4 in 155 of 155, and gensel's workflow outputs in 62 of 62
+  (retime5).
+- tidygensel 0.1.4 and gensel 0.1.4 against 0.1.1 and 0.1.0: cells of more
+  than 5 s take a median 0.83x (tidygensel) and 0.80x (gensel) of their
+  old time (#54, #56; down to 0.40x for gensel's unphased iHS on 500,000
+  haplotypes).
 
 To reproduce on manica01, from a checkout of `bench-workflows` in
 `~/git/tidygensel_retime` (the commands of retime2 and retime2s are in the
@@ -142,6 +164,21 @@ TAG=retime4 HEADLINE="chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 c
   bash ~/git/tidygensel_retime/dev_notes/benchmark/run_retime.sh
 ```
 
+retime5 (tidygensel 0.1.4 and gensel 0.1.4; from a checkout of
+`bench/retime5` in `~/git/tidygensel_retime`, after `SETUP_ONLY=1`):
+
+```bash
+TAG=retime5 HEADLINE="chr19 xp_chr1 sim_sweep scale_100k scale_500k chr10 chr6 chr1 sim_neutral chr19_small xp_chr1_small scale_10k scale_50k" \
+  RUN_GENSEL=1 TG_BUILD_PINNED=1 RUN_SELSCAN=0 RUN_WORKFLOWS=0 RUN_WF_TIDYGENSEL=1 \
+  WF_TOOLS="tidygensel gensel" RUN_EXTENSION=1 EXT_TOOLS="gensel tidygensel" \
+  TG_REF=d0119f4512a6c2955274317e08521b2b88b86862 \
+  GENSEL_REF=5dea8ba13e4c9197169a7a774850c318d317e58a \
+  TP_REF=cc7285539b04ec1635b808beaf750b19516c5c7e \
+  bash ~/git/tidygensel_retime/dev_notes/benchmark/run_retime.sh
+```
+
+retime5 took 2 h 25 min (07:08 to 09:33, including 20 min waiting for an
+idle machine); every other session had agreed to stay off manica01.
 retime4 took 1 h 33 min (03:58 to 05:31, including 10 min waiting for an
 idle machine); retime3 2 h 10 min (22:07 to 00:18, including 15 min
 waiting); retime2 7 h 30 min (12:43 to 20:16), retime2s 1 h (21:03 to
@@ -150,11 +187,9 @@ core, 04:44) overlapped six chr6 runs, none of which was an outlier.
 
 ## Open questions
 
-- #21 (`perf/group-results`, speed session, on `dev` after 0.1.1) builds
-  the grouped results in C++, which makes the grouped workflow of
-  tidygensel faster (laptop: per-population iHS on chr19 8.5 to 6.7 s).
-  Not re-timed: the paper's numbers are those of the release 0.1.1. A
-  later re-time would use the retime4 command with the new `TG_REF`.
+- selscan v3.2.0 (`selscan32`, local branch `bench/selscan32`): whether
+  and how to show it next to selscan 3.1 in the article and the README is
+  Andrea's call once its results are in.
 - `machine_info.txt` of retime2 and retime2s says that selscan's (and
   rehh's and hapbin's) single-threaded runs come from December: that was
   the plan when they ran; retime3 replaced them (the script now writes
