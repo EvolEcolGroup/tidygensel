@@ -1488,7 +1488,6 @@ void update_2_rare_avx2(int k, int m, int rare, const uint64_t* EHH_RESTRICT xb,
     }
   }
 }
-#endif
 
 // The same for three alleles (Pbwt::update_3(), unphased genotypes 0, 1,
 // 2), when allele `common` is carried by most haplotypes: the blocks of 8
@@ -1607,6 +1606,7 @@ void update_3_rare_avx2(int k, int m, int common,
   if (i < m) EHH_RARE3_SCALAR(i, m)
 #undef EHH_RARE3_SCALAR
 }
+#endif
 
 // A phased update takes update_2_rare_avx2() when the rarer allele is
 // carried by at most 1 / kRareDiv of the haplotypes: 4 was the fastest of
