@@ -155,80 +155,91 @@ vignettes. The example data are the example data distributed with selscan
 `tidygensel` was benchmarked against selscan v3.1.0 and against gensel, a
 standalone command-line program that computes the same statistics directly
 from VCF files ([EvolEcolGroup/gensel](https://github.com/EvolEcolGroup/gensel)).
+selscan v3.2.0, released in December 2026, has adopted the PBWT algorithm of
+`tidygensel` and gensel (Han & Manica 2026; its default, `--algorithm pbwt`),
+so we timed it too, next to selscan v3.1.0.
 The data were whole human chromosomes from the 1000 Genomes Project (the
 datasets of Rahman, Smith & Szpiech 2025) and simulations, all phased. Each
 time is the fastest of the repeated runs on a desktop with an Intel Core
-i9-13900, with one thread or with its eight performance cores, made on 9
-and 10 December 2026 with the final versions (`tidygensel` 0.1.1, reading
-the VCF files with integer locus names, `names_as_int = TRUE`).
+i9-13900, with one thread or with its eight performance cores: selscan
+v3.1.0 on 9 and 10 December 2026, `tidygensel` 0.1.4, gensel 0.1.4 and
+selscan v3.2.0 on 19 December 2026 (`tidygensel` reading the VCF files with
+integer locus names, `names_as_int = TRUE`).
 
 **Total times.** These are the times of whole runs, from the VCF file to the
-scores. selscan and gensel parse the VCF file on every run (gensel in parallel);
-`tidygensel` imports it into a `gen_tibble` once, with as many threads as
-the run, and every analysis of the same data then starts from it (the run
-includes starting R and loading the `gen_tibble`).
+scores. selscan and gensel parse the VCF file on every run; `tidygensel`
+imports it into a `gen_tibble` once, with as many threads as the run, and
+every analysis of the same data then starts from it (the run includes starting
+R and loading the `gen_tibble`).
 
-| statistic | data | threads | selscan v3.1.0 | gensel | tidygensel: import (once) + run |
-|---|---|---:|---:|---:|---:|
-| iHS | human chr19 (6,404 haplotypes, 1.4 M sites) | 1 | 7.2 min | 9.5 s | 11 s + 6.8 s |
-| iHS | human chr19 | 8 | 1.1 min | 1.9 s | 5.4 s + 2.3 s |
-| nSL | human chr19 | 8 | 36 s | 1.6 s | 5.4 s + 2.0 s |
-| iHH12 | human chr19 | 8 | 52 s | 1.9 s | 5.4 s + 2.2 s |
-| iHS | human chr1 (5,006 haplotypes, 5.8 M sites) | 8 | 2.7 min | 5.2 s | 17 s + 5.5 s |
-| nSL | human chr1 | 8 | 1.6 min | 4.1 s | 17 s + 5.0 s |
-| iHH12 | human chr1 | 8 | 2.2 min | 5.1 s | 17 s + 5.3 s |
-| XP-EHH | human chr1, CEU (198 haplotypes) vs CHB (206), 1.3 M sites | 8 | 29 s | 1.6 s | 3.1 s + 1.9 s |
-| XP-nSL | human chr1, CEU vs CHB | 8 | 16 s | 1.3 s | 3.1 s + 1.7 s |
-| iHS | simulated sweep (20,000 haplotypes, 0.8 M sites) | 8 | 11.1 min | 1.6 s | 5.5 s + 1.8 s |
-| iHS | simulated, neutral (10,000 haplotypes, 3.9 M sites) | 8 | 14.5 min | 9.8 s | 17 s + 7.4 s |
-| iHS | simulated (500,000 haplotypes, 54,000 sites) | 8 | 6.7 min | 12 s | 7.9 s + 7.1 s |
+| statistic | data | threads | selscan v3.1.0 | selscan v3.2.0 | gensel | tidygensel: import (once) + run |
+|---|---|---:|---:|---:|---:|---:|
+| iHS | human chr19 (6,404 haplotypes, 1.4 M sites) | 1 | 7.2 min | 36 s | 7.5 s | 11 s + 5.0 s |
+| iHS | human chr19 | 8 | 1.1 min | 14 s | 1.4 s | 5.5 s + 2.1 s |
+| nSL | human chr19 | 8 | 36 s | 13 s | 1.3 s | 5.5 s + 1.9 s |
+| iHH12 | human chr19 | 8 | 52 s | 14 s | 1.5 s | 5.5 s + 2.1 s |
+| iHS | human chr1 (5,006 haplotypes, 5.8 M sites) | 8 | 2.7 min | 37 s | 3.9 s | 17 s + 5.0 s |
+| nSL | human chr1 | 8 | 1.6 min | 34 s | 3.4 s | 17 s + 4.8 s |
+| iHH12 | human chr1 | 8 | 2.2 min | 36 s | 3.9 s | 17 s + 5.0 s |
+| XP-EHH | human chr1, CEU (198 haplotypes) vs CHB (206), 1.3 M sites | 8 | 29 s | 4.1 s | 1.3 s | 3.0 s + 1.8 s |
+| XP-nSL | human chr1, CEU vs CHB | 8 | 16 s | 3.4 s | 1.1 s | 3.0 s + 1.7 s |
+| iHS | simulated sweep (20,000 haplotypes, 0.8 M sites) | 8 | 11.1 min | 18 s | 1.3 s | 5.6 s + 1.7 s |
+| iHS | simulated, neutral (10,000 haplotypes, 3.9 M sites) | 8 | 14.5 min | 59 s | 5.9 s | 17 s + 5.7 s |
+| iHS | simulated (500,000 haplotypes, 54,000 sites) | 8 | 6.7 min | 44 s | 6.4 s | 8.0 s + 7.2 s |
 
 Over the 38 analyses run with eight threads on whole chromosomes and on
 samples of at least 100,000 haplotypes (the five statistics, phased and
-unphased), a run of `tidygensel` from an existing `gen_tibble` was 7.9 to 370
-times as fast as a run of selscan (median 25), and a run of gensel 10 to 420
-times (median 27). A single analysis with `tidygensel`, import included, was
-2.7 to 91 times as fast (median 6.7). gensel and `tidygensel` give identical
-results. With very large samples, fewer threads can be faster: with 500,000
-haplotypes, phased iHS took `tidygensel` 5.2 s with four threads (9.1 s in
-gensel).
+unphased), a run of `tidygensel` from an existing `gen_tibble` was 8.0 to 380
+times as fast as a run of selscan v3.1.0 (median 27), and a run of gensel 12
+to 520 times (median 36). A single analysis with `tidygensel`, import
+included, was 2.7 to 91 times as fast (median 6.7). gensel and `tidygensel`
+give identical results. With very large samples, fewer threads can be faster:
+with 500,000 haplotypes, phased iHS took `tidygensel` 4.5 s with four threads
+(5.1 s in gensel).
+
+selscan v3.2.0, with our algorithm, was 2.0 to 38 times as fast as v3.1.0
+over the same 38 analyses (median 4.4), but gensel was still 3.0 to 14 times
+as fast as selscan v3.2.0 (median 9.6), and a run of `tidygensel` 2.0 to 14
+times (median 7.0).
 
 **Many populations.** Scans of a whole sample usually run population by
 population. From the VCF file of human chromosome 19 (all 3,202
 individuals), with eight threads:
 
-| workflow | selscan v3.1.0 | gensel | tidygensel (import included) |
-|---|---:|---:|---:|
-| iHS and nSL in each of the 26 populations | 9.2 min | 11 s | 19 s |
-| XP-EHH between each pair of the 5 continental groups | 17.4 min | 33 s | 22 s |
+| workflow | selscan v3.1.0 | selscan v3.2.0 | gensel | tidygensel (import included) |
+|---|---:|---:|---:|---:|
+| iHS and nSL in each of the 26 populations | 9.2 min | 7.7 min | 6.3 s | 16 s |
+| XP-EHH between each pair of the 5 continental groups | 17.4 min | 5.0 min | 23 s | 19 s |
 
-selscan needs one VCF file per population (written with `bcftools +split`)
-and one run per population or pair and statistic, each followed by
-`selscan norm`; `tidygensel` imports the data once and scans the
-`gen_tibble` grouped by population. The three programs scored the same loci.
+selscan (both versions) needs one VCF file per population (written with
+`bcftools +split`) and one run per population or pair and statistic, each
+followed by `selscan norm`; `tidygensel` imports the data once and scans the
+`gen_tibble` grouped by population. The four programs scored the same loci.
 
 **Scan times.** The time of the scan alone leaves out reading the input:
 selscan's and gensel's parsing of the VCF file, and tidygensel's loading of the
 `gen_tibble`.
 
-| statistic | data | threads | selscan v3.1.0 | gensel | tidygensel |
-|---|---|---:|---:|---:|---:|
-| iHS | human chr19 | 1 | 6.8 min | 4.7 s | 5.6 s |
-| iHS | human chr19 | 8 | 52 s | 0.7 s | 1.1 s |
-| nSL | human chr19 | 8 | 24 s | 0.5 s | 0.8 s |
-| iHH12 | human chr19 | 8 | 39 s | 0.7 s | 1.0 s |
-| iHS | human chr1 | 8 | 2.0 min | 1.8 s | 2.7 s |
-| nSL | human chr1 | 8 | 58 s | 1.3 s | 2.2 s |
-| iHH12 | human chr1 | 8 | 1.5 min | 1.7 s | 2.6 s |
-| XP-EHH | human chr1, CEU vs CHB | 8 | 27 s | 1.0 s | 0.8 s |
-| XP-nSL | human chr1, CEU vs CHB | 8 | 15 s | 0.8 s | 0.7 s |
-| iHS | simulated sweep | 8 | 10.8 min | 0.4 s | 0.8 s |
-| iHS | simulated, neutral | 8 | 13.6 min | 4.3 s | 5.2 s |
-| iHS | simulated, 500,000 haplotypes | 8 | 6.1 min | 5.6 s | 6.2 s |
+| statistic | data | threads | selscan v3.1.0 | selscan v3.2.0 | gensel | tidygensel |
+|---|---|---:|---:|---:|---:|---:|
+| iHS | human chr19 | 1 | 6.8 min | 11 s | 2.9 s | 3.8 s |
+| iHS | human chr19 | 8 | 52 s | 1.6 s | 0.4 s | 0.8 s |
+| nSL | human chr19 | 8 | 24 s | 1.1 s | 0.3 s | 0.7 s |
+| iHH12 | human chr19 | 8 | 39 s | 1.4 s | 0.5 s | 0.9 s |
+| iHS | human chr1 | 8 | 2.0 min | 4.2 s | 1.2 s | 2.1 s |
+| nSL | human chr1 | 8 | 58 s | 2.8 s | 0.9 s | 1.9 s |
+| iHH12 | human chr1 | 8 | 1.5 min | 3.5 s | 1.2 s | 2.2 s |
+| XP-EHH | human chr1, CEU vs CHB | 8 | 27 s | 2.3 s | 0.8 s | 0.7 s |
+| XP-nSL | human chr1, CEU vs CHB | 8 | 15 s | 2.3 s | 0.7 s | 0.6 s |
+| iHS | simulated sweep | 8 | 10.8 min | 1.2 s | 0.2 s | 0.7 s |
+| iHS | simulated, neutral | 8 | 13.6 min | 11 s | 2.3 s | 3.4 s |
+| iHS | simulated, 500,000 haplotypes | 8 | 6.1 min | 10 s | 4.7 s | 6.1 s |
 
-Over the same 38 analyses, the scan of `tidygensel` was 19 to 820 times as
-fast as that of selscan (median 38), and the scan of gensel 15 to 1,700 times
-(median 59).
+Over the same 38 analyses, the scan of `tidygensel` was 21 to 970 times as
+fast as that of selscan v3.1.0 (median 45), and the scan of gensel 16 to 2,800
+times (median 81). The scans of selscan v3.2.0 were 5.4 to 530 times as fast
+as those of v3.1.0 (median 28), and those of gensel 2.1 to 7.8 times as fast
+as those of v3.2.0 (median 3.0).
 
 The benchmark scripts are in `paper/benchmark/`, and the full results are
 in the
