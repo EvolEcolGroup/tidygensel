@@ -23,12 +23,3 @@ tidygensel: haplotype-based selection statistics on `gen_tibble`s; the full-scal
 **Done**
 - retime5 on manica01 (tidygensel 0.1.4 and gensel 0.1.4, 155/155 and 62/62 outputs identical), results on `bench/retime5`, #62 opened; selscan 3.2 timed (local branch `bench/selscan32`): 2026-12-19.
 - Released tidygensel and gensel 0.1.3 (#58, #59; gensel#17, #18) and 0.1.4 (#60, #61; gensel#20, #21; gensel's Windows fix and `NEWS.md`); gensel CI and release binaries (gensel#19), README links to them (gensel#22, #23): 2026-12-19.
-
-
-
-
-
-
-
-
-
