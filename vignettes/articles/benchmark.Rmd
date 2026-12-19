@@ -941,7 +941,8 @@ and two or three times with one; selscan twice, rehh and hapbin once. When
 a cell has three or more runs, the first is dropped; we report the minimum
 of the others. selscan was run with one thread only on `chr19`, `xp_chr1`
 and the small datasets, since its single-threaded runs on the large ones
-take hours. The runs were made on 9 and 10 December 2026, with the
+take hours. selscan, rehh and hapbin were run on 9 and 10 December 2026,
+tidygensel and gensel (with their workflows) on 19 December 2026, with the
 versions above; tidygensel's import read the VCF files with the names of
 the loci stored as integers (`names_as_int = TRUE`). With 500,000
 haplotypes, tidygensel and gensel were also run with four threads (cores

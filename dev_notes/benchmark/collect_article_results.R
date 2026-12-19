@@ -8,7 +8,7 @@
 # The timings come from the pinned runs on manica01 (run_retime.sh), oldest
 # first in `timed_runs`. Each run timed only some cells (a tool, dataset,
 # statistic, phasing and number of threads), so each cell is taken from the
-# latest run that timed it: tidygensel 0.1.3 and gensel 0.1.3 from retime5
+# latest run that timed it: tidygensel 0.1.4 and gensel 0.1.4 from retime5
 # (which re-timed every cell of both; before it, tidygensel 0.1.1 from
 # retime4 and gensel 0.1.0 from retime2 and retime2s), selscan with eight
 # threads from retime2 and retime2s, selscan, rehh and hapbin with one
